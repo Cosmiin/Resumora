@@ -188,6 +188,33 @@ describe("section pass", () => {
     expect(body).toMatchObject({ proposals: [], removed: 1 });
   });
 
+  it("a summary still flagged after its retry loses only the flagged sentence, and the rest is checked once more (30 Nov: the summary never changed)", async () => {
+    const text = "Payroll specialist for 40 staff. Led AI-enabled payroll workflows in high-growth teams.";
+    const claim = "Led AI-enabled payroll workflows in high-growth teams.";
+    const summary = { itemId: "summary", field: "summary", text, inferred: false };
+    replies = [proposals(summary), { results: [{ itemId: "summary", claims: [claim] }] },
+      proposals(summary), { results: [{ itemId: "summary", claims: [claim] }] }, { results: [] }];
+    const body = await (await runSection("summary")).res.json() as { proposals: Proposal[]; removed: number };
+    expect(body.proposals).toEqual([{ itemId: "summary", field: "summary", text: "Payroll specialist for 40 staff.", inferred: false, flags: [] }]);
+    expect(model.logged.map((call) => call.task)).toEqual(["tailor_section", "tailor_verify", "tailor_section", "tailor_verify", "tailor_verify"]);
+  });
+
+  it("a claim the verifier names that the proposal doesn't hold (it is in the Base wording) flags nothing", async () => {
+    await cv.save({ ...base, basics: { ...base.basics, summary: "Expert with a proven track record of measurable business impact." } }, 1);
+    const summary = { itemId: "summary", field: "summary", text: "Payroll specialist for 40 staff.", inferred: false };
+    replies = [proposals(summary), { results: [{ itemId: "summary", claims: ["Proven track record", "measurable business impact"] }] }];
+    const body = await (await runSection("summary")).res.json() as { proposals: Proposal[] };
+    expect(body.proposals).toEqual([{ ...summary, flags: [] }]);
+    expect(model.logged.map((call) => call.task)).toEqual(["tailor_section", "tailor_verify"]);
+  });
+
+  it("a summary whose cut sentence leaves nothing, or whose rest is flagged again, keeps the Base summary", async () => {
+    const claim = "Led AI-enabled payroll workflows in high-growth teams.";
+    const alone = { itemId: "summary", field: "summary", text: claim, inferred: false };
+    replies = [proposals(alone), { results: [{ itemId: "summary", claims: [claim] }] }, proposals(alone), { results: [{ itemId: "summary", claims: [claim] }] }];
+    expect((await (await runSection("summary")).res.json() as { proposals: Proposal[] }).proposals).toEqual([]);
+  });
+
   it("keeps a backed inferred new skill and rejects the layout section here", async () => {
     replies = [proposals({ itemId: "new-skill", field: "name", text: "Payroll", inferred: true, reason: "Shown in: Payroll Specialist · Acme Payroll" } as ModelProposal,
       { itemId: "s1", field: "name", text: "Microsoft Excel", inferred: false, reason: null, guesses: null } as unknown as ModelProposal)];

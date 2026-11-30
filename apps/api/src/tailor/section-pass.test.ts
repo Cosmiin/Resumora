@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyCv, type CvContent, type JobExtraction } from "@resumora/shared";
 import { fakeModel, roleWith } from "../enrich/fake-model.ts";
 import { memoryTailorRepo } from "./memory-repo.ts";
-import { confirmedIn, passProposals } from "./section-pass.ts";
+import { confirmedIn, passProposals, withoutClaims } from "./section-pass.ts";
 import { sectionSystemPrompt } from "./section-prompts.ts";
 
 const job: JobExtraction = {
@@ -97,5 +97,24 @@ describe("confirmedIn", () => {
     expect(confirmedIn("tracked quality signals", ["Used queue health"])).toBe(false);
     expect(confirmedIn("led payroll", ["Ran payroll for 40 staff"])).toBe(false);
     expect(confirmedIn("managed", ["Management"])).toBe(false);
+  });
+});
+
+describe("withoutClaims", () => {
+  const summary = (text: string, claims: string[], guesses?: { text: string; reason: string }[]) => ({
+    itemId: "summary", field: "summary", text, inferred: false, ...(guesses ? { guesses } : {}),
+    flags: claims.map((detail) => ({ rule: "achievement" as const, detail })),
+  });
+
+  it("cuts the sentence a claim is in, keeps a dotted name whole, and keeps only the guesses left in the text", () => {
+    const text = "Automation specialist using Make.com and Airtable. Led AI teams in startups. Built 3.5x faster workflows.";
+    const out = withoutClaims(summary(text, ["AI teams in startups"], [{ text: "faster workflows", reason: "r" }, { text: "AI teams", reason: "r" }]));
+    expect(out).toEqual([{ itemId: "summary", field: "summary", inferred: false, flags: [],
+      text: "Automation specialist using Make.com and Airtable. Built 3.5x faster workflows.", guesses: [{ text: "faster workflows", reason: "r" }] }]);
+  });
+
+  it("gives nothing when no sentence holds a claim, or when every sentence goes", () => {
+    expect(withoutClaims(summary("Automation specialist.", ["led teams"]))).toEqual([]);
+    expect(withoutClaims(summary("Led teams.", ["Led teams."]))).toEqual([]);
   });
 });

@@ -117,6 +117,22 @@ export const notText = (p: Pick<Proposal, "field">) => p.field === "hidden" || p
 export const NEW_BULLET = "new-bullet";
 
 
+/**
+ * A summary without the sentences the checker named as unconfirmed claims, its guesses on what is left; nothing when
+ * no sentence holds a claim or none is left. Other flags are not cleared here: the caller checks what is left again.
+ */
+export function withoutClaims(p: Proposal): Proposal[] {
+  const claims = p.flags.filter((flag) => flag.rule === "achievement").map((flag) => flag.detail.trim()).filter(Boolean);
+  // A sentence ends at a stop followed by a space, so "Make.com" or "3.5" stays whole.
+  const sentences = p.text.trim().split(/(?<=[.!?])\s+/);
+  const named = (sentence: string) => claims.some((claim) => sentence.includes(claim) || claim.includes(sentence.trim()));
+  const kept = sentences.filter((sentence) => !named(sentence));
+  const text = kept.join(" ").trim();
+  if (kept.length === sentences.length || !text) return [];
+  const guesses = p.guesses?.filter((guess) => text.includes(guess.text));
+  return [{ ...p, text, flags: [], ...(p.guesses ? { guesses } : {}) }];
+}
+
 /** One skill, however it is spelled: case, accents, hyphens and spaces don't count ("Power-BI" is "power bi"). */
 const sameSkill = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[\s-]+/g, "");
 
@@ -355,7 +371,10 @@ export async function passProposals(
       const before = fields[p.field];
       const pastLine = !!role && !pastRole && before !== undefined && startsInPastTense(before, cv.locale);
       const original = "company" in fields ? fields : undefined;
-      const claims = verified.results.filter((result) => result.itemId === p.itemId).flatMap((result) => result.claims);
+      // A claim counts only when the proposal holds it (30 Nov: the checker named the Base summary's own "proven track
+      // record", which the new summary no longer said, and every summary was dropped for it).
+      const claims = verified.results.filter((result) => result.itemId === p.itemId).flatMap((result) => result.claims)
+        .filter((claim) => confirmedIn(claim, [p.text]));
       return { ...p, flags: [...checkProposal(p, { sources, original, pastRole, pastLine, locale: steering!.language }), ...claims.map((detail) => ({ rule: "achievement" as const, detail }))] };
     });
   }
@@ -378,6 +397,13 @@ export async function passProposals(
         placed.add(p.itemId);
         return retried.filter((r) => r.itemId === p.itemId);
       });
+      // A summary still flagged loses the sentences the checker named, and what is left is checked once more (30 Nov:
+      // every summary held one sentence on unconfirmed work, the retry wrote it again, and the summary never changed).
+      const cut = proposals.flatMap((p) => (p.itemId === "summary" && p.flags.length > 0 ? withoutClaims(p) : []));
+      if (cut.length > 0) {
+        const clean = (await check(cut)).filter((p) => p.flags.length === 0);
+        proposals = proposals.flatMap((p) => (p.itemId === "summary" && p.flags.length > 0 ? clean : [p]));
+      }
     }
   } catch (cause) {
     if (cause instanceof ApiError) throw cause;
