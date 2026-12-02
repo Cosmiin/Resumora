@@ -1,6 +1,6 @@
 import {
   applyShorten, capBullets, fixDiacritics, MAX_ROLE_BULLETS, relevance, shortenSteps,
-  type CvContent, type JobExtraction, type MatchScore, type ShortenStep, type TailoredCv,
+  type CvContent, type JobExtraction, type MatchScore, type ShortenStep, type TailoredCv, type TailorLanguage,
 } from "@resumora/shared";
 import { ApiError } from "../errors.ts";
 import type { JobRepo } from "../jobs/repo.ts";
@@ -21,10 +21,11 @@ export async function evidenceFor(tailor: TailorRepo, doc: Pick<TailoredCv, "id"
 /**
  * The tailored CV as it may go out (the hard rules, in code): at most four lines in every role, the most relevant for
  * the job kept in the person's order, and comma-below letters when it is Romanian. The same object comes back when
- * the CV already obeys them, so settling twice changes nothing.
+ * the CV already obeys them, so settling twice changes nothing. `language`: the copy's own language, which is what its
+ * text is written in even when the content still carries the Base CV's locale.
  */
-export function settle(content: CvContent, job: JobExtraction, score: Evidence): CvContent {
-  return fixDiacritics(capBullets(content, relevance(content, { job, score })).cv);
+export function settle(content: CvContent, job: JobExtraction, score: Evidence, language: TailorLanguage): CvContent {
+  return fixDiacritics(capBullets(content, relevance(content, { job, score })).cv, language === "ro" ? "ro" : content.locale);
 }
 
 /**
@@ -52,7 +53,7 @@ export async function fitTailored(
   if (!job) throw jobNotFound();
   if (!job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
   const score = await evidenceFor(deps.tailor, doc);
-  const settled = settle(doc.content, job.extracted, score);
+  const settled = settle(doc.content, job.extracted, score, doc.language);
   const steps = fitSteps(settled, job.extracted, score);
   const content = applyShorten(settled, steps.slice(0, input.apply ?? 0));
   if (content === doc.content) return { cv: doc, steps };

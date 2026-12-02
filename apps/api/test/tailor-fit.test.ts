@@ -176,6 +176,18 @@ describe("POST /v1/tailored/:id/fit", () => {
     expect(body.cv.content.experience[0]!.company).toBe("Şişecam");
   });
 
+  it("also when the copy is Romanian but its content still carries the English CV's locale", async () => {
+    const started = await (await post(`/v1/jobs/${jobId}/tailor`, { tone: "formal", language: "ro" })).json() as { tailoredCvId: string };
+    const doc = await tailored(started.tailoredCvId);
+    expect([doc.language, doc.content.locale]).toEqual(["ro", "en"]);
+    // A line as the writer returned it, in Romanian with the old letters.
+    const content = { ...doc.content, experience: doc.content.experience.map((role) => (role.id === short.id
+      ? { ...role, bullets: [{ ...role.bullets[0]!, text: "Am verificat pontajele în fiecare săptămână şi am pregătit situaţii" }] } : role)) };
+    await repo().saveTailoredCv(doc.id, doc.version, { content, review: {}, score: null });
+    const body = await (await fit(doc.id, { version: doc.version + 1 })).json() as Fit;
+    expect(body.cv.content.experience[1]!.bullets[0]!.text).toBe("Am verificat pontajele în fiecare săptămână și am pregătit situații");
+  });
+
   it("refuses an older version, and is not found for someone else", async () => {
     const { docId } = await start();
     const { version } = await tailored(docId);

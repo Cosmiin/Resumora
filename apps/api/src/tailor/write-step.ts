@@ -86,7 +86,7 @@ export async function finishRun(
   if (!doc) throw jobNotFound();
   if (run.status === "done" && doc.score) return { run, score: doc.score };
   // The hard rules first (four lines a role, Romanian letters), so the score is of the CV that goes out.
-  const settled = settle(doc.content, input.job, await evidenceFor(deps.tailor, doc));
+  const settled = settle(doc.content, input.job, await evidenceFor(deps.tailor, doc), doc.language);
   if (settled !== doc.content) {
     const saved = await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: settled, review: doc.review ?? {}, score: doc.score, scoreStale: true });
     doc = saved === "ok" ? await deps.tailor.readTailoredCv(doc.id) : null;

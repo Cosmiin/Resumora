@@ -45,10 +45,11 @@ export function romanianDiacritics(text: string): string {
 /**
  * A Romanian CV with its prose in comma-below letters: lines, summaries, job titles, skills, descriptions. Names stay
  * as they are written (a person, an employer, a school, a project, an award can be Turkish and really have a cedilla).
- * The same object comes back when nothing changed, or when the CV is not Romanian.
+ * The same object comes back when nothing changed, or when the CV is not Romanian. `language`: the language the CV is
+ * written in, when that is not its locale (a copy tailored into Romanian from an English CV).
  */
-export function fixDiacritics(cv: CvContent): CvContent {
-  if (cv.locale !== "ro") return cv;
+export function fixDiacritics(cv: CvContent, language: string = cv.locale): CvContent {
+  if (language !== "ro") return cv;
   let changed = false;
   const fix = (text: string) => {
     if (!hasCedilla(text)) return text;
