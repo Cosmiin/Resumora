@@ -43,7 +43,19 @@ describe("running every step at once", () => {
       return { changed: 1, removed: 0 };
     });
     const finishRun = vi.fn(async () => { order.push("finish"); return { run: run({ status: "done", currentSection: null }), score }; });
-    return { writeStep, finishRun, order, most: () => most };
+    let prepared = 0;
+    const prepareRun = vi.fn(async () => {
+      order.push("prepare");
+      const error = fail("prepare", ++prepared);
+      if (error) throw error;
+      return { translated: false, flagged: 0 };
+    });
+    const fitRun = vi.fn(async () => {
+      order.push("fit");
+      const error = fail("fit", 1);
+      if (error) throw error;
+    });
+    return { prepareRun, writeStep, fitRun, finishRun, order, most: () => most };
   }
 
   it("writes the steps a few at a time, the layout step after them, then finishes with one score", async () => {
@@ -51,11 +63,22 @@ describe("running every step at once", () => {
     const seen: string[] = [];
     const result = await runAll(calls, run(), cv, (progress) => seen.push(`${progress.done}/${progress.total}`), 3);
     expect(calls.most()).toBe(3);
-    expect(calls.order.slice(0, 7).sort()).toEqual(["languages", "p1", "r1", "r2", "r3", "skills", "summary"]);
-    expect(calls.order.slice(7)).toEqual(["layout", "finish"]);
+    // The run is prepared before anything is written: a CV in another language is translated first.
+    expect(calls.order[0]).toBe("prepare");
+    expect(calls.order.slice(1, 8).sort()).toEqual(["languages", "p1", "r1", "r2", "r3", "skills", "summary"]);
+    // Two pages before the score: the fit comes after the last step and before the finish.
+    expect(calls.order.slice(8)).toEqual(["layout", "fit", "finish"]);
+    expect(calls.fitRun).toHaveBeenCalledWith(expect.objectContaining({ id: "run1", tailoredCvId: "cv1" }));
     expect(seen).toEqual(["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]);
     expect(result).toMatchObject({ run: { status: "done" }, score: { total: 93 }, failed: [] });
     expect(calls.finishRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands on what the finish says fell, so the flow can ask about it", async () => {
+    const calls = api();
+    const fell = [{ ref: "k:SQL", kind: "keyword" as const, text: "SQL" }];
+    calls.finishRun.mockImplementation(async () => ({ run: run({ status: "done", currentSection: null }), score, fell }));
+    expect((await runAll(calls, run(), cv, () => {})).fell).toEqual(fell);
   });
 
   it("tries a failed step once more, and finishes without a step that fails twice", async () => {
@@ -75,14 +98,37 @@ describe("running every step at once", () => {
     expect(calls.order.filter((step) => step === "r1")).toHaveLength(1);
     // The step that was in flight beside it ends; no further step is started.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(calls.order).toEqual(["r1", "r2"]);
+    expect(calls.order).toEqual(["prepare", "r1", "r2"]);
+  });
+
+  it("asks once more when preparing fails, and writes nothing when it fails again", async () => {
+    const once = api((step, attempt) => (step === "prepare" && attempt === 1 ? new Error("ai") : null));
+    await runAll(once, run({ sections: ["skills"] }), cv, () => {});
+    expect(once.order).toEqual(["prepare", "prepare", "skills", "fit", "finish"]);
+
+    const failure = new Error("ai");
+    const twice = api((step) => (step === "prepare" ? failure : null));
+    await expect(runAll(twice, run(), cv, () => {})).rejects.toBe(failure);
+    expect(twice.order).toEqual(["prepare", "prepare"]);
+    expect(twice.finishRun).not.toHaveBeenCalled();
   });
 
   it("a run with no layout step goes straight to the finish", async () => {
     const calls = api();
     const seen: string[] = [];
     await runAll(calls, run({ sections: ["skills"] }), cv, (progress) => seen.push(`${progress.done}/${progress.total}`));
-    expect(calls.order).toEqual(["skills", "finish"]);
+    expect(calls.order).toEqual(["prepare", "skills", "fit", "finish"]);
     expect(seen).toEqual(["1/1"]);
+  });
+
+  it("still finishes when the fit fails (the finish and every download keep the rules), but not when the job is gone", async () => {
+    const calls = api((step) => (step === "fit" ? new Error("no fonts") : null));
+    await expect(runAll(calls, run({ sections: ["skills"] }), cv, () => {})).resolves.toMatchObject({ run: { status: "done" }, failed: [] });
+    expect(calls.order).toEqual(["prepare", "skills", "fit", "finish"]);
+
+    const gone = new ApiClientError(404, "job_not_found", "This job was deleted.");
+    const stopped = api((step) => (step === "fit" ? gone : null));
+    await expect(runAll(stopped, run({ sections: ["skills"] }), cv, () => {})).rejects.toBe(gone);
+    expect(stopped.finishRun).not.toHaveBeenCalled();
   });
 });

@@ -138,7 +138,9 @@ describe("accept section", () => {
     expect(score.requirementTexts).toEqual([texts === "edited" ? "Payroll team leadership" : "Payroll accuracy"]);
   });
 
-  it("uses the current tailored score even when the base had a stronger label", async () => {
+  // 2 Dec 2026: the match must not end lower for words that are still on the CV. The copy's own last score had lost
+  // the requirement; the Base score met it with a line the copy still shows, so that label stands.
+  it("lets the Base score's label stand while its words are still on the copy, even when the copy's own last score had lost it", async () => {
     const runId = await start();
     await accept(runId, "experience", {}, { ...scoreReply(), labels: scoreReply().labels.map((label) => ({ ...label, status: "missing", evidence: null })) });
     const current = (await repo().getScore(jobId, "tailored", tailored().id))!;
@@ -146,7 +148,7 @@ describe("accept section", () => {
     const response = await accept(runId, "skills", {}, { ...scoreReply(), labels: scoreReply().labels.map((label) => ({ ...label, status: "missing", evidence: null })) });
     expect(response.status).toBe(200);
     const { score } = await response.json() as { score: MatchScore };
-    expect(score.labels.find((label) => label.ref === "r0")?.status).toBe("missing");
+    expect(score.labels.find((label) => label.ref === "r0")).toMatchObject({ status: "met", evidence: first.text });
   });
 
   it("keeps a line's earlier wording when a kept rewording drops the words that met a keyword, so the step can't lower the score", async () => {

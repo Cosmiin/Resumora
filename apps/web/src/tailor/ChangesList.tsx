@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CATEGORY, isSectionEmpty, scoredItems, type CvContent, type SectionKey, type TailoredCv } from "@resumora/shared";
+import { CATEGORY, isSectionEmpty, keywordsGained, scoredItems, type CvContent, type SectionKey, type TailoredCv } from "@resumora/shared";
 import { useLanguage } from "../i18n/language.ts";
 import { useT } from "../i18n/t.ts";
 import { reviewItem } from "./tailored-api.ts";
@@ -137,7 +137,11 @@ export function changesOf(cv: TailoredCv, labels: Labels): { groups: ChangeGroup
  * person's wording returns, for good), Remove for an added skill, and a choice of two for the section order and for
  * the headline, which is never applied until the person picks it.
  */
-export function ChangesList({ cv, onChange }: { cv: TailoredCv; onChange(cv: TailoredCv): void }) {
+export function ChangesList({ cv, onChange, keywords = [] }: {
+  cv: TailoredCv; onChange(cv: TailoredCv): void;
+  /** The ad's keywords: a reworded text says which of them it gained, an added skill that it is one. */
+  keywords?: readonly string[];
+}) {
   const t = useT();
   const language = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -165,6 +169,10 @@ export function ChangesList({ cv, onChange }: { cv: TailoredCv; onChange(cv: Tai
     <button type="button" className="ui-btn ui-btn--sm" aria-pressed={change.state === "off"} disabled={busy}
       onClick={() => { if (change.state !== "off") void act(change, "remove"); }}>{t("tailor.final.keepMine")}</button>
   </>;
+  const why = (change: Change) => {
+    const gained = keywordsGained(change.before, change.after, keywords);
+    return gained.length > 0 && <p className="ui-small tailor-why">{t("tailor.changes.why", { list: gained.join(", ") })}</p>;
+  };
   const body = (change: Change) => {
     const off = change.state === "off";
     switch (change.kind) {
@@ -182,7 +190,8 @@ export function ChangesList({ cv, onChange }: { cv: TailoredCv; onChange(cv: Tai
           <p className="ui-small ui-muted">{t("tailor.changes.lineAdded")}</p>
           <p>{change.after}</p>
         </div><div className="tailor-change-acts">{undo(change, t("tailor.changes.remove"))}</div></>;
-      case "skill": return <><div className="tailor-change-text"><p>{t(off ? "tailor.changes.skillRemoved" : "tailor.changes.skillAdded", { name: change.after })}</p></div>
+      case "skill": return <><div className="tailor-change-text"><p>{t(off ? "tailor.changes.skillRemoved" : "tailor.changes.skillAdded", { name: change.after })}</p>
+        {!off && keywordsGained("", change.after, keywords).length > 0 && <p className="ui-small tailor-why">{t("tailor.changes.whySkill")}</p>}</div>
         <div className="tailor-change-acts">{undo(change, t("tailor.changes.remove"))}</div></>;
       case "hide": return <><div className="tailor-change-text"><p>{t(off ? "tailor.changes.shownAgain" : "tailor.changes.hidden", { name: change.after })}</p></div>
         <div className="tailor-change-acts">{undo(change, t("tailor.changes.show"))}</div></>;
@@ -194,6 +203,7 @@ export function ChangesList({ cv, onChange }: { cv: TailoredCv; onChange(cv: Tai
         : <><div className="tailor-change-text">
           {change.before && <p className="tailor-change-before"><s>{change.before}</s></p>}
           <p>{change.after}</p>
+          {why(change)}
         </div><div className="tailor-change-acts">{undo(change, t("tailor.changes.undo"))}</div></>;
     }
   };

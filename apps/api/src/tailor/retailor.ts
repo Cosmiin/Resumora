@@ -54,7 +54,8 @@ export async function restartWithSteering(
   // Back to the Base wording with no review: every step is accepted again. Until then the score is Score 1,
   // and the copy is marked as edited since its last tailored score (the next accepted step saves a new one).
   const score = await deps.tailor.getScore(run.jobId, "base");
-  if (await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: base, review: {}, score, scoreStale: true }) === "conflict") {
+  // The person's own wording the copy is compared with is the Base CV as it is now (a copy in another language is translated again).
+  if (await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: base, review: {}, score, scoreStale: true, baseSnapshot: base }) === "conflict") {
     throw new ApiError(409, "version_conflict", "This tailored CV was saved somewhere else first.");
   }
   // Stored only once the reset went through, so a conflict leaves the old steering with the old wording.

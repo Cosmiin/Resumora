@@ -95,29 +95,41 @@ function apply(cv: CvContent, p: Proposal, section: TailorSection): void {
 }
 
 /** The labels of the CV's latest score that still apply to the job: requirement labels only while its requirements are unchanged. */
+/** An earlier score's labels that still speak about this job: every keyword, and the requirements while the ad's lines are the same. */
+function comparable(previous: MatchScore | null | undefined, job: JobExtraction): MatchLabel[] {
+  const sameRequirements = previous?.requirementTexts !== undefined
+    && previous.requirementTexts.length === job.requirements.length
+    && previous.requirementTexts.every((text, index) => text === job.requirements[index]!.text);
+  return previous?.labels.filter((label) => label.kind === "keyword" || sameRequirements) ?? [];
+}
+
 async function previousLabels(
   deps: { tailor: TailorRepo }, cv: { id: string; jobId: string; score: MatchScore | null }, job: JobExtraction,
 ): Promise<MatchLabel[] | undefined> {
   const previous = cv.score ?? await deps.tailor.getScore(cv.jobId, "tailored", cv.id)
     ?? await deps.tailor.getScore(cv.jobId, "base");
-  const sameRequirements = previous?.requirementTexts !== undefined
-    && previous.requirementTexts.length === job.requirements.length
-    && previous.requirementTexts.every((text, index) => text === job.requirements[index]!.text);
-  return previous?.labels.filter((label) => label.kind === "keyword" || sameRequirements);
+  return previous ? comparable(previous, job) : undefined;
 }
 
-/** Score 2 for a tailored CV as it stands: its kept guesses count as such, and its previous labels keep the result steady. */
+/**
+ * Score 2 for a tailored CV as it stands: its kept guesses count as such, and the earlier labels (the copy's own and
+ * the Base CV's) keep the result steady while their words are still on it. The person's level is the one the Base
+ * score read: tailoring changes the wording, not the career. `base`: the job's Base score when the caller holds it.
+ */
 export async function scoreTailored(
   deps: { model: ModelDeps; tailor: TailorRepo },
-  input: { userId: string; cv: { id: string; jobId: string; content: CvContent; review: Review | null; score: MatchScore | null }; job: JobExtraction },
+  input: { userId: string; cv: { id: string; jobId: string; content: CvContent; review: Review | null; score: MatchScore | null }; job: JobExtraction;
+    base?: MatchScore | null },
 ): Promise<MatchScore> {
   const { cv, job } = input;
+  const base = input.base === undefined ? await deps.tailor.getScore(cv.jobId, "base") : input.base;
+  const own = cv.score ?? await deps.tailor.getScore(cv.jobId, "tailored", cv.id);
   const keptInferredTexts = Object.values(cv.review ?? {}).flatMap((items) => Object.values(items as Record<string, ItemReview>))
     .filter((item) => item.inferred && item.kept).map((item) => item.text);
   return scoreMatch({ model: deps.model }, {
     // Items hidden for this job are not on the CV the recruiter sees, so they do not count.
     userId: input.userId, cv: withoutHidden(cv.content), job, keptInferred: new Set(), keptInferredTexts,
-    previous: await previousLabels(deps, cv, job),
+    previous: [...comparable(own, job), ...comparable(base, job)], seniority: base?.cvSeniority ?? own?.cvSeniority,
   });
 }
 
@@ -200,16 +212,18 @@ export async function acceptSection(
  * One step's proposals written into a copy of the tailored CV, with the step's review state: kept unless flagged (or
  * as the person chose), a change that drops met evidence left out. Saves nothing: the caller scores and saves.
  * `fromBase`: a role, project or volunteering role starts again from its Base wording (a redo, or a step written again).
+ * `source`: the CV that wording is read from when it is not the Base CV itself (a copy in another language: its translation).
  */
 export async function mergeStep(
   deps: { tailor: TailorRepo; cv: CvRepo; now(): Date },
-  input: { run: TailorRun; job: JobExtraction; section: TailorSection; roleId: string | null; body: AcceptBody; doc: TailoredCv; proposals: Proposal[]; fromBase: boolean },
+  input: { run: TailorRun; job: JobExtraction; section: TailorSection; roleId: string | null; body: AcceptBody; doc: TailoredCv; proposals: Proposal[]; fromBase: boolean; source?: CvContent },
 ): Promise<{ content: CvContent; review: Review; notes: { roleId: string | null; note: Note }[]; changed: number }> {
   const { run, section, roleId, body, doc } = input;
   const content = structuredClone(doc.content);
+  const source = async () => input.source ?? (await deps.cv.get()).content;
   if (input.fromBase && roleId) {
     // The redone proposals replace the role's earlier ones: start again from its Base wording.
-    const baseRole = findScored((await deps.cv.get()).content, roleId)?.item;
+    const baseRole = findScored(await source(), roleId)?.item;
     for (const list of [content.experience, content.projects, content.volunteering] as CvContent["experience"][]) {
       const at = list.findIndex((role) => role.id === roleId);
       if (baseRole && at >= 0) list[at] = structuredClone(baseRole);
@@ -224,7 +238,7 @@ export async function mergeStep(
     // The pass proposed changes on the Base items, so each accept of a lighter section starts again from them: items
     // added to the Base CV since the first tailoring appear, and "Keep the original" restores wording, order and hiding.
     const list = lightList(content, section);
-    list.splice(0, list.length, ...structuredClone(lightList((await deps.cv.get()).content, section)));
+    list.splice(0, list.length, ...structuredClone(lightList(await source(), section)));
   }
   const ids = new Set(section === "layout" ? LAYOUT_ITEMS : sectionItems(content, section, roleId).keys());
   // Lines added to this role on 27 Nov (`new-bullet:<roleId>:<n>`) are gone with its Base wording: so is their review state.

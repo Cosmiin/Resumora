@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  CoverLetterSchema, CvContentSchema, MAX_CV_BYTES, TailorLanguageSchema, hasUnknownNumber,
+  CoverLetterSchema, CvContentSchema, MAX_CV_BYTES, TailorLanguageSchema, fixDiacritics, hasUnknownNumber, romanianDiacritics,
   type CoverLetter, type CvContent, type TailorLanguage,
 } from "@resumora/shared";
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
@@ -48,33 +48,27 @@ function setAt(root: Record<string, unknown>, path: string, text: string): void 
 }
 
 /**
- * Translates a tailored CV (and its cover letter) into an independent copy for the same job: creates the
- * (job, language) copy or refreshes it. The original is never written. A translated text that brings in a number
- * the source text doesn't have keeps the source text (the Task 14 number check); `flagged` counts those.
+ * The texts of a CV (and its cover letter) in another language: one call, every text by its path. A translated text
+ * that brings in a number the source text doesn't have keeps the source text (the Task 14 number check); `flagged`
+ * counts those. `terms`: the job ad's own words, so a text that already names one of them takes the ad's form.
+ * Throws 502 ai_failed when the model's answer can't be used.
  */
-export async function translateTailored(
-  deps: { model: ModelDeps; tailor: TailorRepo; now(): Date },
-  input: { userId: string; id: string; language: TailorLanguage },
-): Promise<{ tailoredCvId: string; flagged: number } | null> {
-  const doc = await deps.tailor.readTailoredCv(input.id);
-  if (!doc) return null;
-  if (doc.language === input.language) throw new ApiError(400, "same_language", "This CV is already in that language.");
-  const target = (await deps.tailor.listTailoredCvs(doc.jobId)).find((cv) => cv.language === input.language);
-  if (target && target.translatedFrom === null) {
-    throw new ApiError(409, "language_taken", "This job already has its own tailored CV in that language.");
-  }
-
-  const source = { cv: doc.content, letter: doc.coverLetter };
+export async function translateContent(
+  model: ModelDeps,
+  input: { userId: string; cv: CvContent; letter: CoverLetter | null; language: TailorLanguage; terms?: string[] },
+): Promise<{ cv: CvContent; letter: CoverLetter | null; flagged: number }> {
+  const failed = () => new ApiError(502, "ai_failed", "Couldn't translate this CV. Try again.");
+  const source = { cv: input.cv, letter: input.letter };
   const texts: Text[] = [];
   collect(source, "", texts);
   let reply: z.infer<typeof ReplySchema>;
   try {
-    reply = await callModel(deps.model, {
+    reply = await callModel(model, {
       userId: input.userId, task: "tailor_translate", tier: "strong", schema: ReplySchema,
-      system: translateSystemPrompt, user: translateUserMessage(input.language, texts), maxOutputTokens: 16000,
+      system: translateSystemPrompt, user: translateUserMessage(input.language, texts, input.terms), maxOutputTokens: 16000,
     });
   } catch {
-    throw new ApiError(502, "ai_failed", "Couldn't translate this CV. Try again.");
+    throw failed();
   }
 
   const result = structuredClone(source) as unknown as Record<string, unknown>;
@@ -89,16 +83,36 @@ export async function translateTailored(
   }
   const content = CvContentSchema.safeParse({ ...(result.cv as CvContent), locale: input.language });
   const letter = CoverLetterSchema.nullable().safeParse(result.letter as CoverLetter | null);
-  if (!content.success || !letter.success || new TextEncoder().encode(JSON.stringify(content.data)).length > MAX_CV_BYTES) {
-    throw new ApiError(502, "ai_failed", "Couldn't translate this CV. Try again.");
+  if (!content.success || !letter.success || new TextEncoder().encode(JSON.stringify(content.data)).length > MAX_CV_BYTES) throw failed();
+  // Romanian is written with the comma-below letters, whatever the model returned.
+  const body = letter.data && input.language === "ro" ? { ...letter.data, body: romanianDiacritics(letter.data.body) } : letter.data;
+  return { cv: fixDiacritics(content.data), letter: body, flagged };
+}
+
+/**
+ * Translates a tailored CV (and its cover letter) into an independent copy for the same job: creates the
+ * (job, language) copy or refreshes it. The original is never written. `flagged` counts the texts kept in the
+ * source wording.
+ */
+export async function translateTailored(
+  deps: { model: ModelDeps; tailor: TailorRepo; now(): Date },
+  input: { userId: string; id: string; language: TailorLanguage },
+): Promise<{ tailoredCvId: string; flagged: number } | null> {
+  const doc = await deps.tailor.readTailoredCv(input.id);
+  if (!doc) return null;
+  if (doc.language === input.language) throw new ApiError(400, "same_language", "This CV is already in that language.");
+  const target = (await deps.tailor.listTailoredCvs(doc.jobId)).find((cv) => cv.language === input.language);
+  if (target && target.translatedFrom === null) {
+    throw new ApiError(409, "language_taken", "This job already has its own tailored CV in that language.");
   }
 
+  const translated = await translateContent(deps.model, { userId: input.userId, cv: doc.content, letter: doc.coverLetter, language: input.language });
   const tailoredCvId = await deps.tailor.saveTranslation({
-    jobId: doc.jobId, language: input.language, translatedFrom: doc.id, content: content.data, coverLetter: letter.data,
+    jobId: doc.jobId, language: input.language, translatedFrom: doc.id, content: translated.cv, coverLetter: translated.letter,
     template: doc.template, tone: doc.tone, instruction: doc.instruction, at: deps.now().toISOString(),
   });
   if (tailoredCvId === "language_taken") {
     throw new ApiError(409, "language_taken", "This job already has its own tailored CV in that language.");
   }
-  return { tailoredCvId, flagged };
+  return { tailoredCvId, flagged: translated.flagged };
 }

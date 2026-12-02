@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { findScored, isRoleSection, type Answer, type CvContent, type JobExtraction, type MatchScore, type Steering, type TailorLanguage, type TailorQuestion, type TailorRun } from "@resumora/shared";
+import { findScored, isRoleSection, type Answer, type CvContent, type Fallen, type JobExtraction, type MatchScore, type Steering, type TailorLanguage, type TailorQuestion, type TailorRun } from "@resumora/shared";
 import { getCv } from "../cv/cv-api.ts";
 import { t } from "../i18n/t.ts";
 import { getJob, scoreJob } from "../jobs/jobs-api.ts";
@@ -12,6 +12,7 @@ import { remember, remembered, type Phase } from "./flow-phase.ts";
 import { GapQuestions } from "./GapQuestions.tsx";
 import { keywordsOf } from "./KeywordsStep.tsx";
 import { Room } from "./Room.tsx";
+import { fitRun } from "./fit-run.ts";
 import { runAll, stepsOf, type Step } from "./run-all.ts";
 import { SteerConfirm, SteeringStep } from "./SteeringStep.tsx";
 import * as api from "./tailor-api.ts";
@@ -69,6 +70,8 @@ export function TailorFlow() {
   function enter(next: TailorRun) {
     track(next);
     if (next.status === "done") return setPhase({ kind: "done", failed: [] });
+    // A CV in another language than the job's copy is translated while the questions are answered; the wait joins it.
+    api.prepareRun(next.id).catch(() => {});
     void ask(next);
   }
   /** Every question at once. None to ask, or all of them answered before: straight to the wait. */
@@ -91,8 +94,8 @@ export function TailorFlow() {
    * Sends the answers and tailors. From the final page (`resume`) the run is finished, so every part is first put
    * back to the person's own wording, in a new run that carries the questions and the tone over.
    */
-  async function submit(questions: TailorQuestion[], answers: Answer[], resume?: Phase) {
-    setPhase({ kind: "questions", questions, busy: true, resume });
+  async function submit(questions: TailorQuestion[], answers: Answer[], resume?: Phase, lower?: boolean) {
+    setPhase({ kind: "questions", questions, busy: true, resume, lower });
     try {
       let current = runRef.current!;
       if (current.status === "done") {
@@ -106,25 +109,43 @@ export function TailorFlow() {
       const next = withAnswers(current, answers);
       track(next);
       await wait(next);
-    } catch (cause) { fail(cause, () => void submit(questions, answers, resume)); }
+    } catch (cause) { fail(cause, () => void submit(questions, answers, resume, lower)); }
   }
-  /** The one wait: every part written at the same time, then one score, then the final page. */
+  /**
+   * The questions about what the tailored CV shows less of than the Base CV did. None when nothing fell, when this
+   * tailoring already asked (the questions travel with its runs), or when they can't be had: the result never waits.
+   */
+  async function supplement(finished: TailorRun, fell: Fallen[]): Promise<TailorQuestion[]> {
+    if (fell.length === 0 || !finished.sections.some(isRoleSection) || (finished.questions ?? []).some((question) => question.supplement)) return [];
+    try {
+      const questions = await api.askGaps(finished.id, true);
+      if (questions.length > 0) track({ ...finished, questions: [...(finished.questions ?? []), ...questions] });
+      return questions;
+    } catch { return []; }
+  }
+  /**
+   * The one wait: every part written at the same time, then one score, then the final page. A match that ended lower
+   * than the Base CV's is never silent: what fell is asked about first (once), and the final page names it.
+   */
   async function wait(current: TailorRun) {
     setPhase({ kind: "working", done: 0, total: 0 });
     try {
       const base = await baseCv();
       const total = stepsOf(current, base).length + (current.sections.includes("layout") ? 1 : 0);
       setPhase({ kind: "working", done: 0, total });
-      const result = await runAll(api, current, base, (progress) => setPhase({ kind: "working", ...progress }));
+      const result = await runAll({ ...api, fitRun }, current, base, (progress) => setPhase({ kind: "working", ...progress }));
       // The questions and answers stay at hand for "Change my answers".
-      track({ ...result.run, questions: result.run.questions ?? current.questions, answers: result.run.answers ?? current.answers });
+      const finished = { ...result.run, questions: result.run.questions ?? current.questions, answers: result.run.answers ?? current.answers };
+      track(finished);
       setScore(result.score);
       remember(jobId, null);
       const name = (step: Step) => {
         const role = step.roleId ? findScored(base, step.roleId)?.item : undefined;
         return role ? roleName(role) || t("tailor.role.untitled") : t(`tailor.section.${step.section}`);
       };
-      setPhase({ kind: "done", failed: result.failed.map(name) });
+      const done: Phase = { kind: "done", failed: result.failed.map(name) };
+      const more = await supplement(finished, result.fell ?? []);
+      setPhase(more.length > 0 ? { kind: "questions", questions: more, busy: false, resume: done, lower: true } : done);
     } catch (cause) { fail(cause, () => void wait(current)); }
   }
 
@@ -217,9 +238,13 @@ export function TailorFlow() {
   } else if (phase.kind === "confirm") {
     body = <SteerConfirm busy={phase.busy} onCancel={() => setPhase(phase.resume)} onRedo={() => void restart(phase.steering, phase)} />;
   } else if (phase.kind === "questions") {
-    const { questions, resume } = phase;
+    const { questions, resume, lower } = phase;
+    // Asked because the match fell: with nothing ticked, tailoring again would write the same CV, so the result opens.
+    const nothingNew = (answers: Answer[]) => lower && resume && !answers.some((answer) => answer.use === "used");
     body = <GapQuestions questions={questions} roles={cv?.experience ?? []} locale={locale} answers={run?.answers ?? []} busy={phase.busy}
-      onSubmit={(answers) => void submit(questions, answers, resume)} onCancel={resume ? () => setPhase(resume) : undefined} />;
+      lower={lower ? { from: baseScore?.total ?? null, to: score?.total ?? null } : undefined}
+      onSubmit={(answers) => (nothingNew(answers) ? setPhase(resume!) : void submit(questions, answers, resume, lower))}
+      onCancel={resume ? () => setPhase(resume) : undefined} />;
   } else if (phase.kind === "working") body = <Working done={phase.done} total={phase.total} />;
   else if (phase.kind === "done") {
     body = <DoneScreen jobId={jobId} docId={run?.tailoredCvId ?? null} base={baseScore} final={score ?? baseScore} job={job} failed={phase.failed}

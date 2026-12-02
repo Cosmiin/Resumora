@@ -1,12 +1,13 @@
 import type { ReactElement, ReactNode } from "react";
 import { Document, Image, Page, pdf, StyleSheet, Text, View } from "@react-pdf/renderer";
 import {
-  CATEGORY, formatYearMonth, normalizeLayout, withoutHidden, type CvContent, type SectionKey,
+  applyShorten, CATEGORY, formatYearMonth, normalizeLayout, withoutHidden, type CvContent, type SectionKey, type ShortenStep,
 } from "@resumora/shared";
 import { formatRange, languageLabel, SKILL_GROUPS } from "../cv/page/blocks.ts";
 import { getTemplate, type TemplateId } from "../cv/page/templates.ts";
 import type { ExportPhoto, LetterDocxInput, LetterHeader } from "./docx.ts";
 import { fitSteps, fitToPages, pdfPageCount, type FitStep } from "./fit.ts";
+import { fewestSteps } from "./fit-content.ts";
 import { PDF_FONTS, registerPdfFonts } from "./pdf-fonts.ts";
 
 const TEMPLATES = {
@@ -145,19 +146,32 @@ export function buildCvPdf(
 }
 
 /**
- * The CV PDF fitted to 2 pages (owner's rule): the template as is, then tighter spacing, then a slightly smaller font.
- * When even the smallest step is longer, that smallest version comes back with `fits: false`.
+ * The CV PDF fitted to 2 pages (owner's rule), by rendering it and counting its pages. Layout first: the template as
+ * is, then tighter spacing, then a slightly smaller font (never below the readable minimum, margins never squeezed
+ * further). When the smallest layout is still too long and `steps` are given (what may be left out, in order), the
+ * fewest of them that fit are left out and the CV is rendered again. `content` is the CV as rendered and `left` what
+ * was left out of it. `fits` is false only when nothing more could be left out.
  */
 export async function fitCvPdf(
   content: CvContent,
   template: TemplateId | string | undefined,
   photo?: ExportPhoto,
-): Promise<{ blob: Blob; step: FitStep; pages: number; fits: boolean }> {
+  steps: readonly ShortenStep[] = [],
+): Promise<{ blob: Blob; step: FitStep; pages: number; fits: boolean; content: CvContent; left: ShortenStep[] }> {
+  const pagesOf = async (blob: Blob) => pdfPageCount(new Uint8Array(await blob.arrayBuffer()));
   const fitted = await fitToPages(fitSteps(template), async (step) => {
     const blob = await buildCvPdf(content, template, photo, step);
-    return { result: blob, pages: pdfPageCount(new Uint8Array(await blob.arrayBuffer())) };
+    return { result: blob, pages: await pagesOf(blob) };
   }, MAX_PAGES);
-  return { blob: fitted.result, step: fitted.step, pages: fitted.pages, fits: fitted.fits };
+  if (fitted.fits || steps.length === 0) return { blob: fitted.result, step: fitted.step, pages: fitted.pages, fits: fitted.fits, content, left: [] };
+  const rendered = new Map<number, Blob>();
+  const found = await fewestSteps(steps.length, async (n) => {
+    const blob = await buildCvPdf(applyShorten(content, steps.slice(0, n)), template, photo, fitted.step);
+    rendered.set(n, blob);
+    return pagesOf(blob);
+  }, MAX_PAGES);
+  const left = steps.slice(0, found.applied);
+  return { blob: rendered.get(found.applied)!, step: fitted.step, pages: found.pages, fits: found.fits, content: applyShorten(content, left), left };
 }
 
 export function buildLetterPdf(

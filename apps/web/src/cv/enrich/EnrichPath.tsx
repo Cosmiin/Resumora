@@ -30,6 +30,8 @@ type Props = {
   onClose(): void;
   /** Puts a predicted score (after Shape, after preparing) in place at once, so no score call is needed after saving. */
   onScore?(result: RoleResult): void;
+  /** Leaves the path for the CV's download page. */
+  onDownload?(): void;
   /** The tools answer asked for while the import was on screen, when the path opens from one. */
   prepared?: Prepared | null;
   /**
@@ -113,10 +115,11 @@ const END_WAIT_MS = 20000;
  * prepared as soon as it has its answers and put straight on the CV, and the end with the score again. A change that would lower a role's
  * score is held and shown at the end with Add anyway. Answers are saved as role notes as they are given.
  */
-export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore, prepared, autoStart = false }: Props) {
+export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownload, onScore, prepared, autoStart = false }: Props) {
   const [stage, setStage] = useState<Stage>({ kind: "start" });
   const [before, setBefore] = useState<number | null>(null);
   const [rolesBefore, setRolesBefore] = useState<ReadonlyMap<string, number | null>>(new Map());
+  const [resultsBefore, setResultsBefore] = useState<readonly RoleResult[]>([]);
   const [rows, setRows] = useState<PrepRow[]>([]);
   const [timedOut, setTimedOut] = useState(false);
   // The skills the roles show, asked for at the end of each round; a round number keeps an older answer off a newer end.
@@ -183,6 +186,10 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
   const markBefore = () => {
     setBefore(average);
     setRolesBefore(new Map(graded.map(({ item }) => [item.id, scoreOf(scores.get(item.id))])));
+    setResultsBefore(graded.flatMap(({ item }) => {
+      const entry = scores.get(item.id);
+      return entry && entry.state !== "none" && entry.result ? [entry.result] : [];
+    }));
   };
 
   /**
@@ -489,7 +496,8 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
   }
   const more = budget();
   return screen(
-    <EndStep cv={cv} scores={scores} before={before} rolesBefore={rolesBefore} held={stage.held} failed={stage.failed}
+    <EndStep cv={cv} scores={scores} before={before} rolesBefore={rolesBefore} resultsBefore={resultsBefore} held={stage.held} failed={stage.failed}
+      onDownload={onDownload}
       onAdd={(roleId, change) => {
         // Added anyway: on the CV, and the normal score runs after saving.
         dispatch({ type: "applyRoleChanges", roleId, changes: [change] });

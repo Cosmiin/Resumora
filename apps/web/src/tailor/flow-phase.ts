@@ -8,8 +8,11 @@ export type Phase =
   /** The optional tone and extra questions of a started run. `resume`: where going back returns. */
   | { kind: "steer"; busy: boolean; resume: Phase }
   | { kind: "confirm"; steering: Steering; busy: boolean; resume: Phase }
-  /** The one questions screen. `resume`: the final page it was opened from, to change the answers of a finished run. */
-  | { kind: "questions"; questions: TailorQuestion[]; busy: boolean; resume?: Phase }
+  /**
+   * The one questions screen. `resume`: the final page it was opened from, to change the answers of a finished run.
+   * `lower`: opened by the wait itself, because the match ended lower: the questions are about what fell.
+   */
+  | { kind: "questions"; questions: TailorQuestion[]; busy: boolean; resume?: Phase; lower?: boolean }
   /** The one wait: how many of the CV's parts are written. */
   | { kind: "working"; done: number; total: number }
   /** The final page. `failed`: the parts that could not be tailored, by name. */

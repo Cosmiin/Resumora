@@ -1,10 +1,11 @@
-import type { JobExtraction, TailoredCv } from "@resumora/shared";
+import type { CvContent, JobExtraction, TailoredCv } from "@resumora/shared";
 import { cropPhoto } from "../cv/panel/shrink-photo.ts";
 import { getTemplate, type TemplateId } from "../cv/page/templates.ts";
 import { supabase } from "../lib/supabase.ts";
 import { letterWords } from "../tailor/LetterPage.tsx";
 import type { ExportPhoto, LetterDocxInput, LetterHeader } from "./docx.ts";
 import { exportFileName } from "./file-name.ts";
+import { leftOut, outgoing, type LeftOut } from "./fit-content.ts";
 
 export type ExportKind = "cv" | "letter";
 export type ExportFormat = "pdf" | "docx";
@@ -12,10 +13,11 @@ export type ExportFormat = "pdf" | "docx";
 export type ExportCv = Pick<TailoredCv, "content" | "language" | "coverLetter">;
 export type ExportInput = { cv: ExportCv; job: JobExtraction | null; template: TemplateId; date?: Date };
 /**
- * The file that was downloaded. For a CV: how long it is after fitting; `fits` is false when even the smallest text
- * left it over 2 pages; `tightened` when spacing or text size had to shrink to fit.
+ * The file that was downloaded. For a CV: how long it is after fitting; `tightened` when spacing or text size had to
+ * shrink to fit; `left` what the file leaves out of the CV (lines past four a role, and whatever two pages had no room
+ * for); `fits` is false only when nothing more could be left out and it is still over 2 pages.
  */
-export type ExportResult = { name: string; pages?: number; fits?: boolean; tightened?: boolean };
+export type ExportResult = { name: string; pages?: number; fits?: boolean; tightened?: boolean; left?: LeftOut };
 
 type ItemReview = { kept?: boolean; inferred?: boolean; reviewed?: boolean; text?: string };
 
@@ -32,9 +34,9 @@ export function unreviewedItems(review: TailoredCv["review"]): string[] {
 }
 
 /** The photo's bytes for a template that shows it; a photo that can't be read is left out, never blocks the export. */
-async function photoFor(input: ExportInput): Promise<ExportPhoto | undefined> {
-  const photo = input.cv.content.basics.photo;
-  if (!photo || getTemplate(input.template).photo === null) return undefined;
+export async function photoFor(content: CvContent, template: TemplateId): Promise<ExportPhoto | undefined> {
+  const photo = content.basics.photo;
+  if (!photo || getTemplate(template).photo === null) return undefined;
   try {
     const { data, error } = await supabase.storage.from("cv-photos").download(photo.path);
     if (error || !data) return undefined;
@@ -74,7 +76,9 @@ function save(blob: Blob, name: string) {
 
 /**
  * Builds the file in the browser and downloads it. The builders load on first use (they're large).
- * A CV is fitted to 2 pages through the PDF; the Word file reuses the step the PDF needed.
+ * A CV file follows the hard rules whatever the CV holds: at most four lines a role (the ones that fit the job best)
+ * and at most 2 pages, fitted through the PDF (layout first, then leaving out the least relevant content). The Word
+ * file reuses what the PDF needed. Only the file is shorter: the CV is not changed.
  */
 export async function exportFile(kind: ExportKind, format: ExportFormat, input: ExportInput): Promise<ExportResult> {
   const name = input.cv.content.basics.fullName;
@@ -87,12 +91,13 @@ export async function exportFile(kind: ExportKind, format: ExportFormat, input: 
     save(await build(letter, header, input.cv.language), file);
     return { name: file };
   }
-  const photo = await photoFor(input);
-  const fitted = await (await import("./pdf.tsx")).fitCvPdf(input.cv.content, input.template, photo);
+  const photo = await photoFor(input.cv.content, input.template);
+  const out = outgoing(input.cv.content, input.job, input.cv.language);
+  const fitted = await (await import("./pdf.tsx")).fitCvPdf(out.content, input.template, photo, out.steps);
   const blob = format === "pdf"
     ? fitted.blob
-    : await (await import("./docx.ts")).buildCvDocx(input.cv.content, input.template, photo, fitted.step);
+    : await (await import("./docx.ts")).buildCvDocx(fitted.content, input.template, photo, fitted.step);
   const file = exportFileName(name, company, role, format);
   save(blob, file);
-  return { name: file, pages: fitted.pages, fits: fitted.fits, tightened: fitted.step.tight };
+  return { name: file, pages: fitted.pages, fits: fitted.fits, tightened: fitted.step.tight, left: leftOut(input.cv.content, [...out.capped, ...fitted.left]) };
 }

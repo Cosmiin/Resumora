@@ -16,6 +16,8 @@ type Props = {
   ownerName: string;
   /** Tips for weak bullets by bullet id; only passed while the role's score card is open. */
   marks?: ReadonlyMap<string, WeakMark>;
+  /** Tailored CV: the role already shows as many lines as it may, so Enter starts no new one. */
+  full?: boolean;
 };
 
 type ItemProps = {
@@ -32,6 +34,7 @@ type ItemProps = {
   mark?: WeakMark;
   /** Tailored CV: the Base wording this line replaced; shown behind a dot, with a way back. */
   was?: string;
+  full?: boolean;
 };
 
 const BulletItem = memo(function BulletItem({
@@ -46,6 +49,7 @@ const BulletItem = memo(function BulletItem({
   readText,
   mark,
   was,
+  full = false,
 }: ItemProps) {
   const owner = useMemo(
     () => (ownerList === "achievements" ? { list: ownerList } : { list: ownerList, itemId: ownerItemId ?? "" }) as BulletOwner,
@@ -66,6 +70,7 @@ const BulletItem = memo(function BulletItem({
       const el = e.currentTarget;
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
+        if (full) return;
         const start = el.selectionStart ?? el.value.length;
         const end = el.selectionEnd ?? start;
         if (end > start) {
@@ -81,7 +86,7 @@ const BulletItem = memo(function BulletItem({
         focusLater(prevId, caret);
       }
     },
-    [dispatch, owner, id, prevId, focusLater, readText],
+    [dispatch, owner, id, prevId, focusLater, readText, full],
   );
 
   return (
@@ -130,7 +135,7 @@ const BulletItem = memo(function BulletItem({
 });
 
 /** Bullets that behave like lines in a word processor: Enter splits, Backspace at the start joins. */
-export function BulletList({ owner, bullets, dispatch, ownerName, marks }: Props) {
+export function BulletList({ owner, bullets, dispatch, ownerName, marks, full }: Props) {
   const root = useRef<HTMLUListElement>(null);
   const ownerItemId = owner.list === "achievements" ? undefined : owner.itemId;
   const was = useContext(WasContext);
@@ -163,6 +168,7 @@ export function BulletList({ owner, bullets, dispatch, ownerName, marks }: Props
           readText={readText}
           mark={marks?.get(bullet.id)}
           was={was?.get(bullet.id)}
+          full={full}
         />
       ))}
     </ul>

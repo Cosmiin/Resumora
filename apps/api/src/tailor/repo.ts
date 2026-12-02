@@ -80,9 +80,11 @@ export interface TailorRepo {
   /**
    * Saves when the version still matches, then bumps it. `scoreStale: true` also marks the copy as edited since its
    * last score: for a save that changes the wording without scoring it (a review decision, a reset to the Base wording).
+   * `baseSnapshot`: also replaces the person's own wording the copy is compared with (and its time): when the copy
+   * starts again from the Base CV, or from its translation.
    */
   saveTailoredCv(id: string, expectedVersion: number,
-    changes: { content: CvContent; review: Review; score: MatchScore | null; scoreStale?: true }): Promise<"ok" | "conflict">;
+    changes: { content: CvContent; review: Review; score: MatchScore | null; scoreStale?: true; baseSnapshot?: CvContent }): Promise<"ok" | "conflict">;
   /** The job's tailored CVs (all languages), oldest first. */
   listTailoredCvs(jobId: string): Promise<TailoredCvSummary[]>;
   /** The whole row, for the editor; null when gone. */

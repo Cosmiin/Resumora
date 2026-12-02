@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { computeMatchScore, JobExtractionSchema, MatchLabelSchema, type CvContent, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
+import { computeMatchScore, JobExtractionSchema, labelWorth, MatchLabelSchema, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type Seniority } from "@resumora/shared";
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import { ApiError } from "../errors.ts";
+import { asOnCv, languageLevel } from "./evidence.ts";
 import { scoreSystemPrompt, scoreUserMessage } from "./score-prompts.ts";
 import { stripHeader } from "./strip-header.ts";
 
@@ -40,8 +41,14 @@ function fluentEvidence(requirement: string, languages: CvContent["languages"]):
 
 export async function scoreMatch(
   deps: { model: ModelDeps },
-  /** keptInferredTexts: texts of inferred items the user kept; an inferred label quoting one counts in full. */
-  input: { userId: string; cv: CvContent; job: JobExtraction; keptInferred: Set<string>; keptInferredTexts?: string[]; previous?: MatchLabel[] },
+  /**
+   * keptInferredTexts: texts of inferred items the user kept; an inferred label quoting one counts in full.
+   * previous: labels of earlier scores of the same career (the Base CV's, the copy's own); one still quoted on this CV
+   * stands against a weaker new label. seniority: the person's level as an earlier score read it; given, it is not
+   * judged again (the model's own reading of the same career moves from call to call).
+   */
+  input: { userId: string; cv: CvContent; job: JobExtraction; keptInferred: Set<string>; keptInferredTexts?: string[]; previous?: MatchLabel[];
+    seniority?: Seniority | null },
 ): Promise<MatchScore> {
   const { cv } = stripHeader(input.cv);
   try {
@@ -86,29 +93,32 @@ export async function scoreMatch(
     // One requirement can need several CV values ("English and Romanian"): each " | " part must be quoted from the CV.
     const parts = (evidence: string) => evidence.split(" | ").map((part) => part.trim());
     const quoted = (evidence: string) => parts(evidence).every((part) => part && text.some((value) => value.includes(part)));
-    const checked = labels.map((label) => {
+    const checked = labels.map((label) => (label.evidence ? { ...label, evidence: asOnCv(label.evidence, text, cv.languages) } : label)).map((label) => {
       // Only language requirements: "Advanced English and Excel skills" also needs Excel, which the rule can't check.
       const requirement = label.kind === "requirement" ? input.job.requirements[Number(label.ref.slice(1))]! : null;
       const fluent = requirement?.category === "language" ? fluentEvidence(requirement.text, cv.languages) : null;
       if (fluent) return { ...label, status: "met" as const, evidence: fluent, inferred: false };
+      // A level the ad names and the CV's level in that language: decided here, the same way every time.
+      const level = requirement?.category === "language" ? languageLevel(requirement.text, cv.languages) : null;
+      if (level) return { ...label, ...level, inferred: false };
       return label.status === "missing" || !label.evidence?.trim() || !quoted(label.evidence)
         ? { ...label, status: "missing" as const, evidence: null, inferred: false }
         : label;
     }).map((label) => {
       if (label.status === "met" && !label.inferred) return label;
-      const previous = input.previous?.find((old) => old.kind === label.kind && (label.kind === "keyword"
+      // Re-scoring the same words must not lower the result: the strongest earlier label whose words are all still on
+      // this CV stands against a weaker new one (a match against anything less, a partial match or a guess against "missing").
+      const previous = (input.previous ?? []).filter((old) => old.kind === label.kind && (label.kind === "keyword"
         ? old.ref.slice(2).trim().toLowerCase() === label.ref.slice(2).trim().toLowerCase()
-        : old.ref === label.ref));
-      // A previous partial match also stands against a new "missing": re-scoring the same words must not lower it.
-      const better = previous?.status === "met" || (previous?.status === "partial" && label.status === "missing");
-      return better && previous && !previous.inferred && previous.evidence && quoted(previous.evidence)
-        ? { ...previous, ref: label.ref } : label;
+        : old.ref === label.ref) && old.evidence && quoted(old.evidence))
+        .sort((a, b) => labelWorth(b) - labelWorth(a))[0];
+      return previous && labelWorth(previous) > labelWorth(label) ? { ...previous, ref: label.ref } : label;
     });
     const kept = new Set(input.keptInferred);
     for (const label of checked) {
       if (label.inferred && label.evidence && parts(label.evidence).some((part) => input.keptInferredTexts?.some((t) => t.includes(part)))) kept.add(label.ref);
     }
-    return computeMatchScore({ job: input.job, labels: checked, cvSeniority, keptInferred: kept });
+    return computeMatchScore({ job: input.job, labels: checked, cvSeniority: input.seniority ?? cvSeniority, keptInferred: kept });
   } catch {
     throw new ApiError(502, "ai_failed", "The AI could not score this CV. Try again.");
   }

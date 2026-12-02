@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { MAX_TEXT, gradedItems, type Change, type CvContent, type HeldAsk } from "@resumora/shared";
+import { MAX_TEXT, gradedItems, type Change, type CvContent, type HeldAsk, type RoleResult } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
 import { AnswerBox, withoutOpenBlanks, type Via } from "./AnswerBox.tsx";
 import { averageScore, roleMeta, strengthWeights } from "./EnrichPath.tsx";
 import type { SkillSuggestion } from "./enrich-api.ts";
+import { Learned } from "./Learned.tsx";
 import { ScoreRows, scoreChange } from "./ScoreRows.tsx";
 import { SkillsFound } from "./SkillsFound.tsx";
 import type { RoleScoreState } from "./useRoleScores.ts";
@@ -21,6 +22,10 @@ type Props = {
   before: number | null;
   /** Each role's score before this round. */
   rolesBefore?: ReadonlyMap<string, number | null>;
+  /** Each role's grades before this round: what the lines gained is read from them. */
+  resultsBefore?: readonly RoleResult[];
+  /** Leaves for the download page. */
+  onDownload?(): void;
   held: HeldChange[];
   failed: boolean;
   onAdd(roleId: string, change: Change): void;
@@ -107,13 +112,19 @@ function HeldRow({ name, change, ask, onAdd, onAddWithFact }: {
  * The end of the path (score/9): the CV's score before and after with its gain, each role as a score row with its
  * change and a before/after bar (owner's pick B, 20 Nov 2026), the changes held
  * back because they would lower a role's score (Add anyway / Edit it first), the skills the roles show (owner's pick C,
- * 22 Nov 2026), and Done or another round of questions.
+ * 22 Nov 2026), what the person learns from the round (what the number is made of, the five checks before and after,
+ * the lines that improved most, one tip; a role that ended lower leads into more questions), and Keep editing,
+ * Download or another round of questions.
  */
-export function EndStep({ cv, scores, before, rolesBefore, held, failed, onAdd, onAddWithFact, onDone, onMore, more, skills, onAddSkills }: Props) {
+export function EndStep({ cv, scores, before, rolesBefore, resultsBefore, held, failed, onAdd, onAddWithFact, onDone, onDownload, onMore, more, skills, onAddSkills }: Props) {
   const graded = gradedItems(cv);
   const average = averageScore(new Map(graded.map(({ item }) => [item.id, scoreOf(scores.get(item.id))])), strengthWeights(cv));
   const moved = before !== null && average !== null && before !== average ? { from: before, to: average } : null;
   const nameOf = (roleId: string) => graded.find(({ item }) => item.id === roleId)?.item.title || t("enrich.path.end.thisRole");
+  const results = graded.flatMap(({ item }) => {
+    const entry = scores.get(item.id);
+    return entry && entry.state !== "none" && entry.result ? [entry.result] : [];
+  });
   return (
     <div className="rr-card">
       <p className="rr-where">{t("enrich.path.dialog")}</p>
@@ -135,8 +146,11 @@ export function EndStep({ cv, scores, before, rolesBefore, held, failed, onAdd, 
         </ul>
       )}
       {skills && onAddSkills && <SkillsFound cv={cv} suggestions={skills} onAdd={onAddSkills} />}
+      <Learned cv={cv} before={resultsBefore ?? []} after={results} rolesBefore={rolesBefore ?? new Map()}
+        rolesNow={new Map(graded.map(({ item }) => [item.id, scoreOf(scores.get(item.id))]))} onMore={onMore} more={more} />
       <div className="rr-actions">
         <button type="button" className="fm-btn" onClick={onDone}>{t("enrich.path.v2.done")}</button>
+        {onDownload && <button type="button" className="ui-btn" onClick={onDownload}>{t("enrich.path.v2.download")}</button>}
         {onMore && more !== undefined && more > 0 && (
           <button type="button" className="ui-btn" onClick={onMore}>{more === 1 ? t("enrich.path.moreOne") : t("enrich.path.more", { n: more })}</button>
         )}

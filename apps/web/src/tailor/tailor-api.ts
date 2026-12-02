@@ -3,6 +3,7 @@ import {
   MatchScoreSchema, SteeringSchema, TailorLanguageSchema, TailorQuestionSchema, TailorRunSchema, ToneSchema,
   type Answer, type MatchScore, type Steering, type TailorLanguage, type TailorQuestion, type TailorRun, type TailorSection, type Tone,
 } from "@resumora/shared";
+import type { Fallen } from "@resumora/shared";
 import { apiFetch } from "../lib/api.ts";
 
 const run = (id: string) => `/v1/tailor-runs/${encodeURIComponent(id)}`;
@@ -52,10 +53,31 @@ export async function getSteering(id: string): Promise<Steering> {
   return (await apiFetch(`${run(id)}/steering`, { schema: z.object({ steering: SteeringSchema }) })).steering;
 }
 
-/** Every question of the tailoring in one call: one per gap, with the roles whose lines hint at it. Asked once per run. */
-export async function askGaps(id: string): Promise<TailorQuestion[]> {
-  const body = await apiFetch(`${run(id)}/gap-questions`, { method: "POST", json: {}, schema: z.object({ questions: z.array(TailorQuestionSchema) }) });
+/**
+ * Every question of the tailoring in one call: one per gap, with the roles whose lines hint at it. Asked once per run.
+ * `supplement`: after the finish of a run whose match ended lower, the questions about exactly what fell (once too).
+ */
+export async function askGaps(id: string, supplement = false): Promise<TailorQuestion[]> {
+  const body = await apiFetch(`${run(id)}/gap-questions`, { method: "POST", json: supplement ? { supplement: true } : {},
+    schema: z.object({ questions: z.array(TailorQuestionSchema) }) });
   return body.questions;
+}
+
+const PrepareSchema = z.object({ translated: z.boolean(), flagged: z.number().int().min(0) });
+const preparing = new Map<string, Promise<z.infer<typeof PrepareSchema>>>();
+/**
+ * Before a run's steps: a tailored CV in another language than the person's CV is translated whole (nothing happens
+ * otherwise). One request per run: the flow asks early, while the questions are open, and the wait joins that same
+ * request. A failed one is forgotten, so asking again tries again.
+ */
+export function prepareRun(id: string): Promise<z.infer<typeof PrepareSchema>> {
+  let pending = preparing.get(id);
+  if (!pending) {
+    pending = apiFetch(`${run(id)}/prepare`, { method: "POST", json: {}, schema: PrepareSchema });
+    preparing.set(id, pending);
+    pending.catch(() => preparing.delete(id));
+  }
+  return pending;
 }
 
 /** Makes one step and writes it straight into the tailored CV: any step of the run, several at the same time. */
@@ -65,7 +87,12 @@ export function writeStep(id: string, section: TailorSection, roleId?: string): 
   });
 }
 
-/** Ends a run whose steps were written with `writeStep`: the tailored CV is scored once. */
-export function finishRun(id: string): Promise<{ run: TailorRun; score: MatchScore }> {
-  return apiFetch(`${run(id)}/finish`, { method: "POST", json: {}, schema: z.object({ run: TailorRunSchema, score: MatchScoreSchema }) });
+const FallenSchema = z.object({ ref: z.string(), kind: z.enum(["requirement", "keyword"]), text: z.string() });
+/**
+ * Ends a run whose steps were written with `writeStep`: the tailored CV is scored once.
+ * `fell`: when the match ended lower than the Base CV's, what the tailored CV shows less of.
+ */
+export function finishRun(id: string): Promise<{ run: TailorRun; score: MatchScore; fell?: Fallen[] }> {
+  return apiFetch(`${run(id)}/finish`, { method: "POST", json: {},
+    schema: z.object({ run: TailorRunSchema, score: MatchScoreSchema, fell: z.array(FallenSchema).default([]) }) });
 }

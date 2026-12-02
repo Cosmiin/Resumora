@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CvContentSchema, findScored, type CvContent, type Experience } from "./cv.ts";
+import { JobExtractionSchema } from "./jobs.ts";
 
 export const TailorLanguageSchema = z.enum(["ro", "en", "fr", "de", "es", "it"]);
 export type TailorLanguage = z.infer<typeof TailorLanguageSchema>;
@@ -87,6 +88,8 @@ export const MatchScoreSchema = z.object({
   capped: z.boolean(),
   cappedBy: z.array(z.string()).optional(),
   requirementTexts: z.array(z.string()).optional(),
+  /** The person's level as this score read it. A tailored score takes the Base score's: the same career is judged once. */
+  cvSeniority: JobExtractionSchema.shape.seniority.optional(),
   labels: z.array(MatchLabelSchema),
 });
 export type MatchScore = z.infer<typeof MatchScoreSchema>;
@@ -131,6 +134,8 @@ export const QuestionSchema = z.object({
   need: z.enum(["must", "nice", "keyword"]).optional(),
   /** The ad's own sentence about it (a short piece of it), copied from the ad; absent when none could be found. */
   adLine: z.string().optional(),
+  /** Asked after the wait, about something the tailored CV shows less of than the Base CV did. Once per run. */
+  supplement: z.boolean().optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 

@@ -18,7 +18,8 @@ import { ensureSameBaseCv } from "./base-changed.ts";
 import { scoreMatch } from "./score.ts";
 import { jobNotFound, startTailoring, tailorLanguages } from "./start.ts";
 import { toneExamples } from "./tone-examples.ts";
-import { finishRun, writeStep } from "./write-step.ts";
+import { fallenLabels, finishRun, writeStep } from "./write-step.ts";
+import { prepareRun } from "./prepare.ts";
 
 const AnswersBodySchema = z.object({ answers: z.array(AnswerSchema).min(1).max(Math.max(MAX_RUN_QUESTIONS, MAX_GAP_QUESTIONS)) });
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
@@ -126,12 +127,14 @@ export function tailorRoutes(deps: {
   });
 
   // Every gap asked on one screen, before anything is written: one question each, with the roles it may fit.
+  // With `supplement`: asked after the finish, only about what the tailored CV shows less of than the Base CV did.
   app.post("/tailor-runs/:id/gap-questions", async (c) => {
+    const { supplement } = z.object({ supplement: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})));
     const { run, job } = await stepRun(c);
     if (!job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
     const questions = await askGaps({ model: deps.modelFor(c), tailor: deps.tailorFor(c) }, {
       userId: c.get("user").id, run, job: job.extracted, cv: (await deps.cvFor(c).get()).content, questionLanguage: c.get("interfaceLanguage"),
-      adText: job.rawText,
+      adText: job.rawText, ...(supplement ? { supplement: await fallenLabels(deps.tailorFor(c), run) } : {}),
     });
     return c.json({ questions });
   });
@@ -157,6 +160,13 @@ export function tailorRoutes(deps: {
       { model: deps.modelFor(c), tailor: deps.tailorFor(c), cv: deps.cvFor(c), jobs: deps.jobsFor(c), now: deps.now },
       { userId: c.get("user").id, run, job, section, body },
     ));
+  });
+
+  /** Before the steps: a copy in another language than the Base CV gets the whole CV in its language. Safe to ask twice. */
+  app.post("/tailor-runs/:id/prepare", async (c) => {
+    const { run, job } = await stepRun(c);
+    if (!job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
+    return c.json(await prepareRun({ model: deps.modelFor(c), tailor: deps.tailorFor(c), cv: deps.cvFor(c) }, { userId: c.get("user").id, run, job: job.extracted }));
   });
 
   /** One step made and written straight into the tailored CV: any step of the run, in any order, several at once. */

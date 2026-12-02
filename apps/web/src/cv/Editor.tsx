@@ -32,7 +32,7 @@ import { ProjectRun, isProjectTarget } from "./enrich/ProjectRun.tsx";
 import { EnrichPath, averageScore, strengthWeights } from "./enrich/EnrichPath.tsx";
 import { PathSteps } from "./enrich/PathStart.tsx";
 import { CvFacts, isBlankCv, useStartTemplate } from "./CvFacts.tsx";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { LeaveLink } from "../layout/LeaveLink.tsx";
 
 const statusLabel: Record<SaveStatus, MessageKey> = {
@@ -60,6 +60,8 @@ export type TailoredExtras = {
   sectionAction?(key: SectionKey): ReactNode;
   /** When set, the stage shows this instead of the CV (the Cover letter tab); the editor stays mounted. */
   replacePage?: ReactNode;
+  /** Above the page: the CV's length as a download would have it, from the content as typed and whether it is saved. */
+  pageFit?(content: CvContent, saved: boolean): ReactNode;
 };
 
 type EditorProps = { initial: CvResponse; source?: CvSource; mode?: "base" | "tailored"; tailored?: TailoredExtras };
@@ -119,6 +121,7 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   // 1A: the guided path. "/cv?enrich=1" (Enrich first, from a job) opens it too; the parameter is then removed.
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const [pathOpen, setPathOpen] = useState(() => !isTailored && params.get("enrich") === "1");
   useEffect(() => {
     if (params.has("enrich")) setParams((p) => { p.delete("enrich"); return p; }, { replace: true });
@@ -394,6 +397,7 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
               {t(showChanges ? "tailored.editText" : "tailored.showChanges")}
             </button>
           )}
+          {tailored?.pageFit && !tailored.replacePage && tailored.pageFit(content, status === "saved")}
           {tailored?.replacePage ?? <div className="editor-page" inert={dialogOpen}>{page}</div>}
         </div>
         {historyOpen ? (
@@ -424,7 +428,8 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
         </Dialog>
       )}
       {pathOpen && !focusTarget && !historyOpen && !isTailored && (
-        <EnrichPath cv={content} dispatch={dispatch} scores={roleScores.scores} waitForSave={waitForSave} onClose={closePath} onScore={roleScores.put} prepared={prepared} autoStart={pathFromImport} />
+        <EnrichPath cv={content} dispatch={dispatch} scores={roleScores.scores} waitForSave={waitForSave} onClose={closePath} onScore={roleScores.put} prepared={prepared} autoStart={pathFromImport}
+          onDownload={() => void waitForSave().then(() => { closePath(); void navigate("/cv/export"); }).catch(() => undefined)} />
       )}
       {/* A whole role to improve gets the run of questions; one bullet (✨) and "Make it stand out" keep the short flow. */}
       {/* A project gets its own short flow instead of the role run. */}

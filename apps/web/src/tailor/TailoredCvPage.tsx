@@ -14,6 +14,8 @@ import { getTailored, listTailored, retailor, saveTailored } from "./tailored-ap
 import { getTemplate } from "../cv/page/templates.ts";
 import { LanguageMenu, TailorToolbar, type TailoredTab } from "./TailorToolbar.tsx";
 import { GuidedReview } from "./GuidedReview.tsx";
+import { fitStored } from "./fit-run.ts";
+import { PageFit } from "./PageFit.tsx";
 import "../styles/tailor.css";
 
 type ItemReview = { kept?: boolean; inferred?: boolean; reviewed?: boolean };
@@ -164,6 +166,8 @@ export function TailoredCvPage() {
         template,
         toolbar,
         sectionAction,
+        pageFit: (content, saved) => <PageFit content={content} language={cv.language} template={template} saved={saved}
+          onFit={async () => { const fitted = await fitStored(cv.id); await doc.refetch(); return { fits: fitted.fits }; }} />,
         replacePage: guiding ? <GuidedReview key={cv.id} load={() => getTailored(cv.id)} template={template}
           onClose={() => closeGuide(false)} onExport={() => closeGuide(true)} /> : tab === "letter" ? <CoverLetterTab key={cv.id} cv={cv} job={job.data}
           letter={pickLetter(cv, letters[cv.id])}

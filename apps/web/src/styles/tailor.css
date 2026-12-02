@@ -28,6 +28,20 @@
 .tailor-dot { width: 14px; height: 14px; border: var(--border-control) dashed var(--color-bad); border-radius: 50%; transform: translateY(2px); }
 .tailor-dot.is-met { background: var(--color-good); border: var(--border-control) solid var(--color-good); }
 
+/* What the person learns: what the ad asks for, where each keyword stands, what would raise the match. */
+.tailor-learn { gap: var(--space-5); }
+.tailor-learn section p { margin: 0; }
+.tailor-words { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; padding: 0; list-style: none; }
+.tailor-words li { padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--color-good); }
+.tailor-words li.is-partly { border-inline-start-style: dashed; border-inline-start-color: var(--color-muted); }
+.tailor-words li.is-missing { border-inline-start-style: dashed; border-inline-start-color: var(--color-bad); }
+.tailor-raise { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.tailor-raise li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--space-3); align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--color-line); }
+.tailor-raise li:last-child { border-bottom: 0; }
+.tailor-raise li > .ui-stack { grid-column: 2; }
+.tailor-points { grid-column: 1; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; color: var(--color-good); }
+.tailor-why { margin: 0; color: var(--color-good); }
+
 /* Adjust: the tone and the extra questions, one sheet. */
 .tailor-card { display: grid; gap: var(--space-4); max-width: 900px; }
 .tailor-steer { display: grid; gap: var(--space-4); max-width: 900px; }
@@ -143,3 +157,8 @@
 .tailor-change .ui-notice { grid-column: 1 / -1; }
 .tailor-downloads { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
 @media (max-width: 640px) { .tailor-change { grid-template-columns: 1fr; } .tailor-change-acts { justify-content: flex-start; } }
+
+/* The final page: what was left out to fit. The editor: the page count above the page. */
+.tailor-left { margin-top: var(--space-4); }
+.tailor-left summary { cursor: pointer; font-weight: var(--weight-semibold); }
+.page-fit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--old-space-2); margin-block-end: var(--old-space-3); }

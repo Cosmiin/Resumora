@@ -40,6 +40,26 @@ function renderDone(over: { final?: MatchScore; base?: MatchScore; job?: JobExtr
 
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(getTailored).mockResolvedValue(doc({})); });
 
+describe("the finish screen says what was left out to fit", () => {
+  const role = (ids: string[]) => ({ id: "r1", company: "Emedi", title: "Analyst", location: "", startDate: "2021-03", endDate: "", current: true, description: "", notes: [],
+    bullets: ids.map((id) => ({ id, text: `Line ${id}` })) });
+
+  it("lists the person's own lines this CV leaves out, closed until asked for", async () => {
+    vi.mocked(getTailored).mockResolvedValue(doc({}, { baseSnapshot: { ...own, experience: [role(["b1", "b2", "b3", "b4", "b5"])] }, content: { ...own, experience: [role(["b1", "b2", "b4", "b5"])] } }));
+    renderDone();
+    const summary = await screen.findByText("Left out to keep this CV to two pages: lines: 1");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Line b3")).toBeInTheDocument();
+    expect(screen.getByText("Analyst · Emedi")).toBeInTheDocument();
+  });
+
+  it("says nothing when the CV shows everything", async () => {
+    renderDone();
+    await waitFor(() => expect(getTailored).toHaveBeenCalled());
+    expect(screen.queryByText(/Left out to keep this CV/)).toBeNull();
+  });
+});
+
 describe("the finish screen", () => {
   it("shows the match before and after and what moved it, says every must-have is covered, and offers the next steps", () => {
     renderDone();
@@ -76,13 +96,32 @@ describe("the finish screen", () => {
     expect(screen.queryByRole("button", { name: "Change my answer" })).toBeNull();
   });
 
-  it("shows the keywords now on the CV, up from the base CV, and names the ones still missing", () => {
+  it("shows how the CV stands on each keyword of the ad, which ones tailoring added, and what would raise the match", async () => {
     renderDone({
-      base: score(62, [keyword("SQL", "met"), keyword("dbt", "missing"), keyword("Excel", "missing")]),
-      final: score(80, [label("r0", "met"), label("r1", "met"), keyword("SQL", "met"), keyword("dbt", "met"), keyword("Excel", "partial")]),
+      base: score(62, [keyword("SQL", "met"), keyword("dbt", "missing"), keyword("Excel", "missing"), keyword("Tableau", "missing")]),
+      final: score(80, [label("r0", "met"), label("r1", "met"), keyword("SQL", "met"), keyword("dbt", "met"), { ...keyword("Excel", "partial"), evidence: "Excel" }, keyword("Tableau", "missing")]),
     });
-    expect(screen.getByRole("progressbar", { name: "Keywords from the ad on your CV" })).toHaveAttribute("aria-valuetext", "2 of 3");
-    expect(screen.getByText("Up from 1. Still missing: Excel.")).toBeInTheDocument();
+    expect(screen.getByText("Keywords from the ad: 1 of 4 → 2 of 4")).toBeInTheDocument();
+    const rows = within(await screen.findByRole("list", { name: "Where your CV shows each keyword" })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(rows).toEqual(["SQL on your CV", "dbt on your CV added by tailoring", "Excel partly: in your skills", "Tableau not on your CV"]);
+    const steps = within(screen.getByRole("list", { name: "Raise your match" })).getAllByRole("listitem").map((item) => item.textContent ?? "");
+    expect(steps).toHaveLength(2);
+    expect(steps[0]).toContain("Tableau");
+    expect(steps[0]).toContain("Not on your CV.");
+    expect(steps[1]).toContain("Excel");
+    expect(steps[1]).toContain("Shown only in part.");
+    // What the ad asks for, in a few lines.
+    expect(within(screen.getByRole("region", { name: "What this job really asks for" })).getByText("Must-haves: Payroll accuracy; Team lead.")).toBeInTheDocument();
+  });
+
+  it("says which of the ad's keywords a reworded text gained", async () => {
+    const reworded = { ...own, basics: { ...own.basics, summary: "Payroll specialist who runs payroll in SAP for 400 employees." } };
+    const mine = { ...own, basics: { ...own.basics, summary: "Payroll specialist who runs salaries for 400 employees." } };
+    vi.mocked(getTailored).mockResolvedValue(doc({ summary: { summary: { kept: true, inferred: false, reviewed: false, text: reworded.basics.summary } } },
+      { content: reworded, baseSnapshot: mine }));
+    renderDone({ final: score(80, [label("r0", "met"), label("r1", "met"), keyword("SAP", "met"), keyword("payroll", "met")]) });
+    const summary = within(await screen.findByRole("group", { name: "Summary" }));
+    expect(summary.getByText("Now in the ad's words: SAP")).toBeInTheDocument();
   });
 
   it("offers to change the answers when there were questions", async () => {
@@ -119,7 +158,7 @@ describe("the finish screen", () => {
 
   it.each([
     ["Change the template", "/jobs/one/cv/export?cv=cv1"],
-    ["Open the CV", "/jobs/one/cv?cv=cv1"],
+    ["Keep editing", "/jobs/one/cv?cv=cv1"],
     ["Write a cover letter", "/jobs/one/cv?cv=cv1&tab=letter"],
   ])("%s goes to %s", async (name, to) => {
     const user = userEvent.setup();
@@ -169,5 +208,36 @@ describe("the finish screen", () => {
   it("names the parts that couldn't be tailored", () => {
     renderDone({ failed: ["Summary"] });
     expect(screen.getByText("One part couldn't be tailored and stays as you wrote it: Summary.")).toBeInTheDocument();
+  });
+});
+
+describe("a match that ended lower is explained", () => {
+  const texts = ["Payroll accuracy", "Team lead", "German"];
+  const before = { ...score(70, [label("r0", "met"), label("r1", "met"), label("r2", "partial"), keyword("SAP", "met")]), requirementTexts: texts };
+  const lower = { ...score(64, [label("r0", "met"), label("r1", "partial"), label("r2", "partial"), keyword("SAP", "missing")]), requirementTexts: texts };
+
+  it("names what this CV shows less of than the Base CV did, in the ad's words, and offers the answers", async () => {
+    const user = userEvent.setup();
+    const onAnswers = vi.fn();
+    renderDone({ base: before, final: lower, onAnswers });
+    expect(screen.getByText("6 points lower than your base CV.")).toBeInTheDocument();
+    const why = screen.getByText(/Why the match is lower/).closest("div")!;
+    expect(why).toHaveTextContent("Team lead, SAP");
+    expect(why).not.toHaveTextContent("German");
+    expect(why).toHaveTextContent("say so in your answers");
+    await user.click(within(why).getByRole("button", { name: "Change my answers" }));
+    expect(onAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it("without questions to answer, points to the CV itself", () => {
+    renderDone({ base: before, final: lower });
+    const why = screen.getByText(/Why the match is lower/).closest("div")!;
+    expect(why).toHaveTextContent("open the CV and put the words back");
+    expect(within(why).queryByRole("button")).toBeNull();
+  });
+
+  it("says nothing when the match held or rose, even with one weaker label inside it", () => {
+    renderDone({ base: before, final: { ...lower, total: 75 } });
+    expect(screen.queryByText(/Why the match is lower/)).toBeNull();
   });
 });

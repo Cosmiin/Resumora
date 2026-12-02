@@ -838,3 +838,9 @@ select.ui-input {
     animation: none;
   }
 }
+
+/* What a 2-page fit left out: under a download and on the tailoring's final page. */
+.left-out { margin: var(--space-2) 0 0; padding-inline-start: 1.2em; display: grid; gap: var(--space-2); font-size: var(--text-small, 13px); }
+.left-out ul { margin: 2px 0 0; padding-inline-start: 1.2em; }
+.export-left details { margin-top: var(--space-2); }
+.export-left summary { cursor: pointer; }

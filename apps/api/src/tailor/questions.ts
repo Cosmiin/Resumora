@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   findScored, isLightTailorSection, isOtherOption, isRoleSection, MAX_TEXT, NoteSchema, newId, notePeriod, scoredItems, stepItems,
-  type Answer, type CvContent, type Experience, type JobExtraction, type Locale, type Note, type TailorQuestion as Question, type TailorRun, type TailorSection,
+  type Answer, type CvContent, type Experience, type JobExtraction, type Locale, type MatchLabel, type Note, type TailorQuestion as Question, type TailorRun, type TailorSection,
 } from "@resumora/shared";
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
@@ -214,21 +214,30 @@ const ModelGapQuestionsSchema = z.object({
  * neither), so the answers are saved the same way and no later step asks again. A question may come with the roles
  * whose own lines hint at it and the words that do: kept only when those words really stand in that role.
  * Asked once per run: afterwards the stored questions come back.
+ *
+ * `supplement`: the tailored CV's labels that count for less than the Base CV's did (the match ended lower). Then
+ * only those are asked about, each marked as supplementary, whatever was asked before; and only once: a run that
+ * already holds supplementary questions (its own, or carried into its restart) gets none.
  */
 export async function askGaps(
   deps: { model: ModelDeps; tailor: TailorRepo },
-  input: { userId: string; run: TailorRun; job: JobExtraction; cv: CvContent; questionLanguage?: Locale; adText?: string | null },
+  input: { userId: string; run: TailorRun; job: JobExtraction; cv: CvContent; questionLanguage?: Locale; adText?: string | null;
+    supplement?: MatchLabel[] },
 ): Promise<Question[]> {
   const asked = input.run.questions ?? [];
-  const stored = asked.filter((question) => question.scope === "all");
-  // Questions stored before each said why it is asked get that now, on the way out.
-  if (stored.length > 0) return stored.map((question) => (question.need ? question : withWhy(question, input.job, input.adText)));
+  if (input.supplement) {
+    if (asked.some((question) => question.supplement)) return [];
+  } else {
+    const stored = asked.filter((question) => question.scope === "all");
+    // Questions stored before each said why it is asked get that now, on the way out.
+    if (stored.length > 0) return stored.map((question) => (question.need ? question : withWhy(question, input.job, input.adText)));
+  }
   const cv = stripHeader(input.cv).cv;
   if (cv.experience.length === 0) return [];
-  const score = await deps.tailor.getScore(input.run.jobId, "base");
-  if (!score) return [];
+  const labels = input.supplement ?? (await deps.tailor.getScore(input.run.jobId, "base"))?.labels;
+  if (!labels) return [];
   const answered = new Set(asked.filter((question) => question.kind !== "flag" && question.gap).map((question) => question.gap));
-  const gaps = score.labels.filter((label) => (label.status !== "met" || label.inferred) && !answered.has(label.ref)
+  const gaps = labels.filter((label) => (input.supplement || label.status !== "met" || label.inferred) && !answered.has(label.ref)
     && (label.kind === "keyword" || ACROSS_CATEGORIES.has(input.job.requirements[Number(label.ref.slice(1))]?.category ?? "")));
   if (gaps.length === 0) return [];
   const gapRefs = new Set(gaps.map((label) => label.ref));
@@ -256,7 +265,8 @@ export async function askGaps(
     const hint = question.hint?.trim().slice(0, MAX_TEXT) ?? "";
     const suggested = hint ? [...new Set(question.roleIds)].filter((id) => lines.get(id)?.some((line) => line.includes(hint))) : [];
     fresh.push(withWhy({ id: newId(), section: "experience", roleId: null, text, kind: "skill", options: [], reason: question.reason, gap: question.gap,
-      scope: "all", skill, ...(suggested.length > 0 ? { suggestedRoleIds: suggested, hint } : {}) }, input.job, input.adText));
+      scope: "all", skill, ...(suggested.length > 0 ? { suggestedRoleIds: suggested, hint } : {}),
+      ...(input.supplement ? { supplement: true } : {}) }, input.job, input.adText));
   }
   if (fresh.length > 0) await deps.tailor.updateRun(input.run.id, { questions: [...asked, ...fresh] });
   return fresh;

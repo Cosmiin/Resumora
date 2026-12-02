@@ -38,7 +38,7 @@ export async function restartFromBase(
   const doc = await deps.tailor.getTailoredCv(tailoredCvId);
   if (!doc) throw new ApiError(404, "job_not_found", "This job was deleted.");
   const score = (deps.rescoreBase ? await deps.rescoreBase(base) : null) ?? await deps.tailor.getScore(jobId, "base");
-  if (await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: base, review: {}, score, scoreStale: true }) === "conflict") {
+  if (await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: base, review: {}, score, scoreStale: true, baseSnapshot: base }) === "conflict") {
     throw new ApiError(409, "version_conflict", "This tailored CV was saved somewhere else first.");
   }
   const sections = runSections(base);

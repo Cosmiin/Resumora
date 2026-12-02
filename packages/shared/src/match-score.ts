@@ -106,6 +106,40 @@ export function computeMatchScore(input: MatchInput): MatchScore {
   const total = weight === 0 ? null : Math.min(Math.round(sum), capped ? 69 : 100);
   return {
     policy: "match/1", total, band: total === null ? null : bandOf(total),
-    parts, capped, cappedBy, requirementTexts: input.job.requirements.map((requirement) => requirement.text), labels: input.labels,
+    parts, capped, cappedBy, requirementTexts: input.job.requirements.map((requirement) => requirement.text),
+    ...(input.cvSeniority ? { cvSeniority: input.cvSeniority } : {}), labels: input.labels,
   };
+}
+
+/** Something the job asks for that counts for less than it did, in the ad's own words. */
+export type Fallen = { ref: string; kind: MatchLabel["kind"]; text: string };
+
+/** What a label counts for when nothing says a guess was kept: a guess counts half, like a partial match. */
+export const labelWorth = (label: MatchLabel | undefined): number =>
+  !label || label.status === "missing" ? 0 : label.inferred || label.status === "partial" ? 0.5 : 1;
+const keywordOf = (ref: string) => ref.slice(2).trim().toLowerCase();
+
+/**
+ * The requirements and keywords that count for less in `now` than they did in `before`. Empty unless the total is
+ * lower: a weaker label inside a total that held is not a loss the person has to hear about.
+ * Requirements are compared only while both scores read the same ad lines. A keyword `before` never weighed and
+ * `now` does not fully show pulls the total down as well, so it is named too.
+ */
+export function fallen(before: MatchScore | null, now: MatchScore | null): Fallen[] {
+  if (!before || !now || before.total === null || now.total === null || now.total >= before.total) return [];
+  const texts = now.requirementTexts ?? [];
+  const sameAd = before.requirementTexts !== undefined && before.requirementTexts.length === texts.length
+    && before.requirementTexts.every((text, index) => text === texts[index]);
+  const out: Fallen[] = [];
+  for (const label of now.labels) {
+    if (label.kind === "requirement") {
+      const text = texts[Number(label.ref.slice(1))];
+      const old = before.labels.find((item) => item.kind === "requirement" && item.ref === label.ref);
+      if (sameAd && text && labelWorth(label) < labelWorth(old)) out.push({ ref: label.ref, kind: "requirement", text });
+    } else {
+      const old = before.labels.find((item) => item.kind === "keyword" && keywordOf(item.ref) === keywordOf(label.ref));
+      if (old ? labelWorth(label) < labelWorth(old) : labelWorth(label) < 1) out.push({ ref: label.ref, kind: "keyword", text: label.ref.slice(2).trim() });
+    }
+  }
+  return out;
 }
