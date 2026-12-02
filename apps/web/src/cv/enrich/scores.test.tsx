@@ -268,6 +268,32 @@ describe("useRoleScores", () => {
       expect(hook.current.scores.get("r1")).toMatchObject({ state: "ready", result: { score: 70 } });
     });
 
+    it("is settled once every role has its score, or failed: nothing more is coming", async () => {
+      let finish!: (r: RoleResult) => void;
+      api.scoreAhead.mockImplementation((_id: string, roleId: string) => (roleId === "r1" ? new Promise<RoleResult>((res) => (finish = res)) : Promise.reject(new Error("offline"))));
+      const { result: hook } = await aheadMount();
+      expect(hook.current.aheadSettled).toBe(false);
+      await act(async () => finish(result(r1, 70)));
+      await act(async () => {});
+      expect(api.scoreAhead).toHaveBeenCalledTimes(2);
+      expect(hook.current.aheadSettled).toBe(true);
+    });
+
+    it("is settled at once for roles with nothing to score, and also while the CV has unsaved changes", async () => {
+      const bare = role(3, []);
+      api.scoreAhead.mockResolvedValue(result(r1, 70));
+      const { result: hook } = renderHook((p: HookProps) => useRoleScores(p), { initialProps: { cv: cvOf(), status: "saving", ahead: { importId: "imp-2", cv: cvOf(bare, r1) } } as HookProps });
+      await act(async () => {});
+      await act(async () => {});
+      expect(api.scoreAhead).toHaveBeenCalledTimes(1);
+      expect(hook.current.aheadSettled).toBe(true);
+    });
+
+    it("is not settled without an import", async () => {
+      const { result: hook } = await mount(cvOf(r1));
+      expect(hook.current.aheadSettled).toBe(false);
+    });
+
     it("asks nothing for an import when there is none, and nothing while the saved scores load", async () => {
       api.getScores.mockReturnValue(new Promise(() => {}));
       renderHook((p: HookProps) => useRoleScores(p), { initialProps: { cv: cvOf(), status: "saved", ahead: found } as HookProps });

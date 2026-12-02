@@ -51,6 +51,10 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
   put(result: RoleResult): void;
   /** Each role's score for the import not used yet (null: nothing to score), once every one of them is in; null until then. */
   aheadScores?: ReadonlyMap<string, number | null> | null;
+  /** The full results behind `aheadScores` (roles with something to score), once every one of them is in; null until then. */
+  aheadResults?: ReadonlyMap<string, RoleResult> | null;
+  /** True once every role of the import not used yet has its score or was tried and failed: nothing more is coming for it. */
+  aheadSettled?: boolean;
 } {
   const { locale } = cv;
   // Roles and volunteering are scored, in that order (one list, kept stable between renders). Projects are not.
@@ -63,6 +67,8 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
   const [inFlight, setInFlight] = useState<{ roleId: string; fingerprint: string } | null>(null);
   /** Roles whose last request failed, with the fingerprint that failed. */
   const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
+  /** Import roles (`importId/roleId`) whose score ahead failed: no score is coming for them before the import is used. */
+  const [aheadFailed, setAheadFailed] = useState<ReadonlySet<string>>(new Set());
   /** Roles the server called "not saved": left alone until the next save. */
   const waiting = useRef(new Set<string>());
   const [round, setRound] = useState(0);
@@ -115,7 +121,10 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
     } catch (err) {
       if (!alive.current) return;
       // Scoring ahead is a head start only: a failure shows nowhere, and the role is asked again once it is saved.
-      if (importId) return;
+      if (importId) {
+        setAheadFailed((s) => new Set(s).add(`${importId}/${roleId}`));
+        return;
+      }
       if (err instanceof ApiClientError && err.status === 409) {
         // Park the role until the next save only if its text is still what was sent. If it moved on,
         // that newer text may already be saved, and no other save would come to wake it up.
@@ -208,5 +217,20 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
       }
       return out;
     }, [ahead, aheadItems, results]),
+    aheadResults: useMemo(() => {
+      if (!ahead) return null;
+      const out = new Map<string, RoleResult>();
+      for (const role of aheadItems) {
+        if (!hasBullets(role)) continue;
+        const result = results.get(role.id);
+        if (!isCurrent(result, printOf(role, ahead.cv.locale))) return null;
+        out.set(role.id, result);
+      }
+      return out;
+    }, [ahead, aheadItems, results]),
+    aheadSettled: useMemo(
+      () => !!ahead && aheadItems.every((r) => !hasBullets(r) || isCurrent(results.get(r.id), printOf(r, ahead.cv.locale)) || aheadFailed.has(`${ahead.importId}/${r.id}`)),
+      [ahead, aheadItems, results, aheadFailed],
+    ),
   };
 }

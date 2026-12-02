@@ -1,18 +1,19 @@
 /* Import review: a full-window screen with the page on the left and a summary on the right */
 .import-screen:focus { outline: none; }
-.import-found { margin-top: var(--space-6); padding: var(--space-6) 28px; background: var(--color-paper); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet); }
-.import-loading { display: grid; gap: var(--space-3); }
-.import-name { font: var(--weight-display) 1.625rem / 1.1 var(--font-display); letter-spacing: -0.02em; }
-.import-roles { margin-top: var(--space-4); }
-.import-roles > li { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); align-items: baseline; justify-content: space-between; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); }
-.import-roles > li:last-child { border-bottom: 0; }
-.import-found-note { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-line); font-size: var(--text-small); color: var(--color-muted); }
+/* The score, then what will raise it: each row a reason from the score, its points and the step that fixes it. */
+.import-lift { padding: var(--space-6) 28px; background: var(--color-paper); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet); }
+.import-lift h3 { margin: var(--space-4) 0 0; font-size: var(--text-base); font-weight: var(--weight-bold); }
+.import-lifts { margin-top: var(--space-2); }
+.import-lifts > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-4); align-items: baseline; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); }
+.import-lifts > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.import-lift-pts { grid-column: 2; grid-row: 1; padding: 2px var(--space-2); border-radius: var(--radius-field); background: var(--color-good-soft); color: var(--color-good); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.import-lift-step { grid-column: 1; font-size: var(--text-small); color: var(--color-muted); }
+.import-lift-none { margin-top: var(--space-3); color: var(--color-muted); }
 /* The result uses the width: what needs the person on the right, the CV as found on the left for reference. */
 .focus-mode.import-screen.is-wide { --fw: 1100px; }
 .import-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; margin-top: var(--space-6); }
 .import-left { grid-column: 1; grid-row: 1; }
 .import-right { grid-column: 2; grid-row: 1; }
-.import-cols .import-found { margin-top: 0; }
 .import-right > :first-child { margin-top: 0; }
 .import-confirm { padding: var(--space-6); border-radius: var(--radius-block); background: var(--color-paper); box-shadow: var(--shadow-sheet); }
 .import-confirm h3 { margin: 0; font-size: var(--text-base); font-weight: var(--weight-bold); }
@@ -27,7 +28,7 @@
   .import-left, .import-right { grid-column: 1; grid-row: auto; }
 }
 .import-gap { margin-top: var(--space-4); }
-.import-score { min-height: 2.5rem; margin: var(--space-6) 0 0; font: var(--weight-display) 2rem / 1.2 var(--font-display); font-variant-numeric: tabular-nums; }
+.import-score { min-height: 2.5rem; margin: 0; font: var(--weight-display) 2rem / 1.2 var(--font-display); font-variant-numeric: tabular-nums; }
 .import-next { margin-top: var(--space-2); }
 .import-details { margin-top: var(--space-4); }
 .import-details > summary { width: fit-content; min-height: var(--control-h-sm); display: flex; align-items: center; cursor: pointer; font-weight: var(--weight-bold); color: var(--color-coach); text-decoration: underline; text-underline-offset: 4px; }
@@ -92,3 +93,28 @@
 .cv-fact-todo li { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; padding-block: var(--space-2); border-top: 1px solid var(--color-line); }
 .cv-fact-todo span { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-small); }
 .cv-fact-all { justify-self: start; }
+/* The wait after an upload: a card with the percent, the bar and the steps (done, in progress, to come). */
+.import-wait-card { margin-top: var(--space-6); max-width: 560px; padding: var(--space-6) 28px; overflow: hidden; background: var(--color-paper); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet); }
+.import-wait-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: var(--weight-bold); }
+.import-wait-pct { font-variant-numeric: tabular-nums; color: var(--color-coach); }
+.import-wait-bar { margin-top: var(--space-2); height: 14px; border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-pill); background: var(--color-paper); overflow: hidden; }
+.import-wait-fill { height: 100%; background: var(--color-coach); transition: width var(--dur-slow) var(--ease-out); }
+.import-wait-steps { margin: var(--space-6) -28px calc(-1 * var(--space-6)); padding: 0; list-style: none; border-top: 1px solid var(--color-line); }
+.import-wait-step { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 28px; color: var(--color-muted); opacity: 0.6; }
+.import-wait-step + .import-wait-step { border-top: 1px solid var(--color-line); }
+.import-wait-step:last-child { border-radius: 0 0 var(--radius-sheet) var(--radius-sheet); }
+.import-wait-text { display: grid; gap: 2px; }
+.import-wait-label { font-weight: var(--weight-bold); }
+.import-wait-line { font-size: var(--text-small); }
+.import-wait-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: var(--border-control) solid currentColor; border-radius: 50%; font-size: var(--text-label); font-weight: var(--weight-bold); }
+.import-wait-step.is-done { opacity: 1; color: var(--color-ink); }
+.import-wait-step.is-done .import-wait-mark { color: var(--color-good); }
+.import-wait-step.is-done .import-wait-mark { background: var(--color-good-soft); }
+.import-wait-step.is-active { opacity: 1; color: var(--color-ink); background: var(--color-desk-soft); }
+.import-wait-step.is-done .import-wait-line, .import-wait-step.is-active .import-wait-line { color: var(--color-muted); }
+.import-wait-step.is-active .import-wait-mark { border-color: var(--color-coach); border-right-color: transparent; animation: import-wait-spin 0.9s linear infinite; }
+@keyframes import-wait-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .import-wait-step.is-active .import-wait-mark { animation: none; border-right-color: var(--color-coach); background: var(--color-coach-soft); }
+  .import-wait-fill { transition: none; }
+}
