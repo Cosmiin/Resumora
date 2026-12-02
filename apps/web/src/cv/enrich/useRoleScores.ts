@@ -51,6 +51,8 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
   put(result: RoleResult): void;
   /** Each role's score for the import not used yet (null: nothing to score), once every one of them is in; null until then. */
   aheadScores?: ReadonlyMap<string, number | null> | null;
+  /** The full results behind `aheadScores` (roles with something to score), once every one of them is in; null until then. */
+  aheadResults?: ReadonlyMap<string, RoleResult> | null;
   /** True once every role of the import not used yet has its score or was tried and failed: nothing more is coming for it. */
   aheadSettled?: boolean;
 } {
@@ -212,6 +214,17 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
         if (!hasBullets(role)) out.set(role.id, null);
         else if (isCurrent(result, printOf(role, ahead.cv.locale))) out.set(role.id, result.score);
         else return null;
+      }
+      return out;
+    }, [ahead, aheadItems, results]),
+    aheadResults: useMemo(() => {
+      if (!ahead) return null;
+      const out = new Map<string, RoleResult>();
+      for (const role of aheadItems) {
+        if (!hasBullets(role)) continue;
+        const result = results.get(role.id);
+        if (!isCurrent(result, printOf(role, ahead.cv.locale))) return null;
+        out.set(role.id, result);
       }
       return out;
     }, [ahead, aheadItems, results]),
