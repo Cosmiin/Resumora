@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { moveOtherTo, PATH_BUDGET, SCAN_WARNING, type CvResponse, type SaveResponse, type ImportResult, type MoveTarget } from "@resumora/shared";
+import { gradedItems, moveOtherTo, PATH_BUDGET, SCAN_WARNING, type CvResponse, type SaveResponse, type ImportResult, type MoveTarget } from "@resumora/shared";
 import { t } from "../i18n/t.ts";
 import { conflictFrom, isConflict, type Conflict } from "../cv/useAutosave.ts";
 import { CvDocument } from "../cv/page/CvDocument.tsx";
@@ -8,7 +8,7 @@ import { formatRange } from "../cv/page/blocks.ts";
 import { saveCv } from "../cv/cv-api.ts";
 import { FocusBar } from "../cv/enrich/FocusBar.tsx";
 import { PathSteps } from "../cv/enrich/PathStart.tsx";
-import { Skeleton } from "../ui/Page.tsx";
+import { ImportWaiting } from "./ImportWaiting.tsx";
 import { applyImport, getImport } from "./imports-api.ts";
 import { ImportSummary } from "./ImportSummary.tsx";
 import { ConfirmList } from "./ConfirmList.tsx";
@@ -37,10 +37,15 @@ export function ImportScreen(props: {
   onFound?(cv: CvContent): void;
   /** The found CV's score, once every role is scored: shown here, so the questions start without a second start screen. */
   score?: number;
+  /**
+   * False while the found CV's roles are still being scored: the wait goes on until the score is in (or no score is
+   * coming), so the result shows complete. Left out, the result shows as soon as the CV is read.
+   */
+  scoreSettled?: boolean;
   onApplied(cv: CvResponse, next: AfterImport): void;
   onConflict(conflict: Conflict): void;
 }) {
-  const { importId, canApply, replaces, currentVersion, onClose, onFound, score, onApplied, onConflict } = props;
+  const { importId, canApply, replaces, currentVersion, onClose, onFound, score, scoreSettled, onApplied, onConflict } = props;
   const [slow, setSlow] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applyFailed, setApplyFailed] = useState(false);
@@ -72,9 +77,10 @@ export function ImportScreen(props: {
   const imp = query.data;
   const done = imp && (imp.status === "ready" || imp.status === "failed" || imp.status === "applied");
 
-  const result = edited ?? (imp?.status === "ready" ? imp.result : null);
-
   const found = imp?.status === "ready" ? imp.result?.content : undefined;
+  const scoring = !!found && score === undefined && scoreSettled === false && gradedItems(found).length > 0;
+  const result = scoring ? null : (edited ?? (imp?.status === "ready" ? imp.result : null));
+
   const told = useRef(false);
   useEffect(() => {
     if (!found || told.current) return;
@@ -153,15 +159,8 @@ export function ImportScreen(props: {
       <section className="fm-path-start">
         <PathSteps current={0} />
         {query.isError && <p role="alert" className="ui-notice ui-notice--bad">{t("import.loadError")}</p>}
-        {!done && !query.isError && (slow ? <p role="alert" className="ui-notice">{t("import.slow")}</p> : (
-          <div aria-busy="true">
-            <h2 className="fm-q is-big">{t("import.reading")}</h2>
-            <p className="fm-lead" aria-live="polite">{t("import.readingLine")}</p>
-            <div className="import-found import-loading">
-              <Skeleton width="45%" height="30px" /><Skeleton width="70%" /><Skeleton /><Skeleton width="85%" /><Skeleton width="60%" />
-            </div>
-          </div>
-        ))}
+        {!done && !query.isError && (slow ? <p role="alert" className="ui-notice">{t("import.slow")}</p> : <ImportWaiting stage="reading" />)}
+        {scoring && <ImportWaiting stage="scoring" />}
         {imp?.status === "failed" && <p role="alert" className="ui-notice ui-notice--bad">{imp.error?.message ?? t("import.loadError")}</p>}
         {imp?.status === "applied" && <p className="ui-notice">{t("import.alreadyUsed")}</p>}
         {result && cv && (

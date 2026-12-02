@@ -1,7 +1,6 @@
 /* Import review: a full-window screen with the page on the left and a summary on the right */
 .import-screen:focus { outline: none; }
 .import-found { margin-top: var(--space-6); padding: var(--space-6) 28px; background: var(--color-paper); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet); }
-.import-loading { display: grid; gap: var(--space-3); }
 .import-name { font: var(--weight-display) 1.625rem / 1.1 var(--font-display); letter-spacing: -0.02em; }
 .import-roles { margin-top: var(--space-4); }
 .import-roles > li { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); align-items: baseline; justify-content: space-between; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); }
@@ -92,3 +91,28 @@
 .cv-fact-todo li { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; padding-block: var(--space-2); border-top: 1px solid var(--color-line); }
 .cv-fact-todo span { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-small); }
 .cv-fact-all { justify-self: start; }
+/* The wait after an upload: a card with the percent, the bar and the steps (done, in progress, to come). */
+.import-wait-card { margin-top: var(--space-6); max-width: 560px; padding: var(--space-6) 28px; overflow: hidden; background: var(--color-paper); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet); }
+.import-wait-top { display: flex; justify-content: space-between; align-items: baseline; font-weight: var(--weight-bold); }
+.import-wait-pct { font-variant-numeric: tabular-nums; color: var(--color-coach); }
+.import-wait-bar { margin-top: var(--space-2); height: 14px; border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-pill); background: var(--color-paper); overflow: hidden; }
+.import-wait-fill { height: 100%; background: var(--color-coach); transition: width var(--dur-slow) var(--ease-out); }
+.import-wait-steps { margin: var(--space-6) -28px calc(-1 * var(--space-6)); padding: 0; list-style: none; border-top: 1px solid var(--color-line); }
+.import-wait-step { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 28px; color: var(--color-muted); opacity: 0.6; }
+.import-wait-step + .import-wait-step { border-top: 1px solid var(--color-line); }
+.import-wait-step:last-child { border-radius: 0 0 var(--radius-sheet) var(--radius-sheet); }
+.import-wait-text { display: grid; gap: 2px; }
+.import-wait-label { font-weight: var(--weight-bold); }
+.import-wait-line { font-size: var(--text-small); }
+.import-wait-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: var(--border-control) solid currentColor; border-radius: 50%; font-size: var(--text-label); font-weight: var(--weight-bold); }
+.import-wait-step.is-done { opacity: 1; color: var(--color-ink); }
+.import-wait-step.is-done .import-wait-mark { color: var(--color-good); }
+.import-wait-step.is-done .import-wait-mark { background: var(--color-good-soft); }
+.import-wait-step.is-active { opacity: 1; color: var(--color-ink); background: var(--color-desk-soft); }
+.import-wait-step.is-done .import-wait-line, .import-wait-step.is-active .import-wait-line { color: var(--color-muted); }
+.import-wait-step.is-active .import-wait-mark { border-color: var(--color-coach); border-right-color: transparent; animation: import-wait-spin 0.9s linear infinite; }
+@keyframes import-wait-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .import-wait-step.is-active .import-wait-mark { animation: none; border-right-color: var(--color-coach); background: var(--color-coach-soft); }
+  .import-wait-fill { transition: none; }
+}
