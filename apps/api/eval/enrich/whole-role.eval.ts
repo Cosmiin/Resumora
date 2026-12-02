@@ -119,6 +119,7 @@ function verdict(e: Noted | undefined): string {
   if (e.outcome === "checks") return `refused, rules broken: ${(e.problems ?? []).join(", ")}`;
   if (e.outcome === "ungraded") return "refused, could not be graded";
   if (e.outcome === "same") return "the same lines again, so the earlier try stands";
+  if (e.outcome === "failed") return "could not run (the AI service failed), so the earlier try stands";
   const open = `${e.repeats ?? 0} read as a repeat, ${e.numbers ?? 0} numbers in more than one line, ${e.twice ?? 0} lines with a number said twice, ${e.leftOut ?? 0} left out with room`;
   return e.outcome === "score" ? `refused, score ${e.score} is below the start, ${e.floor} (${open})`
     : `can be used, score ${e.score} against ${e.floor} at the start; asked once more (${open})`;

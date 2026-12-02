@@ -65,6 +65,8 @@ const merged = {
   reporting: "Led monthly reporting cycles, analyzing spending variances in SAP.",
   yearEnd: "Prepared year-end budgeting inputs.",
 };
+/** In `replies`: the writer cannot be reached for this call. */
+const down: Reply = { lines: [], why: "", leftOut: [] };
 /** Five saved lines read as three: the third first, then two merges. */
 const threeFromFive = (r: Experience): Reply => ({
   lines: [
@@ -87,6 +89,7 @@ beforeEach(async () => {
     const request = model.requests.at(-1) as { response_format?: { json_schema?: { name?: string } }; messages: { content: string }[] };
     if (request.response_format?.json_schema?.name === "enrich_whole_role") {
       const reply = replies[Math.min(writer++, replies.length - 1)]!;
+      if (reply === down) throw new Error("the model cannot be reached");
       return { work: reply.lines.map((_, i) => `piece of work ${i + 1}`), ...reply };
     }
     const user = request.messages[1]!.content;
@@ -386,6 +389,35 @@ describe("wholeRole", () => {
       replies = [first, { lines: role.bullets.map((b) => ({ from: [b.id], text: b.text })), why: "Already in order.", leftOut: [] }];
       expect(textsAfter(await run())).toEqual([five[2], merged.budgets, five[3]]);
       expect(calls()).toBe(2);
+    });
+
+    // The second try is an extra: when it cannot run, the person still gets the answer already in hand.
+    it("keeps the first answer when the writer cannot be reached for the second try", async () => {
+      replies = [threeFromFive(role), down];
+      const answer = ok(await run());
+      expect(textsAfter(answer)).toEqual([merged.yearEnd, merged.budgets, merged.reporting]);
+      expect(answer.why).toBe("Five lines said three things; each is now said once.");
+      expect(tryLog.at(-1)).toEqual({ msg: "whole role try", attempt: 2, outcome: "failed" });
+    });
+
+    it("keeps the first answer when the second cannot be scored because the grader cannot be reached", async () => {
+      const second = threeFromFive(role);
+      second.lines[2] = { ...second.lines[2]!, text: "Led monthly reporting cycles and analyzed spending variances in SAP." };
+      const repeat = gradeFor;
+      gradeFor = (text, ids) => {
+        if (text === second.lines[2]!.text) throw new Error("the model cannot be reached");
+        return repeat(text, ids);
+      };
+      replies = [threeFromFive(role), second];
+      expect(textsAfter(await run())).toEqual([merged.yearEnd, merged.budgets, merged.reporting]);
+      expect(calls()).toBe(2);
+      expect(tryLog.at(-1)).toEqual({ msg: "whole role try", attempt: 2, outcome: "failed" });
+    });
+
+    it("still fails when the writer cannot be reached and no answer is in hand", async () => {
+      replies = [down];
+      await expect(run()).rejects.toThrow("The AI service is unavailable right now.");
+      expect(tryLog).toEqual([]);
     });
   });
 

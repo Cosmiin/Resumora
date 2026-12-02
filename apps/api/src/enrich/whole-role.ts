@@ -366,6 +366,15 @@ const NO_NEW_FACT = "Change only how the work is divided between the lines and h
 /** One line for each try that was not used as it came: numbers and kinds only, never the role's text. */
 const logTry = (entry: Record<string, unknown>) => console.error(JSON.stringify({ msg: "whole role try", ...entry }));
 
+/** The error is the AI service failing: it could not be reached, or it gave an answer that cannot be read. */
+function aiFailed(err: unknown): boolean {
+  try {
+    aiError(err);
+  } catch (mapped) {
+    return mapped instanceof ApiError && (mapped.code === "ai_unavailable" || mapped.code === "ai_bad_answer");
+  }
+}
+
 /** An answer the caller can use, and how many open points it still has. */
 type Kept = { answer: Extract<WholeRoleAnswer, { ok: true }>; open: number };
 
@@ -416,6 +425,11 @@ export async function wholeRole(deps: ScoreDeps, body: WholeRoleBody): Promise<W
         maxOutputTokens: 1600,
       });
     } catch (err) {
+      // A usable answer is in hand and only the extra try could not run: the person gets that answer.
+      if (best && aiFailed(err)) {
+        logTry({ attempt, outcome: "failed" });
+        break;
+      }
       aiError(err);
     }
     const lines = answer.lines.map((l) => ({ from: l.from, text: squash(l.text) })).filter((l) => l.text !== "");
@@ -441,7 +455,14 @@ export async function wholeRole(deps: ScoreDeps, body: WholeRoleBody): Promise<W
       predicted = (await checkChanges(deps, { roleId: role.id, fingerprint: body.fingerprint, changes, hold: false })).result;
     } catch (err) {
       // The grader left a new line out, so the role cannot be scored: a failed try, like a lower score.
-      if (!(err instanceof EnrichParseError)) throw err;
+      if (!(err instanceof EnrichParseError)) {
+        // The same when the extra try was written and only its scoring could not run.
+        if (best && aiFailed(err)) {
+          logTry({ attempt, outcome: "failed" });
+          break;
+        }
+        throw err;
+      }
       logTry({ attempt, outcome: "ungraded" });
       remarks = ["The role as you wrote it could not be graded. Write plain, complete sentences."];
       reason = "score";

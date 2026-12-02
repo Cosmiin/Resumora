@@ -218,3 +218,5 @@ Also, on the path's approval screen: a card whose role is shown line by line has
 ---
 
 After Task 7: whole-branch review, draft PR, the trial output shown to the owner. Merge and publishing wait for his word on the lines (rule: weak trial output is never published). Part 2 (questions from the parts of a line) gets its own plan.
+
+**After the whole-branch review (2 Dec 2026).** One low finding, fixed: a usable first answer was lost when the extra second try could not run, because the AI service failed while the role was written again or while it was scored; the request failed and the person got the line-by-line changes with the sentence that the role could not be put in order. Now the answer in hand is given, and the log line of that try says `failed`. With no usable answer in hand the request fails as before, and so does anything that is not the AI service failing (the role changed underneath, for one). Tests in `whole-role.test.ts`: the writer cannot be reached for the second try; the second answer cannot be scored; the writer cannot be reached and no answer is in hand.
