@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sameSkill } from "../skill-name.ts";
 import {
   MAX_PROJECT_BULLETS, isLightTailorSection, isRoleSection, placeGuesses, scoredItems, startsInPastTense, stepItems, type Answer, type CvContent, type LightTailorSection, type JobExtraction, type Proposal, type TailorQuestion, type TailorRun, type TailorSection,
 } from "@resumora/shared";
@@ -66,7 +67,8 @@ export function sectionItems(cv: CvContent, section: TailorSection, roleId: stri
     }
   } else if (section === "skills") {
     for (const skill of [...cv.technicalSkills, ...cv.professionalSkills]) items.set(skill.id, { fields: { name: skill.name }, roleId: null });
-    items.set("new-skill", { fields: { name: "" }, roleId: null });
+    // A new skill's field is its group; "name" is what older runs sent, and goes to the technical list.
+    items.set("new-skill", { fields: { technicalSkills: "", professionalSkills: "", name: "" }, roleId: null });
   } else if (section === "summary") {
     items.set("summary", { fields: { summary: cv.basics.summary }, roleId: null });
   } else if (section === "achievements" || isLightTailorSection(section)) {
@@ -134,9 +136,6 @@ export function withoutClaims(p: Proposal): Proposal[] {
   const guesses = p.guesses?.filter((guess) => text.includes(guess.text));
   return [{ ...p, text, flags: [], ...(p.guesses ? { guesses } : {}) }];
 }
-
-/** One skill, however it is spelled: case, accents, hyphens and spaces don't count ("Power-BI" is "power bi"). */
-const sameSkill = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[\s-]+/g, "");
 
 /** An answer that says no ("No", "Nu", "Never") confirms nothing. */
 const NEGATIVE = /^\s*(no|nu|not|never|none|nope|niciodat|n-am)\b/i;
@@ -296,7 +295,8 @@ export async function passProposals(
     const replaced: string[] = [];
     for (const { reason, guesses, ...p } of reply.proposals) {
       const fields = Object.keys(items.get(p.itemId)?.fields ?? {});
-      const field = fields.includes(p.field) ? p.field : fields.length === 1 ? fields[0]! : null;
+      // A new skill with a field that names no group goes to technical, as every new skill did before groups.
+      const field = fields.includes(p.field) ? p.field : fields.length === 1 ? fields[0]! : p.itemId === "new-skill" ? "technicalSkills" : null;
       // The wording a line already has is no change (27 Nov: 6 of 7 role "changes" in a trial were lines sent back as
       // they stood, and would have shown as changed with the same text before and after).
       if (field && p.itemId !== "new-skill" && !notText({ field }) && (items.get(p.itemId)!.fields[field] ?? "").trim() === p.text.trim()) continue;

@@ -1,4 +1,5 @@
 import { isRoleSection, type JobExtraction, type Proposal, type TailorLanguage, type TailorSection } from "@resumora/shared";
+import { SKILL_GROUP_RULE, skillNameRule } from "../skill-name.ts";
 import type { Gap } from "./gaps.ts";
 
 /** Final touches for awards, courses, publications and interests: lines reworded, most relevant first, unrelated ones hidden. */
@@ -43,8 +44,9 @@ A project: a short place on the CV that proves skills, not a job.
 - Never change its name (title), organisation (company), dates or link.
 Editable fields: each bullet is its own item, itemId = the bullet's id, field "text"; a project's own wording is itemId = its id, field "description". A volunteering role has no description: never return one. Never return its bullets as one field.`,
   skills: `Reword skill names toward the job's exact keywords, most relevant first (return proposals in that order).
-You may add job-relevant skills the CV, notes or answers support, as itemId "new-skill", field "name", with inferred true.
-A skill name is a short label of at most 3 words, never a phrase or sentence.
+You may add job-relevant skills the CV, notes or answers support, as itemId "new-skill" with inferred true, and field set to the skill's group:
+${SKILL_GROUP_RULE}
+${skillNameRule("in the job ad's language")} This holds for a reworded skill too.
 Never give two skills the same name, and never rename a skill to a name another skill on the CV already has. A tool's, product's or technology's own name stays as it is (Make.com, Zapier): never replace it with a category. A category the job asks for may be proposed once, as a new skill, when the CV supports it.
 For each new skill set reason to one short line saying where the CV shows it, naming the role as "Title · Company" when it comes from one (for example "Shown in: Business Analyst · Emedi"). Set reason to null for reworded skills that aren't guesses.`,
   summary: `Rewrite the summary for this job so it describes the CV's experience and skills. Return one proposal with itemId "summary" and field "summary".

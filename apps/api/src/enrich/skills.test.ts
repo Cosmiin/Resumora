@@ -224,10 +224,11 @@ describe("suggestSkills", () => {
     for (const rule of [
       "Deduce a skill from what the lines say the person did, not only from words they name. A skill may rest on one line or on several lines together.",
       `Only what the person did themselves: never from a goal, a team's or the company's work, and never a level ("advanced", "expert") or a number of years.`,
-      `"name": the shortest, most recognisable name for the skill, the one CVs, job ads and ATS filters use, in the CV's language. Not a sentence, not the line reworded.`,
+      `the one CVs, job ads and ATS filters use, in the CV's language: a noun of 1 to 3 words`,
       `"evidence": a list of short exact quotes (copy each character for character), one from each line the skill rests on: a role's title, bullet or note answer.`,
-      `An activity, method or practice is professional ("recruitment", "onboarding", "KPI reviews"), never technical.`,
-      `One entry per skill. Do not suggest a skill already in any list, also under another name ("Recruiting" is "Recruitment"), or one under "Confirmed tools".`,
+      `An activity, method or practice is professional ("recruitment", "onboarding", "KPI reviews", "AI success metrics"), never technical.`,
+      `One entry per skill. Do not suggest a skill already in any list or one under "Confirmed tools".`,
+      `Never a skill the CV already lists, also under another name or spelling ("Recruiting" is "Recruitment"`,
       "Suggest at most 15, the clearest first.",
     ]) expect(prompt).toContain(rule);
     expect(prompt).not.toContain(`"name" is the skill as written in the experience text`);

@@ -84,6 +84,8 @@ describe("checkProposal", () => {
     expect(rules(proposal("Kubernetes", { itemId: "new-skill", field: "name" }))).toEqual(["tool"]);
     expect(rules(proposal("Kubernetes", { itemId: "new-skill", field: "name", inferred: true, reason: "Used Docker" }))).toEqual(["tool"]);
     expect(rules(proposal("Docker", { itemId: "s1", field: "name" }))).toEqual([]);
+    expect(rules(proposal("Kubernetes", { itemId: "new-skill", field: "technicalSkills" }))).toEqual(["tool"]);
+    expect(rules(proposal("Kubernetes", { itemId: "new-skill", field: "professionalSkills" }))).toEqual(["tool"]);
   });
 
   it("flags a guess without a reason that names its basis", () => {

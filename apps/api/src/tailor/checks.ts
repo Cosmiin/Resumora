@@ -35,6 +35,9 @@ function toolNames(text: string, nameField: boolean): string[] {
 }
 
 /** Tool-like names in `text` that none of the sources has (a guess never makes a tool up). */
+/** A skill's name, and a new skill's field (its group): a lone capitalised word there is a tool name. */
+const SKILL_FIELDS = new Set(["name", "technicalSkills", "professionalSkills"]);
+
 export function unknownTools(text: string, sources: string[], nameField = false): string[] {
   const known = new Set(sources.flatMap((source) => [...source.matchAll(TOKEN)].map((match) => match[0].toLowerCase())));
   return [...new Set(toolNames(text, nameField).filter((word) => !known.has(word.toLowerCase())))];
@@ -53,7 +56,7 @@ export function checkProposal(proposal: Proposal, ctx: CheckContext): Flag[] {
   }
   const flags: Flag[] = [];
   if (hasUnknownNumber(proposal.text, ctx.sources)) flags.push({ rule: "number", detail: "A number that isn't in your CV, notes or answers" });
-  const unknown = unknownTools(proposal.text, ctx.sources, proposal.field === "name");
+  const unknown = unknownTools(proposal.text, ctx.sources, SKILL_FIELDS.has(proposal.field));
   if (unknown.length > 0) flags.push({ rule: "tool", detail: unknown.join(", ") });
   if (proposal.inferred && !proposal.reason?.trim()) flags.push({ rule: "guess", detail: "A guess without a reason" });
   if ((ctx.pastRole || ctx.pastLine) && ctx.locale && (proposal.field === "text" || proposal.field === "description") &&

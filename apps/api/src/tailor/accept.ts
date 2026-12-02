@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sameSkill } from "../skill-name.ts";
 import {
   applyGuesses, CvContentSchema, findScored, isLightTailorSection, isRoleSection, MAX_ITEMS, MAX_LONG_TEXT, MAX_TEXT, NoteSchema, newId, scoredItems, stepOrder, withoutHidden,
   type CvContent, type Job, type JobExtraction, type MatchLabel, type MatchScore, type Note, type Proposal, type SectionKey, type TailoredCv, type TailorRun, type TailorSection,
@@ -76,9 +77,11 @@ function apply(cv: CvContent, p: Proposal, section: TailorSection): void {
   else if (p.itemId === "summary") cv.basics.summary = p.text;
   else if (p.itemId === "new-skill") {
     // Section passes read the Base CV, so a re-tailor (or a retry) can propose a skill an earlier accept already added.
-    const name = p.text.trim().toLowerCase();
-    const known = [...cv.technicalSkills, ...cv.professionalSkills, ...cv.unclearSkills].some((s) => s.name.trim().toLowerCase() === name);
-    if (!known && cv.technicalSkills.length < MAX_ITEMS) cv.technicalSkills.push({ id: newId(), name: p.text });
+    const name = sameSkill(p.text);
+    const known = [...cv.technicalSkills, ...cv.professionalSkills, ...cv.unclearSkills].some((s) => sameSkill(s.name) === name);
+    // Its field is its group (older runs sent "name": technical, as before).
+    const list = p.field === "professionalSkills" ? cv.professionalSkills : cv.technicalSkills;
+    if (!known && list.length < MAX_ITEMS) list.push({ id: newId(), name: p.text });
   }
   else {
     for (const { item: role } of scoredItems(cv)) {
