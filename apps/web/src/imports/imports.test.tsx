@@ -67,6 +67,8 @@ beforeEach(() => {
   user = userEvent.setup({ applyAccept: false, advanceTimers: vi.advanceTimersByTime });
   cvApi.getCv.mockResolvedValue({ content: named("Current"), version: 3, updatedAt: "2026-11-04T10:00:00Z" });
   cvApi.saveCv.mockResolvedValue({ version: 4, updatedAt: "2026-11-04T10:01:00Z" });
+  // Scoring ahead is a head start: by default it fails (silently), so the import screen does not wait for a score.
+  enrichApi.scoreAhead.mockRejectedValue(new Error("offline"));
   importsApi.startImport.mockResolvedValue(imp("queued"));
 });
 afterEach(() => vi.useRealTimers());
@@ -96,6 +98,40 @@ describe("CV import", () => {
     renderPage();
     await chooseFile(pdf());
     expect(await screen.findByText("You can import up to 1000 CVs per day.")).toBeInTheDocument();
+  });
+
+  it("waits on a progress screen: the CV is read, then its roles are scored, then the result shows with the score", async () => {
+    const print = fingerprint(imported.experience[0]!, imported.locale);
+    let finish!: (r: unknown) => void;
+    enrichApi.scoreAhead.mockImplementation(() => new Promise((res) => (finish = res)) as never);
+    importsApi.getImport.mockResolvedValueOnce(imp("processing")).mockResolvedValue(ready);
+    renderPage();
+    await chooseFile(pdf());
+    const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
+    const stepState = (name: string) => within(dialog).getByText(name).closest("li")!.className;
+    expect(within(dialog).getByRole("progressbar", { name: "Progress" })).toBeInTheDocument();
+    expect(stepState("CV uploaded")).toContain("is-done");
+    expect(stepState("Reading it and sorting it into sections")).toContain("is-active");
+    expect(stepState("Scoring each role")).toContain("is-todo");
+
+    await advance(2000);
+    await waitFor(() => expect(stepState("Scoring each role")).toContain("is-active"));
+    expect(stepState("Reading it and sorting it into sections")).toContain("is-done");
+    expect(within(dialog).queryByRole("heading", { name: "We found 1 role" })).toBeNull();
+
+    await act(async () => finish({ roleId: "e1", policy: "score/8", fingerprint: print, score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false }));
+    expect(await within(dialog).findByRole("heading", { name: "We found 1 role" })).toBeInTheDocument();
+    expect(within(dialog).getByText("Your CV: 80")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("progressbar")).toBeNull();
+  });
+
+  it("shows the result without a score when scoring the roles fails", async () => {
+    importsApi.getImport.mockResolvedValue(ready);
+    renderPage();
+    await chooseFile(pdf());
+    const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
+    expect(await within(dialog).findByRole("heading", { name: "We found 1 role" })).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Your CV:/)).toBeNull();
   });
 
   it("shows progress then the review", async () => {
@@ -487,7 +523,8 @@ describe("the start of the base CV flow", () => {
     renderPage();
     await chooseFile(pdf());
     const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
-    await within(dialog).findByRole("heading", { name: "We found 1 role" });
+    // The role is being scored: the wait screen stays up, and can be left from there.
+    expect(await within(dialog).findByText("Scoring each role")).toBeInTheDocument();
     await waitFor(() => expect(enrichApi.scoreAhead).toHaveBeenCalledTimes(1));
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await act(async () => finish({ roleId: "e1", policy: "score/8", fingerprint: "x", score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false }));
