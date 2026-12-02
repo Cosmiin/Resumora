@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CATEGORY, SECTION_KEYS, missingCategories, newId, normalizeLayout, gradedItems, shownEmptyFlags, type CvContent, type SectionKey } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
+import { sectionWhy } from "../section-why.ts";
 import { sectionsOnCv, type CvAction } from "../edit/cvReducer.ts";
 import { DragList } from "../edit/DragList.tsx";
 import { RoleScoreList } from "../enrich/RoleScoreList.tsx";
@@ -110,7 +111,7 @@ export function Overview({ cv, dispatch, onFocusField, opened, onOpen, scores, o
                       {t("panel.overview.add")}
                     </button>
                   )}
-                  <span className="why">{CATEGORY[f.key].why}</span>
+                  <span className="why">{sectionWhy(f.key, t)}</span>
                 </div>
               );
             })}

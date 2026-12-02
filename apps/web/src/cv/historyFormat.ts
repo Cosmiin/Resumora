@@ -1,6 +1,10 @@
+import { getLanguage } from "../i18n/language.ts";
 import { t } from "../i18n/t.ts";
 
-const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" });
+/** The day as the interface language writes it: "2 November", "2 noiembrie". */
+const dayFormat = {
+  format: (date: Date) => new Intl.DateTimeFormat(getLanguage() === "ro" ? "ro-RO" : "en-GB", { day: "numeric", month: "long" }).format(date),
+};
 const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 const sameDay = (a: Date, b: Date) =>

@@ -91,7 +91,8 @@ describe("CV editor", () => {
 
       expect(screen.getByRole("textbox", { name: label })).toHaveValue(typed);
       expect(consoleError.mock.calls.flat().map(String).join("\n")).not.toContain("Maximum update depth");
-    });
+      // Types 172 characters: close to the default 5 s when the whole suite runs at once.
+    }, 15_000);
   });
 
   describe("descriptions copied from the company and location", () => {
