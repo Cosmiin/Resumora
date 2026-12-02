@@ -94,7 +94,7 @@ const appliedTo = (actions: CvAction[], roleId: string) =>
   actions.flatMap((a) => (a.type === "applyRoleChanges" && a.roleId === roleId ? a.changes : []));
 /** The approval screen a round with a change ends in: "Looks good" puts the prepared roles on the CV. */
 const approve = async () => userEvent.click(await screen.findByRole("button", { name: "Looks good" }));
-const LINE_BY_LINE = "Your answers are in the lines below. I couldn't put the whole role in order this time, so it is shown line by line.";
+const LINE_BY_LINE = "I couldn't put the whole role in order this time, so its lines changed one at a time.";
 
 describe("the short path", () => {
   // r2 has nothing left to ask: only its weak line is worked on.

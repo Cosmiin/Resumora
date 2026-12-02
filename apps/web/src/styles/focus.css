@@ -354,6 +354,8 @@
 /* The path's approval screen: one card per changed role; its lines open on request, and a role can stay as it was. */
 .od-card .od-score { margin: var(--space-1) 0 var(--space-2); }
 .od-card .od-sum { margin-top: 0; }
+/* On a card the note needs no box of its own: the card is the box. */
+.od-card .od-note { margin-top: 0; padding: 0; background: none; color: var(--color-muted); }
 .od-card.is-out { background: var(--color-paper-veil); box-shadow: none; }
 .od-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .od-compare { display: grid; gap: var(--space-3); margin-top: var(--space-3); }

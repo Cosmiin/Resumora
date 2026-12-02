@@ -19,6 +19,15 @@ export const ROMANIAN_TENSE = "In Romanian, a line of a role that has ended star
 export const NO_FIRST_PERSON = "No first person pronouns (I, me, my; eu, meu, mea). The Romanian \"Am coordonat…\" is the expected form, not a pronoun.";
 
 /**
+ * The two rules above as lines of a rule list, for a prompt that writes new lines. The Romanian sentences go only
+ * into the prompt of a Romanian CV: in the prompt of an English CV they made the new-lines writer answer wholly in
+ * Romanian in two runs of eight (trial of 2 Dec 2026).
+ */
+export function openingRules(locale: Locale): string {
+  return locale === "ro" ? `- ${ROMANIAN_TENSE}\n- ${NO_FIRST_PERSON}` : "- No first person pronouns (I, me, my).";
+}
+
+/**
  * Which language to write in. CV text stays in the CV's language. What is said to the person (questions,
  * answer options, tips) is in the language they use the app in; without one, in the CV's language.
  */
@@ -41,6 +50,17 @@ export function languageInstruction(locale: Locale, questionLanguage: Locale = l
 export function questionLanguageReminder(locale: Locale, questionLanguage: Locale = locale): string {
   if (questionLanguage === locale) return "";
   return `\nThe CV is in ${LANGUAGE_NAME[locale]}, but the person reads ${LANGUAGE_NAME[questionLanguage]}: write every tip, question and answer option in ${LANGUAGE_NAME[questionLanguage]}. Quote CV text as it is.`;
+}
+
+/**
+ * The same reminder for a step that explains itself to the person ("why" and "leftOut" of the whole-role step). With
+ * an English CV in a Romanian app the explanation came back in English in 4 runs of 5, each time on the try that
+ * followed the English remarks (trial of 2 Dec 2026), so it is the last thing the writer reads. Nothing when the two
+ * languages match.
+ */
+export function explanationLanguageReminder(locale: Locale, questionLanguage: Locale = locale): string {
+  if (questionLanguage === locale) return "";
+  return `The lines are in ${LANGUAGE_NAME[locale]}, but the person reads ${LANGUAGE_NAME[questionLanguage]}: write "why" and "leftOut" in ${LANGUAGE_NAME[questionLanguage]}. Quote CV text as it is.`;
 }
 
 /** How each part of a line is graded. Shared by the score prompt and every writer (score/9), so they use one rubric. */
@@ -224,12 +244,19 @@ For these, use missing grades and issue example.
 Do not borrow another bullet's actions, tools, or outcomes to repair
 the bullet being assessed.
 
-A later bullet is a duplicate when most of what it says is already said
-by an earlier bullet: the same work, tool, scale or result told again in
-other words, or with only a small addition. A bullet about related work
-with its own responsibility, audience, deliverable or purpose is not a
-duplicate, even when it shares a tool, a client or a number with another
-bullet.
+A later bullet is a duplicate only when it describes the same task as an
+earlier bullet a second time, in other words or with only a small
+addition. Compare the tasks the two bullets describe, not their wording
+and not the details around the task. Different tasks are never
+duplicates, even when the bullets share a tool, a scale, a period, a
+client or a number, or end in the same words.
+Not duplicates: "Issued invoices for 40 clients in Xero." and "Chased
+overdue payments for 40 clients in Xero." Issuing invoices and chasing
+payments are two tasks.
+Duplicates: "Issued invoices for 40 clients in Xero." followed by
+"Handled invoicing for 40 clients using Xero." or by "Managed the
+invoicing process for 40 clients, keeping records in Xero." Each tells
+the issuing of invoices again: the later bullet is the duplicate.
 
 For a duplicate, set issue duplicate and duplicateOf to the earlier
 supplied bullet id. Otherwise duplicateOf must be null.

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { brainDumpSystemPrompt, improveBulletSystemPrompt } from "./focus-prompts.ts";
 import { rewriteSummarySystemPrompt } from "./rewrite-prompts.ts";
-import { ROMANIAN_TENSE } from "./prompts.ts";
+import { NO_FIRST_PERSON, ROMANIAN_TENSE } from "./prompts.ts";
+import { wholeRoleSystemPrompt } from "./whole-role.ts";
 import { sectionSystemPrompt } from "../tailor/section-prompts.ts";
 
 // The rules of enrichment flow B: facts add words, not lines; tools sit in the bullet where they were used; two lines at most.
@@ -32,14 +33,25 @@ describe("rewrite rules", () => {
   });
 
   it("every enrichment prompt that writes a role's lines gives the same Romanian tense rule, and allows \"Am …\"", () => {
-    const prompts = [improveBulletSystemPrompt("ro"), brainDumpSystemPrompt("ro"), rewriteSummarySystemPrompt("ro")];
+    const prompts = [improveBulletSystemPrompt("ro"), brainDumpSystemPrompt("ro"), rewriteSummarySystemPrompt("ro"), wholeRoleSystemPrompt("ro")];
     for (const system of prompts) {
       expect(system).toContain(ROMANIAN_TENSE);
+      expect(system).toContain(NO_FIRST_PERSON);
       expect(system).not.toContain("never with \"Am …\"");
       expect(system).not.toMatch(/^- No first person\.$/m);
     }
     expect(ROMANIAN_TENSE).toContain("\"Am coordonat");
     expect(ROMANIAN_TENSE).toContain("\"Coordonez");
+  });
+
+  // Trial of 2 Dec 2026: with the Romanian sentences in its prompt, the new-lines writer answered an English CV wholly
+  // in Romanian in two runs of eight.
+  it("the prompts that write whole new lines hold no Romanian rule for a CV in another language", () => {
+    for (const system of [brainDumpSystemPrompt("en"), wholeRoleSystemPrompt("en", "ro")]) {
+      expect(system).not.toContain(ROMANIAN_TENSE);
+      expect(system).not.toContain("Am coordonat");
+      expect(system).toContain("- No first person pronouns (I, me, my).");
+    }
   });
 
   it("the streamed rewrites carry the same limits", () => {

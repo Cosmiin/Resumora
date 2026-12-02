@@ -210,7 +210,7 @@ describe("POST /v1/enrich/whole-role", () => {
     model = fakeModel(() => {
       const request = model.requests.at(-1) as { response_format?: { json_schema?: { name?: string } } };
       return request.response_format?.json_schema?.name === "enrich_whole_role"
-        ? { lines: [{ from: [role.bullets[0]!.id], text: role.bullets[0]!.text }], why: "Already in order.", leftOut: [] }
+        ? { work: ["the role's one piece of work"], lines: [{ from: [role.bullets[0]!.id], text: role.bullets[0]!.text }], why: "Already in order.", leftOut: [] }
         : allSpecific(role);
     });
     const res = await post({ roleId: role.id, fingerprint: fp, changes: [], questions: [] });

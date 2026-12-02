@@ -281,6 +281,7 @@ export const basecvEn = {
   "enrich.path.order.newTitle": "The new role",
   "enrich.path.order.useNew": "Use the new role",
   "enrich.path.order.declined": "Staying with the old role: nothing changes here.",
+  "enrich.path.order.linesOnly": "I couldn't put the whole role in order this time, so its lines changed one at a time.",
   "enrich.path.order.reworded.one": "1 line reworded",
   "enrich.path.order.reworded.many": "{n} lines reworded",
   "enrich.path.order.added.one": "1 line added",

@@ -29,7 +29,7 @@ const lines: ReviewItem = {
     { id: "c3", kind: "new", text: "Answered client calls." },
   ],
 };
-const SENTENCE = "Your answers are in the lines below. I couldn't put the whole role in order this time, so it is shown line by line.";
+const SENTENCE = "I couldn't put the whole role in order this time, so its lines changed one at a time.";
 
 afterEach(() => setLanguage("en"));
 

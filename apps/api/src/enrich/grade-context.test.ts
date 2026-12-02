@@ -50,23 +50,28 @@ describe("GRADING_RULES", () => {
   });
 
   it("keeps the rest of the score prompt word for word (only the grading rules and the policy line change)", () => {
-    // Hashes of scoreSystemPrompt("en") and scoreSystemPrompt("ro", "en") with those two parts blanked, taken at score/14 (score/14 reads a line that mostly repeats an earlier one as a duplicate, on purpose).
+    // Hashes of scoreSystemPrompt("en") and scoreSystemPrompt("ro", "en") with those two parts blanked, taken at score/14 (score/14 reads a line that describes an earlier line's task a second time as a duplicate, on purpose).
     const rest = (prompt: string) => hashText(prompt.replace(GRADING_RULES, "GRADING").replace(`(policy ${SCORE_POLICY})`, "(policy)"));
     expect([rest(scoreSystemPrompt("en")), rest(scoreSystemPrompt("ro", "en"))]).toEqual(REST);
   });
 });
 
-const REST = ["16irqlx2ejb", "urskh2cghx"];
+const REST = ["g0eqqp256e", "23cyl006c39"];
 
 // score/14: repetition stops earning points (owner, 2 Dec 2026).
 describe("the score prompt on repetition", () => {
   const prompt = scoreSystemPrompt("en").replace(/\s+/g, " ");
-  it("reads a later line that mostly says what an earlier one says as a duplicate", () => {
-    expect(prompt).toContain("A later bullet is a duplicate when most of what it says is already said by an earlier bullet");
+  it("reads a later line that describes the same task a second time as a duplicate", () => {
+    expect(prompt).toContain("A later bullet is a duplicate only when it describes the same task as an earlier bullet a second time");
+    expect(prompt).toContain("the later bullet is the duplicate");
     expect(prompt).not.toContain("adds no meaningful information");
+    // Trial of 2 Dec 2026: "most of what it says" made the grader read different tasks with the same scale and tool as a repeat.
+    expect(prompt).not.toContain("most of what it says");
   });
-  it("still keeps related work with its own purpose apart, even when it shares a tool or a number", () => {
-    expect(prompt).toContain("is not a duplicate, even when it shares a tool, a client or a number with another bullet");
+  it("keeps different tasks apart, even when they share a tool, a scale or a number, and shows one pair of each kind", () => {
+    expect(prompt).toContain("Different tasks are never duplicates, even when the bullets share a tool, a scale, a period, a client or a number, or end in the same words.");
+    expect(prompt).toContain("Not duplicates: \"Issued invoices for 40 clients in Xero.\" and \"Chased overdue payments for 40 clients in Xero.\"");
+    expect(prompt).toContain("Duplicates: \"Issued invoices for 40 clients in Xero.\" followed by \"Handled invoicing for 40 clients using Xero.\"");
   });
 });
 

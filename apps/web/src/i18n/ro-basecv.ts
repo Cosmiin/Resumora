@@ -281,6 +281,7 @@ export const basecvRo: Record<keyof typeof basecvEn, string> = {
   "enrich.path.order.newTitle": "Rolul nou",
   "enrich.path.order.useNew": "Folosește rolul nou",
   "enrich.path.order.declined": "Rămâi la rolul vechi: aici nu se schimbă nimic.",
+  "enrich.path.order.linesOnly": "De data aceasta nu am reușit să pun rolul întreg în ordine, așa că rândurile lui s-au schimbat unul câte unul.",
   "enrich.path.order.reworded.one": "1 rând reformulat",
   "enrich.path.order.reworded.many": "{n} rânduri reformulate",
   "enrich.path.order.added.one": "1 rând adăugat",

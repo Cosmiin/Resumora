@@ -39,7 +39,7 @@ function LinesSummary({ changes, linesOnly }: { changes: readonly Change[]; line
   ].filter(Boolean);
   return (
     <>
-      {linesOnly && <OrderSummary why="" old={[]} next={[]} leftOut={[]} linesOnly />}
+      {linesOnly && <p className="od-note">{t("enrich.path.order.linesOnly")}</p>}
       {parts.length > 0 && <p className="od-count">{parts.join(" · ")}</p>}
     </>
   );
