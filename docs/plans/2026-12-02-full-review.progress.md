@@ -24,3 +24,8 @@ open: one low finding (the eval counted pages at the default layout, not the fit
 session: Îmbunătățește fluxul îmbogățire–adaptare–editare · builder: claude
 commit: 1ea250a0 (base 05844e64) · reviews: 1 (agent) · fix rounds: 0 · guard denials: 0
 open: none. To tell the owner: an older test ("the copy's own last score wins over the Base score's stronger label") was rewritten, because a Base label still quoted on the copy now stands. No auth, RLS or migration change: the level is kept in the score row's existing JSON.
+
+## Task 4 and Task 6a: what the person learns after tailoring; the score reads quotes and language levels in code — done
+session: Îmbunătățește fluxul îmbogățire–adaptare–editare · builder: claude
+commit: a797d745 (base 1ea250a0) · reviews: 1 (agent) · fix rounds: 0 · guard denials: 0
+open: none from the review. To tell the owner: two older tests of the fluent rule now expect the level comparison ("Fluent English" with B2 is a partial match, "Basic English" with C2 a match); a quote with a typing slip is still dropped; in a Romanian copy of an English CV a few English nouns can stay ("production request logs"). No auth, RLS or migration change.

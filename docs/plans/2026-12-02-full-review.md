@@ -261,19 +261,44 @@ size: 650
 
 ## Task 5: what the person learns after enrichment
 
-Goal: `packages/shared/src/cv-strength.ts`: the CV's strength before and after on five criteria taken from the line
-grades the scoring already gives (what you did, clarity, specifics, results, length), the two or three biggest
-improvements each with a recruiter's reason, one or two strengths, one tip naming a line. The end of the path shows
-them, with what the number is made of in two plain lines, and Download and Keep editing. A role whose score fell in
-this round is detected: the end names it and leads into the questions that raise it again (R7).
+Goal: the end of the enrichment path says what the round taught, from the grades the scoring already gave each line
+(no model call, nothing that can hold the screen up).
 
-Acceptance: unit tests; the end screen shows the criteria with real numbers; a role that fell shows its questions.
+- `packages/shared/src/cv-strength.ts`:
+  - `criteriaOf(results)`: for each of the five checks a line is graded on (what you did, clarity, specifics, result,
+    length), the share 0–100 of the points the CV's lines earn on it (missing 0, partial half, specific whole). An
+    older result without a length grade reads as short enough. Null without graded lines.
+  - `improvements(before, after, cv)`: the lines that gained most, biggest first, three at most: a line whose score
+    rose, with the check that rose most by the score's own weights, and a line the round added, with the strongest
+    thing it shows (a result, then specifics, then what the person did). Only lines still on the CV; a line of a role
+    that had no score before is not called new.
+  - `strengths(criteria)`: the checks at 80 or above, strongest first, two at most.
+  - `tipOf(results, cv)`: the weakest check and the line to work on (the line that lacks it most and is otherwise
+    the strongest). Null when every line has every check.
+  - `fellRoles(before, now)`: the roles whose score ended lower in this round.
+- `apps/web/src/cv/enrich/Learned.tsx`, shown by `EndStep` under the skills found: a role that ended lower is named
+  with its two numbers and leads into the questions that raise it (the path's own "more questions" round; without
+  one, it points to the tip); "What the number is made of" in two plain lines; the five checks before → after; "What
+  improved most" with the line, its two numbers or "New line", and a recruiter's reason; "What your CV does well";
+  "One tip" with the line.
+- The end's main button reads "Keep editing"; a "Download" button waits for the save, closes the path and opens the
+  export page.
+
+Acceptance: unit tests for the five functions; the screen shows the checks with real numbers, the improved lines, the
+strengths and the tip in English and Romanian; a role that fell is named and its button starts the next round;
+Download calls the editor's handler; `npm test` and `npm run typecheck` pass.
+
+Rulings:
+- Out of the brief's file list: `apps/web/src/cv/Editor.tsx` (the download handler lives where the save and the
+  route are), `apps/web/src/styles/focus.css` (the screen's styles), and the tests of the end step and the path (the
+  button's new name).
+- "Before → after" for the CV as a whole stays the path's existing score header; this task adds what stands behind it.
 
 ```scope
-files: packages/shared/src/index.ts, apps/web/src/cv/enrich/EndStep.tsx, apps/web/src/cv/enrich/EnrichPath.tsx, apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts
-new_files: packages/shared/src/cv-strength.ts, packages/shared/src/cv-strength.test.ts, apps/web/src/cv/enrich/Learned.tsx
+files: packages/shared/src/index.ts, apps/web/src/cv/enrich/EndStep.tsx, apps/web/src/cv/enrich/EnrichPath.tsx, apps/web/src/cv/Editor.tsx, apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts, apps/web/src/styles/focus.css, apps/web/src/cv/enrich/end-step.test.tsx, apps/web/src/cv/enrich/enrich-path.test.tsx
+new_files: packages/shared/src/cv-strength.ts, packages/shared/src/cv-strength.test.ts, apps/web/src/cv/enrich/Learned.tsx, apps/web/src/cv/enrich/learned.test.tsx
 deps: none
-size: 350
+size: 500
 ```
 
 ## Task 6: prompts in one list, language rule, evaluation

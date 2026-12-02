@@ -25,5 +25,6 @@ export { QuestionSchema, type Question } from "./enrich.ts";
 export { QuestionSchema as TailorQuestionSchema, type Question as TailorQuestion } from "./tailor.ts";
 export { computeMatchScore, bandOf, fallen, labelWorth, type Fallen, type Seniority, type Band as MatchBand } from "./match-score.ts";
 export { keywordInsights, keywordsGained, placeOf, raiseSteps, type KeywordInsight, type Place, type RaiseStep } from "./tailor-insights.ts";
+export { CRITERIA, STRONG_SHARE, criteriaOf, fellRoles, improvements, strengths, tipOf, type Criteria, type Criterion, type Improvement, type Tip } from "./cv-strength.ts";
 export * from "./tools-note.ts";
 export * from "./cv-rules.ts";

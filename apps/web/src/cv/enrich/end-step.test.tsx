@@ -97,12 +97,48 @@ describe("EndStep", () => {
     expect(screen.queryByText(/Not added/)).toBeNull();
   });
 
-  it("Done closes; more questions only when offered", async () => {
+  it("shows what the round taught, from the lines' grades before and now", () => {
+    const graded = (score: number, impact: "missing" | "specific"): RoleResult => ({ ...result(r1, score), bullets: [
+      { id: "r1b1", score, contribution: "specific", clarity: "specific", specificity: "partial", impact, concise: "specific", issue: "none", tip: null, question: null },
+    ] } as RoleResult);
+    renderEnd({
+      scores: new Map<string, RoleScoreState>([["r1", { state: "ready", result: graded(90, "specific") }], ["r2", { state: "ready", result: result(r2, 70) }]]),
+      resultsBefore: [graded(70, "missing")],
+    });
+    expect(screen.getByRole("region", { name: "What the number is made of" })).toBeInTheDocument();
+    const rows = within(screen.getByRole("list", { name: "Your lines, check by check" })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(rows).toContain("Result 0% → 100%");
+    const improved = within(screen.getByRole("list", { name: "What improved most" })).getAllByRole("listitem");
+    expect(improved[0]).toHaveTextContent("“Did reports.”");
+    expect(improved[0]).toHaveTextContent("70 → 90");
+    expect(improved[0]).toHaveTextContent("Shows a result.");
+  });
+
+  it("offers the download only when there is somewhere to go", async () => {
+    const onDownload = vi.fn();
+    const { unmount } = render(<EndStep cv={cv} scores={scores} before={64} held={[]} failed={false} onAdd={vi.fn()} onDone={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    unmount();
+    renderEnd({ onDownload });
+    await userEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(onDownload).toHaveBeenCalled();
+  });
+
+  it("names a role that ended lower and leads into more questions", async () => {
+    const onMore = vi.fn();
+    renderEnd({ rolesBefore: new Map([["r1", 70], ["r2", 82]]), onMore, more: 2 });
+    const note = within(screen.getByRole("note"));
+    expect(note.getByText("Clerk ended lower: 82 → 70.")).toBeInTheDocument();
+    await userEvent.click(note.getByRole("button", { name: "Raise it: 2 more questions" }));
+    expect(onMore).toHaveBeenCalled();
+  });
+
+  it("Keep editing closes; more questions only when offered", async () => {
     const onMore = vi.fn();
     const props = renderEnd({ onMore, more: 8 });
     await userEvent.click(screen.getByRole("button", { name: "8 more questions" }));
     expect(onMore).toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(props.onDone).toHaveBeenCalled();
   });
 

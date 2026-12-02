@@ -125,7 +125,7 @@ describe("the short path", () => {
     expect(screen.queryByText(/Your CV:/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
     expect(actions.some((a) => a.type === "setNote" && a.note.question === "What changed in r1?")).toBe(true);
-    expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Keep editing" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply all" })).toBeNull();
     expect(appliedTo(actions, "r1")).toEqual([
       { id: "bullet:r1b1", kind: "bullet", bulletId: "r1b1", text: "Better r1b1." },
@@ -178,7 +178,7 @@ describe("the short path", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     const first = (await screen.findByText(/^Budget:/)).textContent ?? "";
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
-    await screen.findByRole("button", { name: "Done" });
+    await screen.findByRole("button", { name: "Keep editing" });
     await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
     await userEvent.click(await screen.findByRole("button", { name: "1 more question" }));
     const second = (await screen.findByText(/^Budget:/)).textContent ?? "";
@@ -215,7 +215,7 @@ describe("the short path", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
-    await screen.findByRole("button", { name: "Done" });
+    await screen.findByRole("button", { name: "Keep editing" });
     await waitFor(() => expect(api.getSkillSuggestions).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/Your roles show/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -231,12 +231,12 @@ describe("the short path", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
-    await screen.findByRole("button", { name: "Done" });
+    await screen.findByRole("button", { name: "Keep editing" });
     await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
     await userEvent.click(await screen.findByRole("button", { name: "1 more question" }));
     await screen.findByText(/^Budget:/);
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
-    await screen.findByRole("button", { name: "Done" });
+    await screen.findByRole("button", { name: "Keep editing" });
     await waitFor(() => expect(api.getSkillSuggestions).toHaveBeenCalledTimes(2));
     // Round 1's answer arrives on round 2's end screen: it must not show there.
     release({ suggestions: [{ name: "Gem", group: "technicalSkills", lines: [{ roleId: "r1", text: "Gem" }], picked: true }], sort: [] });
@@ -250,7 +250,7 @@ describe("the short path", () => {
     render(<Harness initial={quiet} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
-    await screen.findByRole("button", { name: "Done" });
+    await screen.findByRole("button", { name: "Keep editing" });
     expect(screen.queryByText(/^Budget:/)).toBeNull();
     // Only the weak line (60) is rewritten, not the one at 90.
     expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1"]);
@@ -275,7 +275,7 @@ describe("the short path", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Talk and finish" }));
-    await screen.findByRole("button", { name: "Done" });
+    await screen.findByRole("button", { name: "Keep editing" });
     await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
     await userEvent.click(await screen.findByRole("button", { name: "1 more question" }));
     await userEvent.click(await screen.findByRole("button", { name: "Talk and finish" }));
@@ -304,7 +304,7 @@ describe("the short path", () => {
     };
     const toEnd = async (onAction?: (a: CvAction) => void, onScore?: (r: RoleResult) => void) => {
       await toPrepared(onAction, onScore);
-      await screen.findByRole("button", { name: "Done" });
+      await screen.findByRole("button", { name: "Keep editing" });
     };
 
     it("shows one ring: finished roles counted and a failed one not placed, while another still works", async () => {
@@ -323,7 +323,7 @@ describe("the short path", () => {
       expect(screen.getByText(/^Placing \d+ answers? in Role r1 · Acme$/)).toBeInTheDocument();
       expect(screen.queryByText("All roles at once.")).toBeNull();
       release();
-      await screen.findByRole("button", { name: "Done" });
+      await screen.findByRole("button", { name: "Keep editing" });
     });
 
     it("places what the answers still lack, replacing the role's own change for the same line, and puts the prediction", async () => {
@@ -387,10 +387,10 @@ describe("the short path", () => {
       await toPrepared((a) => actions.push(a), onScore);
       expect(await screen.findByRole("heading", { name: ask.text })).toBeInTheDocument();
       expect(screen.getByText("“Helped the team.”")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Ran the weekly rota" }));
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
-      await screen.findByRole("button", { name: "Done" });
+      await screen.findByRole("button", { name: "Keep editing" });
       expect(screen.queryByText("Helped the team.")).toBeNull();
       expect(actions).toContainEqual(expect.objectContaining({ type: "setNote", roleId: "r1", note: expect.objectContaining({ question: ask.text, answer: "Ran the weekly rota" }) }));
       expect(api.placeAnswersOnCv).toHaveBeenLastCalledWith(expect.objectContaining({ roleId: "r1", changes: [held], questions: [ask.text] }));
@@ -410,9 +410,9 @@ describe("the short path", () => {
       await toPrepared((a) => actions.push(a));
       expect(await screen.findByText("Helped the team.")).toBeInTheDocument();
       expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
-      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Add anyway" }));
-      await screen.findByRole("button", { name: "Done" });
+      await screen.findByRole("button", { name: "Keep editing" });
       expect(actions.at(-1)).toEqual({ type: "applyRoleChanges", roleId: "r1", changes: [{ id: "answer1", kind: "new", text: "Helped the team." }] });
       expect(screen.queryByText(/Not added/)).toBeNull();
     });
@@ -427,7 +427,7 @@ describe("the short path", () => {
       const actions: CvAction[] = [];
       await toPrepared((a) => actions.push(a));
       await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
-      await screen.findByRole("button", { name: "Done" });
+      await screen.findByRole("button", { name: "Keep editing" });
       expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
       expect(screen.queryByText("Helped the team.")).toBeNull();
     });
@@ -444,7 +444,7 @@ describe("the short path", () => {
       await toPrepared((a) => actions.push(a));
       expect(await screen.findByText("Trained the team on the new rota.")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Use this version" }));
-      await screen.findByRole("button", { name: "Done" });
+      await screen.findByRole("button", { name: "Keep editing" });
       expect(actions.at(-1)).toEqual({ type: "applyRoleChanges", roleId: "r1", changes: [{ id: "answer1", kind: "new", text: "Trained the team on the new rota." }] });
       expect(screen.queryByText(/Not added/)).toBeNull();
     });
