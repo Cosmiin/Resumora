@@ -1,4 +1,4 @@
-import { isRoleSection, scoredItems, stepItems, type CvContent, type JobExtraction, type MatchScore, type TailorRun, type TailorSection } from "@resumora/shared";
+import { fallen, isRoleSection, scoredItems, stepItems, type CvContent, type Fallen, type JobExtraction, type MatchLabel, type MatchScore, type TailorRun, type TailorSection } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
 import { ApiError, type LogFn } from "../errors.ts";
@@ -81,15 +81,18 @@ export async function writeStep(
  * most relevant kept), scores it once as it then stands, saves the score
  * (the CV is up to date with it again) and marks the run done. Asked again for a run already done, it answers with
  * the score the CV has, without scoring a second time.
+ * `fell`: when the match ended lower than the Base CV's, the requirements and keywords that count for less. A lower
+ * match is never silent: the caller asks about exactly these (once), or shows them.
  */
 export async function finishRun(
   deps: { model: ModelDeps; tailor: TailorRepo },
   input: { userId: string; run: TailorRun; job: JobExtraction },
-): Promise<{ run: TailorRun; score: MatchScore }> {
+): Promise<{ run: TailorRun; score: MatchScore; fell: Fallen[] }> {
   const { run } = input;
   let doc = run.tailoredCvId ? await deps.tailor.readTailoredCv(run.tailoredCvId) : null;
   if (!doc) throw jobNotFound();
-  if (run.status === "done" && doc.score) return { run, score: doc.score };
+  const base = await deps.tailor.getScore(run.jobId, "base");
+  if (run.status === "done" && doc.score) return { run, score: doc.score, fell: fallen(base, doc.score) };
   // The hard rules first (four lines a role, Romanian letters), so the score is of the CV that goes out.
   const settled = settle(doc.content, input.job, await evidenceFor(deps.tailor, doc), doc.language);
   if (settled !== doc.content) {
@@ -97,7 +100,7 @@ export async function finishRun(
     doc = saved === "ok" ? await deps.tailor.readTailoredCv(doc.id) : null;
     if (!doc) throw new ApiError(409, "version_conflict", "This tailored CV was saved somewhere else first.");
   }
-  const score = await scoreTailored(deps, { userId: input.userId, cv: doc, job: input.job });
+  const score = await scoreTailored(deps, { userId: input.userId, cv: doc, job: input.job, base });
   // A step saved while the score was being worked out is not in it: the run stays open and the caller finishes again.
   if ((await deps.tailor.readTailoredCv(doc.id))?.version !== doc.version) {
     throw new ApiError(409, "version_conflict", "This tailored CV was saved somewhere else first.");
@@ -105,5 +108,13 @@ export async function finishRun(
   await deps.tailor.saveScore(run.jobId, "tailored", doc.id, score);
   const done = await deps.tailor.updateRun(run.id, { status: "done", currentSection: null, currentRoleId: null });
   if (!done) throw jobNotFound();
-  return { run: done, score };
+  return { run: done, score, fell: fallen(base, score) };
+}
+
+/** The tailored CV's labels that count for less than the Base CV's did; none when the match did not end lower. */
+export async function fallenLabels(tailor: TailorRepo, run: TailorRun): Promise<MatchLabel[]> {
+  const doc = run.tailoredCvId ? await tailor.readTailoredCv(run.tailoredCvId) : null;
+  const now = doc ? doc.score ?? await tailor.getScore(run.jobId, "tailored", doc.id) : null;
+  const refs = new Set(fallen(await tailor.getScore(run.jobId, "base"), now).map((item) => item.ref));
+  return now ? now.labels.filter((label) => refs.has(label.ref)) : [];
 }

@@ -24,11 +24,14 @@ const answer = () => ({ labels: [label(), label("k:TypeScript"), label("k:SQL")]
 
 describe("scoreMatch", () => {
   it.each([
-    ["missing", false, false, false, "met"],
-    ["met", true, false, false, "met"],
+    ["missing", false, false, false, "previous"],
+    ["met", true, false, false, "previous"],
     ["missing", false, true, false, "missing"],
-    ["missing", false, false, true, "missing"],
-  ] as const)("rescores r4 (%s, inferred=%s, rewritten=%s, previously inferred=%s)", async (status, inferred, rewritten, previouslyInferred, expected) => {
+    // A guess made from words that are still on the CV stands against "missing" (it stays a guess, counted half).
+    ["missing", false, false, true, "previous"],
+    // Against a new guess or partial match it is no stronger: the new label is kept.
+    ["partial", false, false, true, "new"],
+  ] as const)("rescores r4 (%s, inferred=%s, rewritten=%s, previously inferred=%s): %s", async (status, inferred, rewritten, previouslyInferred, expected) => {
     const evidence = "Designed onboarding workflows";
     const cv = input().cv;
     cv.experience = [{ id: "role", company: "Example", title: "Designer", location: "", startDate: "2020", endDate: "2022",
@@ -39,8 +42,26 @@ describe("scoreMatch", () => {
       ...work.job.requirements.map((_, i) => label(`r${i}`, { status, inferred, evidence: status === "missing" ? null : evidence })), label("k:SQL"),
     ] }));
     const result = await scoreMatch({ model: model.deps }, work);
-    expect(result.labels.find((item) => item.ref === "r4")).toEqual(expected === "met"
-      ? work.previous[0] : label("r4", { status: "missing", evidence: null }));
+    expect(result.labels.find((item) => item.ref === "r4")).toEqual(expected === "previous" ? work.previous[0]
+      : expected === "new" ? label("r4", { status, inferred, evidence }) : label("r4", { status: "missing", evidence: null }));
+  });
+
+  it("lets the strongest earlier label still quoted stand, wherever it is in the list", async () => {
+    const work = { ...input(), previous: [label("k:sql", { status: "partial" }), label("k:SQL", { evidence: "words no longer on the CV" }), label("k:SQL")] };
+    const model = fakeModel(() => ({ cvSeniority: "unknown", labels: [label(), label("k:SQL", { status: "missing", evidence: null })] }));
+    const result = await scoreMatch({ model: model.deps }, { ...work, job: { ...job, keywords: ["SQL"] } });
+    expect(result.labels.find((item) => item.ref === "k:SQL")).toEqual(label("k:SQL"));
+  });
+
+  it("uses the level it is given instead of the model's reading, and keeps it on the score", async () => {
+    const senior = { ...job, seniority: "senior" as const };
+    const model = fakeModel(() => ({ ...answer(), cvSeniority: "junior" }));
+    const given = await scoreMatch({ model: model.deps }, { ...input(), job: senior, seniority: "senior" });
+    expect(given.cvSeniority).toBe("senior");
+    expect(given.parts.seniority).toMatchObject({ points: 1 });
+    const read = await scoreMatch({ model: model.deps }, { ...input(), job: senior });
+    expect(read.cvSeniority).toBe("junior");
+    expect(read.parts.seniority).toMatchObject({ points: 0 });
   });
 
   it.each([["missing", "partial"], ["partial", "partial"], ["met", "met"]] as const)(
@@ -261,7 +282,7 @@ describe("score repositories", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const storedScore: MatchScore = {
-    policy: "match/1", total: 0, band: "low", capped: true, cappedBy: ["TypeScript"], requirementTexts: ["TypeScript"],
+    policy: "match/1", total: 0, band: "low", capped: true, cappedBy: ["TypeScript"], requirementTexts: ["TypeScript"], cvSeniority: "senior",
     parts: { requirements: { points: 0, max: 100 }, keywords: null, seniority: null, langEdu: null },
     labels: [label("r0", { status: "missing", evidence: null })],
   };
@@ -308,7 +329,8 @@ describe("score repositories", () => {
     expect(await repo.getScore("job", "base")).toBeNull();
     await repo.saveScore("job", "tailored", "copy-a", storedScore);
     expect(row).toMatchObject({ user_id: "a", job_id: "job", target: "tailored", tailored_cv_id: "copy-a" });
-    expect(row).toHaveProperty("parts", { ...storedScore.parts, capped: true, cappedBy: ["TypeScript"], requirementTexts: ["TypeScript"] });
+    // The level the score read is kept with the other metadata: the tailored score of the same career reuses it.
+    expect(row).toHaveProperty("parts", { ...storedScore.parts, capped: true, cappedBy: ["TypeScript"], requirementTexts: ["TypeScript"], cvSeniority: "senior" });
     expect(await repo.getScore("job", "tailored", "copy-a")).toEqual(storedScore);
     const params = urls.at(-1)!.searchParams;
     expect(params.get("job_id")).toBe("eq.job");
@@ -339,7 +361,7 @@ describe("score repositories", () => {
     }));
     const repo = supabaseTailorAdmin({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "queue-key" }).tailorRepo("a");
     await repo.saveScore("job", storedScore);
-    expect(row).toMatchObject({ target: "base", parts: { cappedBy: ["TypeScript"], requirementTexts: ["TypeScript"] } });
+    expect(row).toMatchObject({ target: "base", parts: { cappedBy: ["TypeScript"], requirementTexts: ["TypeScript"], cvSeniority: "senior" } });
     expect(await repo.getScore("job")).toEqual(storedScore);
     expect((await repo.getScore("job"))?.parts).toEqual(storedScore.parts);
   });
@@ -348,6 +370,7 @@ describe("score repositories", () => {
     const older = { ...storedScore };
     delete older.cappedBy;
     delete older.requirementTexts;
+    delete older.cvSeniority;
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...older, parts: { ...older.parts, capped: older.capped } })));
     const repo = supabaseTailorRepo({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-key" }, { id: "a", token: "user-token" });
     const admin = supabaseTailorAdmin({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "queue-key" }).tailorRepo("a");

@@ -191,3 +191,34 @@ describe("the finish screen", () => {
     expect(screen.getByText("One part couldn't be tailored and stays as you wrote it: Summary.")).toBeInTheDocument();
   });
 });
+
+describe("a match that ended lower is explained", () => {
+  const texts = ["Payroll accuracy", "Team lead", "German"];
+  const before = { ...score(70, [label("r0", "met"), label("r1", "met"), label("r2", "partial"), keyword("SAP", "met")]), requirementTexts: texts };
+  const lower = { ...score(64, [label("r0", "met"), label("r1", "partial"), label("r2", "partial"), keyword("SAP", "missing")]), requirementTexts: texts };
+
+  it("names what this CV shows less of than the Base CV did, in the ad's words, and offers the answers", async () => {
+    const user = userEvent.setup();
+    const onAnswers = vi.fn();
+    renderDone({ base: before, final: lower, onAnswers });
+    expect(screen.getByText("6 points lower than your base CV.")).toBeInTheDocument();
+    const why = screen.getByText(/Why the match is lower/).closest("div")!;
+    expect(why).toHaveTextContent("Team lead, SAP");
+    expect(why).not.toHaveTextContent("German");
+    expect(why).toHaveTextContent("say so in your answers");
+    await user.click(within(why).getByRole("button", { name: "Change my answers" }));
+    expect(onAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it("without questions to answer, points to the CV itself", () => {
+    renderDone({ base: before, final: lower });
+    const why = screen.getByText(/Why the match is lower/).closest("div")!;
+    expect(why).toHaveTextContent("open the CV and put the words back");
+    expect(within(why).queryByRole("button")).toBeNull();
+  });
+
+  it("says nothing when the match held or rose, even with one weaker label inside it", () => {
+    renderDone({ base: before, final: { ...lower, total: 75 } });
+    expect(screen.queryByText(/Why the match is lower/)).toBeNull();
+  });
+});

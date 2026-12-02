@@ -95,29 +95,41 @@ function apply(cv: CvContent, p: Proposal, section: TailorSection): void {
 }
 
 /** The labels of the CV's latest score that still apply to the job: requirement labels only while its requirements are unchanged. */
+/** An earlier score's labels that still speak about this job: every keyword, and the requirements while the ad's lines are the same. */
+function comparable(previous: MatchScore | null | undefined, job: JobExtraction): MatchLabel[] {
+  const sameRequirements = previous?.requirementTexts !== undefined
+    && previous.requirementTexts.length === job.requirements.length
+    && previous.requirementTexts.every((text, index) => text === job.requirements[index]!.text);
+  return previous?.labels.filter((label) => label.kind === "keyword" || sameRequirements) ?? [];
+}
+
 async function previousLabels(
   deps: { tailor: TailorRepo }, cv: { id: string; jobId: string; score: MatchScore | null }, job: JobExtraction,
 ): Promise<MatchLabel[] | undefined> {
   const previous = cv.score ?? await deps.tailor.getScore(cv.jobId, "tailored", cv.id)
     ?? await deps.tailor.getScore(cv.jobId, "base");
-  const sameRequirements = previous?.requirementTexts !== undefined
-    && previous.requirementTexts.length === job.requirements.length
-    && previous.requirementTexts.every((text, index) => text === job.requirements[index]!.text);
-  return previous?.labels.filter((label) => label.kind === "keyword" || sameRequirements);
+  return previous ? comparable(previous, job) : undefined;
 }
 
-/** Score 2 for a tailored CV as it stands: its kept guesses count as such, and its previous labels keep the result steady. */
+/**
+ * Score 2 for a tailored CV as it stands: its kept guesses count as such, and the earlier labels (the copy's own and
+ * the Base CV's) keep the result steady while their words are still on it. The person's level is the one the Base
+ * score read: tailoring changes the wording, not the career. `base`: the job's Base score when the caller holds it.
+ */
 export async function scoreTailored(
   deps: { model: ModelDeps; tailor: TailorRepo },
-  input: { userId: string; cv: { id: string; jobId: string; content: CvContent; review: Review | null; score: MatchScore | null }; job: JobExtraction },
+  input: { userId: string; cv: { id: string; jobId: string; content: CvContent; review: Review | null; score: MatchScore | null }; job: JobExtraction;
+    base?: MatchScore | null },
 ): Promise<MatchScore> {
   const { cv, job } = input;
+  const base = input.base === undefined ? await deps.tailor.getScore(cv.jobId, "base") : input.base;
+  const own = cv.score ?? await deps.tailor.getScore(cv.jobId, "tailored", cv.id);
   const keptInferredTexts = Object.values(cv.review ?? {}).flatMap((items) => Object.values(items as Record<string, ItemReview>))
     .filter((item) => item.inferred && item.kept).map((item) => item.text);
   return scoreMatch({ model: deps.model }, {
     // Items hidden for this job are not on the CV the recruiter sees, so they do not count.
     userId: input.userId, cv: withoutHidden(cv.content), job, keptInferred: new Set(), keptInferredTexts,
-    previous: await previousLabels(deps, cv, job),
+    previous: [...comparable(own, job), ...comparable(base, job)], seniority: base?.cvSeniority ?? own?.cvSeniority,
   });
 }
 

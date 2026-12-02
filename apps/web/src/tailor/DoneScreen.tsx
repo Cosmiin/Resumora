@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import type { JobExtraction, MatchScore, TailoredCv } from "@resumora/shared";
+import { fallen, type JobExtraction, type MatchScore, type TailoredCv } from "@resumora/shared";
 import { getTemplate } from "../cv/page/templates.ts";
 import { exportFile, unreviewedItems, type ExportFormat, type ExportResult } from "../export/export-files.ts";
 import { ExportNotes, LeftOutList, leftOutSummary } from "../export/ExportNotes.tsx";
@@ -46,6 +46,8 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
   const unchecked = cv ? unreviewedItems(cv.review).length : 0;
   // What the person's own CV holds that this one leaves out: lines past four a role, and what two pages had no room for.
   const left = useMemo(() => (cv ? missingFrom(cv.baseSnapshot, cv.content) : null), [cv]);
+  // A match that ended lower is explained: what the ad asks for that this CV shows less of than the Base CV did.
+  const fell = useMemo(() => fallen(base, final), [base, final]);
   /** The CV in its saved template, built in the browser. */
   async function download(format: ExportFormat) {
     if (!cv || busy) return;
@@ -90,6 +92,11 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
           {musts.length > 0 && <li>{t("tailor.result.musts", { a: mustsBefore, b: musts.length - open, total: musts.length })}</li>}
         </ul>
       </div>}
+    </div>}
+    {fell.length > 0 && <div className="ui-notice tailor-gap tailor-fell" role="note">
+      <p><b>{t("tailor.done.fell")}</b> {fell.map((item) => item.text).join(", ")}</p>
+      <p className="ui-small">{t(onAnswers ? "tailor.done.fellDo" : "tailor.done.fellEdit")}</p>
+      {onAnswers && <p><button type="button" className="ui-btn ui-btn--sm" onClick={onAnswers}>{t("tailor.done.changeAnswers")}</button></p>}
     </div>}
     {unchecked > 0 && <p className="ui-notice tailor-gap">
       {t(unchecked === 1 ? "tailor.done.checkOne" : "tailor.done.checkMany", { n: unchecked })}{" "}

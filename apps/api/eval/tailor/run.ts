@@ -209,7 +209,8 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
     row.score2 = score2.total;
     row.keywordsAfter = keywordCoverage(score2);
     row.invented = inventedFacts(pair.cv, pair.job, tailored);
-    row.pages = await pageCount(tailored);
+    // The pages of the fitted file itself: the layout the fit chose (tighter spacing, smaller type) is part of it.
+    row.pages = fitted.pages;
     row.left = fitted.left.length;
     const many = bulletIssues(tailored).filter((issue) => issue.issue === "many");
     if (many.length > 0) row.problems.push(`${many.length} roles show more than four lines`);

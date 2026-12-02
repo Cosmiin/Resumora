@@ -138,19 +138,45 @@ size: 700
 
 ## Task 3b: the match never ends lower (tailoring)
 
-Goal: the tailored score is steadier (the person's level is read once, from the Base score; a label that was a guess
-keeps standing while its words are still on the CV) and never silently lower. `finish` compares with the Base score:
-when the total fell it names the requirements and keywords that fell. The wait then asks about exactly those
-(supplementary gap questions, once), writes again and scores again; skipped, the final page says what fell and why.
+Goal: the tailored score is steadier and never silently lower.
+- The person's level is read once: a score keeps the level it read (`cvSeniority`, stored with the score's other
+  metadata), and the tailored score takes the Base score's instead of the model's new reading of the same career.
+- An earlier label stands while its words are still on the CV: the strongest still-quoted label of the copy's own last
+  score and of the Base score stands against a weaker new one (a match against anything less; a partial match or a
+  guess against "missing"). A guess that stands stays a guess (counted half).
+- `finish` compares with the Base score: when the total is lower it returns `fell`, the requirements and keywords
+  that count for less, in the ad's words (shared `fallen`).
+- The wait then asks about exactly those: `POST /tailor-runs/:id/gap-questions { supplement: true }` (the same
+  all-roles questions, marked `supplement`), once per tailoring. Answered, the run restarts from the person's own
+  wording with the answers (the existing "Change my answers" path) and is scored again; skipped, or with nothing
+  ticked, the final page opens. The final page names what fell and offers the answers or the editor.
 
-Acceptance: API tests: the level is not judged again; a guess keeps standing; `finish` returns what fell; supplementary
-questions are asked only for those and only once. Web test: a lower score opens the supplementary questions.
+Acceptance: API tests: the level is not judged again; a guess keeps standing while quoted and falls once its words are
+gone; the Base label stands even after the copy's own score lost it; `finish` returns what fell (and again for a
+finished run, without a second score); supplementary questions are asked only for what fell, marked, and only once;
+nothing fell means no question and no model call. Shared tests for `fallen` and the stored level. The Supabase score
+row keeps and returns the level. Web tests: a lower match opens the supplementary questions; answering tailors again
+and does not ask twice; skipping, nothing ticked, or a failed ask end on the final page, which names what fell.
+
+Rulings made while building:
+- R7 (role-wide, simple): no per-line "put the evidence back" repair. What fell is asked about once, as whole-role
+  questions; the answer is written by the normal role step.
+- An older test pinned "the copy's own last score wins over the Base score's stronger label". Since 2 Dec 2026 the
+  match must not end lower for words still on the CV, so a Base label still quoted on the copy stands; the test was
+  rewritten to say so. A previously guessed label now stands against "missing" too (it stays a guess).
+- `fallen` counts a guess as half whatever was kept: it may name something the person kept as a guess. It names
+  nothing unless the total is lower.
+- The questions screen opened by the wait says why it opened ("Your match came out lower: 62 → 55") and can be
+  skipped; with nothing ticked "Tailor it again" opens the result (tailoring again would write the same CV).
+- Scores stored before this change hold no level: the tailored score then takes the model's reading, as before.
+- The eval's page count is now the fitted file's (`fitted.pages`): Task 3's review found it rendered the default
+  layout instead.
 
 ```scope
-files: packages/shared/src/tailor.ts, packages/shared/src/match-score.ts, apps/api/src/tailor/score.ts, apps/api/src/tailor/accept.ts, apps/api/src/tailor/write-step.ts, apps/api/src/tailor/questions.ts, apps/api/src/tailor/routes.ts, apps/web/src/tailor/tailor-api.ts, apps/web/src/tailor/run-all.ts, apps/web/src/tailor/TailorFlow.tsx, apps/web/src/tailor/GapQuestions.tsx, apps/web/src/tailor/flow-phase.ts
-new_files: apps/api/test/tailor-score-guard.test.ts
-deps: Task 2
-size: 350
+files: packages/shared/src/tailor.ts, packages/shared/src/match-score.ts, packages/shared/src/match-score.test.ts, packages/shared/src/index.ts, apps/api/src/tailor/score.ts, apps/api/src/tailor/score.test.ts, apps/api/src/tailor/accept.ts, apps/api/src/tailor/write-step.ts, apps/api/src/tailor/questions.ts, apps/api/src/tailor/routes.ts, apps/api/src/tailor/supabase-repo.ts, apps/api/test/tailor-accept.test.ts, apps/api/eval/tailor/run.ts, apps/web/src/tailor/tailor-api.ts, apps/web/src/tailor/run-all.ts, apps/web/src/tailor/run-all.test.ts, apps/web/src/tailor/flow-phase.ts, apps/web/src/tailor/TailorFlow.tsx, apps/web/src/tailor/GapQuestions.tsx, apps/web/src/tailor/DoneScreen.tsx, apps/web/src/tailor/done-screen.test.tsx, apps/web/src/i18n/en-tailor.ts, apps/web/src/i18n/ro-tailor.ts, docs/plans/*
+new_files: apps/api/test/tailor-score-guard.test.ts, apps/web/src/tailor/lower-match.test.tsx
+deps: Task 2, Task 3
+size: 450
 ```
 
 ## Task 4: what the person learns after tailoring

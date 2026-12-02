@@ -74,6 +74,13 @@ describe("running every step at once", () => {
     expect(calls.finishRun).toHaveBeenCalledTimes(1);
   });
 
+  it("hands on what the finish says fell, so the flow can ask about it", async () => {
+    const calls = api();
+    const fell = [{ ref: "k:SQL", kind: "keyword" as const, text: "SQL" }];
+    calls.finishRun.mockImplementation(async () => ({ run: run({ status: "done", currentSection: null }), score, fell }));
+    expect((await runAll(calls, run(), cv, () => {})).fell).toEqual(fell);
+  });
+
   it("tries a failed step once more, and finishes without a step that fails twice", async () => {
     const calls = api((step, attempt) => (step === "r2" && attempt === 1) || step === "summary" ? new Error("ai") : null);
     const result = await runAll(calls, run(), cv, () => {});

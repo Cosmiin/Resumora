@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandOf, computeMatchScore, MatchScoreSchema, type JobExtraction, type MatchLabel } from "./index.ts";
+import { bandOf, computeMatchScore, fallen, MatchScoreSchema, type JobExtraction, type MatchLabel } from "./index.ts";
 
 const job: JobExtraction = {
   title: "Developer", company: null, location: null, workMode: "unknown",
@@ -24,7 +24,7 @@ describe("computeMatchScore", () => {
   it("scores all met inputs at 100 with the policy weights", () => {
     const score = computeMatchScore(input);
     expect(score).toEqual({
-      policy: "match/1", total: 100, band: "excellent", capped: false, cappedBy: [], labels,
+      policy: "match/1", total: 100, band: "excellent", capped: false, cappedBy: [], labels, cvSeniority: "senior",
       requirementTexts: job.requirements.map((requirement) => requirement.text),
       parts: {
         requirements: { points: 1, max: 50 }, keywords: { points: 1, max: 30 },
@@ -141,5 +141,61 @@ describe("bandOf", () => {
     [69, "fair"], [50, "fair"], [49, "low"], [0, "low"],
   ] as const)("maps %s to %s", (total, band) => {
     expect(bandOf(total)).toBe(band);
+  });
+});
+
+describe("the level the score read", () => {
+  it("is kept on the score, so a later score of the same career can reuse it", () => {
+    expect(computeMatchScore(input).cvSeniority).toBe("senior");
+    expect(MatchScoreSchema.parse(computeMatchScore(input)).cvSeniority).toBe("senior");
+  });
+
+  it("is left out when none was read, and a score stored before levels were kept still parses", () => {
+    const score = computeMatchScore({ ...input, cvSeniority: null });
+    expect("cvSeniority" in score).toBe(false);
+    expect(MatchScoreSchema.safeParse(score).success).toBe(true);
+  });
+});
+
+describe("fallen", () => {
+  const withLabel = (ref: string, change: Partial<MatchLabel>) =>
+    computeMatchScore({ ...input, labels: labels.map((label) => (label.ref === ref ? { ...label, ...change } : label)) });
+  const before = computeMatchScore(input);
+
+  it("names nothing when the total did not end lower", () => {
+    expect(fallen(before, before)).toEqual([]);
+    // A weaker label inside a total that held (the other score was weaker elsewhere) is not a loss.
+    expect(fallen(withLabel("r0", { status: "missing", evidence: null }), withLabel("r1", { status: "partial" }))).toEqual([]);
+    expect(fallen(null, before)).toEqual([]);
+    expect(fallen(before, null)).toEqual([]);
+  });
+
+  it("names the requirement that counts for less, in the ad's words", () => {
+    expect(fallen(before, withLabel("r1", { status: "partial" }))).toEqual([{ ref: "r1", kind: "requirement", text: "React" }]);
+    expect(fallen(before, withLabel("r0", { status: "missing", evidence: null }))).toEqual([{ ref: "r0", kind: "requirement", text: "TypeScript" }]);
+  });
+
+  it("counts a guess as half: a match that became a guess fell, a guess that became a partial match did not", () => {
+    expect(fallen(before, withLabel("r1", { inferred: true }))).toEqual([{ ref: "r1", kind: "requirement", text: "React" }]);
+    const guessed = withLabel("r1", { inferred: true });
+    const lower = computeMatchScore({ ...input, labels: labels.map((label) =>
+      label.ref === "r1" ? { ...label, status: "partial" as const } : label.ref === "r3" ? { ...label, status: "missing" as const, evidence: null } : label) });
+    expect(fallen(guessed, lower).map((item) => item.ref)).toEqual(["r3"]);
+  });
+
+  it("names a keyword by its own words, matched whatever its letter case", () => {
+    const now = computeMatchScore({ ...input, labels: labels.map((label) =>
+      label.kind === "keyword" ? { ...label, ref: "k:typescript", status: "missing" as const, evidence: null } : label) });
+    const then = computeMatchScore({ ...input, labels: labels.map((label) => (label.kind === "keyword" ? { ...label, ref: "k:TypeScript" } : label)) });
+    expect(fallen(then, now)).toEqual([{ ref: "k:typescript", kind: "keyword", text: "typescript" }]);
+  });
+
+  it("does not compare requirements once the ad's lines changed, and names a new keyword the CV does not show", () => {
+    const otherAd = { ...job, requirements: job.requirements.map((requirement, index) => (index === 1 ? { ...requirement, text: "Vue" } : requirement)) };
+    const now = computeMatchScore({ ...input, job: otherAd, labels: [
+      ...labels.map((label) => (label.ref === "r1" ? { ...label, status: "missing" as const, evidence: null } : label)),
+      { ref: "k:Vue", kind: "keyword", status: "missing", evidence: null, inferred: false },
+    ] });
+    expect(fallen(before, now)).toEqual([{ ref: "k:Vue", kind: "keyword", text: "Vue" }]);
   });
 });

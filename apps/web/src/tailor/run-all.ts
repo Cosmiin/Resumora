@@ -1,4 +1,4 @@
-import { isRoleSection, stepOrder, type CvContent, type MatchScore, type TailorRun, type TailorSection } from "@resumora/shared";
+import { isRoleSection, stepOrder, type CvContent, type Fallen, type MatchScore, type TailorRun, type TailorSection } from "@resumora/shared";
 import { ApiClientError } from "../lib/api.ts";
 
 /** One step of a run: a section, or one role, project or volunteering role of a role section. */
@@ -10,7 +10,8 @@ type Api = {
   writeStep(id: string, section: TailorSection, roleId?: string): Promise<unknown>;
   /** Fits the run's CV to two pages (its PDF is rendered here, in the browser) before the score. */
   fitRun(run: TailorRun): Promise<unknown>;
-  finishRun(id: string): Promise<{ run: TailorRun; score: MatchScore }>;
+  /** `fell`: what the tailored CV shows less of than the Base CV did, when the match ended lower. */
+  finishRun(id: string): Promise<{ run: TailorRun; score: MatchScore; fell?: Fallen[] }>;
 };
 
 /** Every step of the run but the layout one, which reads the tailored text and so is written after them. */
@@ -30,7 +31,7 @@ const fatal = (cause: unknown) => cause instanceof ApiClientError && (cause.code
  */
 export async function runAll(
   api: Api, run: TailorRun, cv: CvContent, onProgress: (progress: Progress) => void, atOnce = 6,
-): Promise<{ run: TailorRun; score: MatchScore; failed: Step[] }> {
+): Promise<{ run: TailorRun; score: MatchScore; fell?: Fallen[]; failed: Step[] }> {
   try {
     await api.prepareRun(run.id);
   } catch (first) {
