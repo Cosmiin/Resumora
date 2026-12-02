@@ -64,6 +64,15 @@ export function needsShape(role: Experience, result: RoleResult | undefined): bo
   return !!result?.bullets.some((b) => b.issue === "duplicate");
 }
 
+/** After its questions a role is read as a whole (owner, 2 Dec 2026): it reads best in three lines and keeps at most four. */
+export const ROLE_LINES_AIM = 3;
+export const ROLE_LINES_MAX = 4;
+/** The whole-role step has work even with no prepared change: more than four lines, or a line the score reads as a repeat. */
+export function needsOrder(role: Experience, result: RoleResult | undefined): boolean {
+  if (role.bullets.filter((b) => b.text.trim() !== "").length > ROLE_LINES_MAX) return true;
+  return !!result?.bullets.some((b) => b.issue === "duplicate");
+}
+
 /** POST /v1/enrich/shape. */
 export const ShapeBodySchema = z.object({ roleId: id, fingerprint: z.string().min(1).max(64) }).strict();
 export type ShapeBody = z.infer<typeof ShapeBodySchema>;
@@ -107,3 +116,24 @@ export const UseAnswersAnswerSchema = z.object({
   changes: z.array(ChangeSchema.refine((c) => c.kind === "bullet" || c.kind === "new")),
 }).strict();
 export type UseAnswersAnswer = z.infer<typeof UseAnswersAnswerSchema>;
+
+/**
+ * POST /v1/enrich/whole-role: at the end of a role's questions, the role read as a whole (each fact once, at most
+ * `ROLE_LINES_MAX` lines). `changes` are the round's prepared changes; `questions` are this round's note questions.
+ */
+export const WholeRoleBodySchema = UseAnswersBodySchema;
+export type WholeRoleBody = z.infer<typeof WholeRoleBodySchema>;
+/**
+ * ok: the change set that turns the saved role into the new one (it replaces the prepared changes), why it reads
+ * better and what was left out (both in the app's language), the role's score before and the predicted result after.
+ * Not ok: nothing (no line, or the role came back as it is), checks (the lines broke a rule twice) or score (the new
+ * role would score lower, or still repeats itself, twice). The caller then keeps its prepared changes.
+ */
+export const WholeRoleAnswerSchema = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true), changes: z.array(ChangeSchema).max(30), why: z.string().min(1).max(300),
+    leftOut: z.array(z.string().min(1).max(160)).max(4), before: z.number().nullable(), result: RoleResultSchema,
+  }).strict(),
+  z.object({ ok: z.literal(false), reason: z.enum(["nothing", "checks", "score"]) }).strict(),
+]);
+export type WholeRoleAnswer = z.infer<typeof WholeRoleAnswerSchema>;

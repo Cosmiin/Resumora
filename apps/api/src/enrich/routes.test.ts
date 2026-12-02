@@ -205,6 +205,26 @@ describe("POST /v1/enrich/use-answers", () => {
   });
 });
 
+describe("POST /v1/enrich/whole-role", () => {
+  const post = (body: unknown) => app.request("/v1/enrich/whole-role", { method: "POST", headers: auth, body: JSON.stringify(body) });
+
+  it("400 for a malformed body, 409 for a stale fingerprint, and the answer for a saved role", async () => {
+    expect((await post({ roleId: role.id, fingerprint: fp, changes: [] })).status).toBe(400);
+    expect((await post({ roleId: role.id, fingerprint: fp, changes: [{ id: "x", kind: "rename" }], questions: [] })).status).toBe(400);
+    expect((await post({ roleId: role.id, fingerprint: "old", changes: [], questions: [] })).status).toBe(409);
+    // The role comes back as it is saved: nothing to change.
+    model = fakeModel(() => {
+      const request = model.requests.at(-1) as { response_format?: { json_schema?: { name?: string } } };
+      return request.response_format?.json_schema?.name === "enrich_whole_role"
+        ? { lines: [{ from: [role.bullets[0]!.id], text: role.bullets[0]!.text }], why: "Already in order.", leftOut: [] }
+        : allSpecific(role);
+    });
+    const res = await post({ roleId: role.id, fingerprint: fp, changes: [], questions: [] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: false, reason: "nothing" });
+  });
+});
+
 describe("POST /v1/enrich/project-questions", () => {
   const post = (body: unknown) => app.request("/v1/enrich/project-questions", { method: "POST", headers: auth, body: JSON.stringify(body) });
   const project = { ...roleWith(["Built a planner."], { title: "Route planner", company: "Personal project" }), url: "" };
