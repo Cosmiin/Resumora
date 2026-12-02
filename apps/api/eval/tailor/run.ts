@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  bulletIssues, CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, stepOrder,
+  bulletIssues, CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, stepOrder, TailorLanguageSchema,
   type CvContent, type JobExtraction, type MatchScore, type TailorRun,
 } from "@resumora/shared";
 import type { AiCallLog, ModelDeps, Provider } from "../../src/ai/call-model.ts";
@@ -28,6 +28,8 @@ export const LIMITS = { invented: 0, costUsd: 0.05, pages: 2, spread: 3 };
 
 const PairSchema = z.object({
   id: z.string(), description: z.string(), locale: z.string(), cv: CvContentSchema, job: JobExtractionSchema,
+  /** The language the CV is tailored into, when it is not the one the person's CV is written in. */
+  language: TailorLanguageSchema.optional(),
 });
 export type Pair = z.infer<typeof PairSchema>;
 
@@ -44,6 +46,15 @@ export type Row = {
   pages: number | null;
   /** How many things the 2-page fit left out (lines, older roles, lighter entries); null when the run failed. */
   left: number | null;
+  /** What the finish says counts for less than with the Base CV, in the ad's words (only when the match ended lower). */
+  fell: string[];
+  /** The Base CV's score (the first of the three) and the tailored CV's, label by label. */
+  base: MatchScore | null;
+  final: MatchScore | null;
+  /** The tailored CV as it goes out; null when the run failed. */
+  tailored: CvContent | null;
+  /** Every model call of the run (Score 1 once + the tailoring): which, and how long it took. */
+  calls: { task: string; ms: number }[];
   problems: string[];
 };
 
@@ -67,14 +78,17 @@ function cvTexts(value: unknown): string[] {
 /**
  * Invented facts: a number in the tailored CV that neither the Base CV nor the job has, an employer the Base CV
  * doesn't have, or a tool name the Base CV doesn't have (the job naming a tool is no basis for claiming it).
+ * `wording`: for a CV tailored into another language, its translation, which is what the tailoring wrote from: tool
+ * names are looked for there, so a translated title ("Accounting Assistant") is not taken for a tool. Numbers and
+ * employers are always held against the person's own CV.
  */
-export function inventedFacts(base: CvContent, job: JobExtraction, tailored: CvContent): string[] {
+export function inventedFacts(base: CvContent, job: JobExtraction, tailored: CvContent, wording: CvContent = base): string[] {
   const sources = [...cvTexts(base), ...cvTexts(job)];
   const numbers = cvTexts(tailored).filter((text) => hasUnknownNumber(text, sources)).map((text) => `number: ${text}`);
   const employers = new Set(base.experience.map((role) => role.company.trim().toLowerCase()));
   const newEmployers = tailored.experience.filter((role) => role.company.trim() && !employers.has(role.company.trim().toLowerCase()))
     .map((role) => `employer: ${role.company}`);
-  const tools = [...new Set(cvTexts(tailored).flatMap((text) => unknownTools(text, cvTexts(base))))].map((tool) => `tool: ${tool}`);
+  const tools = [...new Set(cvTexts(tailored).flatMap((text) => unknownTools(text, [...cvTexts(base), ...cvTexts(wording)])))].map((tool) => `tool: ${tool}`);
   return [...numbers, ...newEmployers, ...tools];
 }
 
@@ -133,7 +147,7 @@ export async function pageCount(content: CvContent): Promise<number> {
 export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDeps): Promise<Row> {
   const row: Row = {
     id: pair.id, score1: [], spread: null, score2: null, keywordsBefore: null, keywordsAfter: null,
-    invented: [], costUsd: 0, unpriced: [], pages: null, left: null, problems: [],
+    invented: [], costUsd: 0, unpriced: [], pages: null, left: null, fell: [], base: null, final: null, tailored: null, calls: [], problems: [],
   };
   const runCalls: AiCallLog[] = [];
   const stabilityCalls: AiCallLog[] = [];
@@ -152,6 +166,7 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
   const totals = row.score1.filter((total): total is number => total !== null);
   row.spread = totals.length === 3 ? Math.max(...totals) - Math.min(...totals) : null;
   row.keywordsBefore = keywordCoverage(first);
+  row.base = first;
   const runModel = model(runCalls);
   const cv = memoryCvRepo();
   await cv.save(pair.cv, 0);
@@ -186,7 +201,7 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
     await jobs.admin.finish(jobId, pair.job);
     // The site scores a job against the Base CV before tailoring starts, and the role steps write for that score's gaps.
     if (first) await memoryTailorRepo(userId, scores, docs).saveScore(jobId, "base", null, first);
-    const { run } = await post(`/v1/jobs/${jobId}/tailor`, { tone: "neutral" }) as unknown as { run: TailorRun };
+    const { run } = await post(`/v1/jobs/${jobId}/tailor`, { tone: "neutral", ...(pair.language ? { language: pair.language } : {}) }) as unknown as { run: TailorRun };
     const at = `/v1/tailor-runs/${run.id}`;
     // The web's one wait. Prepared first (a CV in another language is translated); then every step is written straight
     // into the CV: each role, project and volunteering role on its own, every other section as one step, the layout
@@ -204,11 +219,14 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
     const fitted = await (await webPdf()).fitCvPdf(fit.cv.content, "classic", undefined, fit.steps);
     if (fitted.left.length > 0) await post(`/v1/tailored/${doc().id}/fit`, { version: fit.cv.version, apply: fitted.left.length });
     // One score, of the CV that goes out.
-    const { score: score2 } = await post(`${at}/finish`) as unknown as { score: MatchScore };
+    const { score: score2, fell } = await post(`${at}/finish`) as unknown as { score: MatchScore; fell: { text: string }[] };
     const tailored = doc().content;
+    row.tailored = tailored;
+    row.fell = fell.map((item) => item.text);
+    row.final = score2;
     row.score2 = score2.total;
     row.keywordsAfter = keywordCoverage(score2);
-    row.invented = inventedFacts(pair.cv, pair.job, tailored);
+    row.invented = inventedFacts(pair.cv, pair.job, tailored, doc().baseSnapshot);
     // The pages of the fitted file itself: the layout the fit chose (tighter spacing, smaller type) is part of it.
     row.pages = fitted.pages;
     row.left = fitted.left.length;
@@ -219,6 +237,7 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
   }
 
   const cost = costOf(runCalls);
+  row.calls = runCalls.map((call) => ({ task: call.task, ms: call.durationMs }));
   row.costUsd = cost.cost;
   row.unpriced = cost.unpriced;
   if (row.invented.length > LIMITS.invented) row.problems.push(`${row.invented.length} invented facts`);
@@ -285,6 +304,8 @@ export function fakeTailorModel(calls: AiCallLog[]): ModelDeps {
       };
     }
     if (task === "tailor_verify") return { results: [] };
+    // A translation that keeps every text: enough to take a CV through the other-language path.
+    if (task === "tailor_translate") return { texts: (JSON.parse(user) as { texts: { path: string; text: string }[] }).texts };
     if (system.startsWith("You finish tailoring")) {
       const input = JSON.parse(user) as { order: string[]; headline: string };
       return { order: input.order, headline: input.headline };

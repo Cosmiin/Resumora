@@ -24,5 +24,6 @@ export type { Flag as TailorFlag } from "./tailor.ts";
 export { QuestionSchema, type Question } from "./enrich.ts";
 export { QuestionSchema as TailorQuestionSchema, type Question as TailorQuestion } from "./tailor.ts";
 export { computeMatchScore, bandOf, fallen, labelWorth, type Fallen, type Seniority, type Band as MatchBand } from "./match-score.ts";
+export { keywordInsights, keywordsGained, placeOf, raiseSteps, type KeywordInsight, type Place, type RaiseStep } from "./tailor-insights.ts";
 export * from "./tools-note.ts";
 export * from "./cv-rules.ts";

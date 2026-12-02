@@ -2,6 +2,7 @@ import { z } from "zod";
 import { computeMatchScore, JobExtractionSchema, labelWorth, MatchLabelSchema, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type Seniority } from "@resumora/shared";
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import { ApiError } from "../errors.ts";
+import { asOnCv, languageLevel } from "./evidence.ts";
 import { scoreSystemPrompt, scoreUserMessage } from "./score-prompts.ts";
 import { stripHeader } from "./strip-header.ts";
 
@@ -92,11 +93,14 @@ export async function scoreMatch(
     // One requirement can need several CV values ("English and Romanian"): each " | " part must be quoted from the CV.
     const parts = (evidence: string) => evidence.split(" | ").map((part) => part.trim());
     const quoted = (evidence: string) => parts(evidence).every((part) => part && text.some((value) => value.includes(part)));
-    const checked = labels.map((label) => {
+    const checked = labels.map((label) => (label.evidence ? { ...label, evidence: asOnCv(label.evidence, text, cv.languages) } : label)).map((label) => {
       // Only language requirements: "Advanced English and Excel skills" also needs Excel, which the rule can't check.
       const requirement = label.kind === "requirement" ? input.job.requirements[Number(label.ref.slice(1))]! : null;
       const fluent = requirement?.category === "language" ? fluentEvidence(requirement.text, cv.languages) : null;
       if (fluent) return { ...label, status: "met" as const, evidence: fluent, inferred: false };
+      // A level the ad names and the CV's level in that language: decided here, the same way every time.
+      const level = requirement?.category === "language" ? languageLevel(requirement.text, cv.languages) : null;
+      if (level) return { ...label, ...level, inferred: false };
       return label.status === "missing" || !label.evidence?.trim() || !quoted(label.evidence)
         ? { ...label, status: "missing" as const, evidence: null, inferred: false }
         : label;

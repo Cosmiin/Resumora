@@ -6,8 +6,8 @@ import { exportFile, unreviewedItems, type ExportFormat, type ExportResult } fro
 import { ExportNotes, LeftOutList, leftOutSummary } from "../export/ExportNotes.tsx";
 import { missingFrom } from "../export/fit-content.ts";
 import { t } from "../i18n/t.ts";
-import { Progress } from "../ui/index.ts";
 import { ChangesList } from "./ChangesList.tsx";
+import { Insights } from "./Insights.tsx";
 import { keywordsOf } from "./KeywordsStep.tsx";
 import { getTailored } from "./tailored-api.ts";
 
@@ -27,8 +27,9 @@ export function mustHaves(final: MatchScore | null, job: JobExtraction | null): 
 }
 
 /**
- * The result: the match before and after, what moved it, how the tailored CV stands on the ad's keywords and
- * must-haves (one it does not show is named), and where to go next.
+ * The result: the match before and after, what moved it, where to go next, what the person learns from this tailoring
+ * (what the ad asks for, where the CV shows each keyword, what would raise the match), what changed and why, and how
+ * the CV stands on the must-haves (one it does not show is named).
  */
 export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed = [] }: Props) {
   // The tailored CV as it stands: the list of changes reads it, an undo replaces it, a download uses it.
@@ -69,6 +70,8 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
   const now = keywordsOf(final);
   const before = keywordsOf(base);
   const total = now.has.length + now.missing.length;
+  // The ad's keywords as the score read them: a reworded text says which of them it gained.
+  const words = (final?.labels ?? []).filter((label) => label.kind === "keyword").map((label) => label.ref.slice(2).trim()).filter(Boolean);
 
   const mustsBefore = mustHaves(base, job).filter((must) => must.met).length;
   const diff = (final?.total ?? 0) - (base?.total ?? final?.total ?? 0);
@@ -115,7 +118,8 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
     </nav>
     {failed.length > 0 && <p className="ui-notice tailor-gap" role="status">
       {t(failed.length === 1 ? "tailor.done.failedOne" : "tailor.done.failedMany", { n: failed.length, list: failed.join(", ") })}</p>}
-    {cv && <ChangesList cv={cv} onChange={(next) => { setCv(next); setEdited(true); }} />}
+    {final && job && cv && <div className="tailor-gap"><Insights base={base} final={final} job={job} cv={cv.content} /></div>}
+    {cv && <ChangesList cv={cv} keywords={words} onChange={(next) => { setCv(next); setEdited(true); }} />}
     {left && left.count > 0 && <details className="ui-sheet tailor-left">
       <summary>{t("tailor.done.left", { list: leftOutSummary(left, t) })}</summary>
       <p className="ui-small ui-muted">{t("tailor.done.leftLead")}</p>
@@ -123,16 +127,8 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
     </details>}
     {edited && <p className="ui-small ui-muted tailor-gap">{t("tailor.changes.scoreOld")}{" "}
       <Link to={`/jobs/${encodeURIComponent(jobId)}`}>{t("tailor.changes.scoreOldLink")}</Link></p>}
-    <div className="ui-sheet ui-stack tailor-finish">
-      {total > 0 && <>
-        <Progress tone="good" label={t("tailor.kw.bar")} valueText={t("tailor.kw.count", { n: now.has.length, total })} value={now.has.length} max={total} />
-        <p className="ui-coach ui-coach--sm">
-          {base && now.has.length > before.has.length ? `${t("tailor.finish.upFrom", { n: before.has.length })} ` : ""}
-          {now.missing.length > 0 ? t("tailor.finish.stillMissing", { list: now.missing.join(", ") }) : t("tailor.finish.noneMissing")}
-        </p>
-      </>}
-      {musts.length > 0 && <>
-        {total > 0 && <hr className="ui-divider" />}
+    {musts.length > 0 && <div className="ui-sheet ui-stack tailor-finish">
+      <>
         <h2 className="ui-heading" id="tailor-finish-musts">{t("tailor.finish.musts")}</h2>
         <ul className="tailor-musts" aria-labelledby="tailor-finish-musts">
           {musts.map((must, i) => <li key={i}>
@@ -144,7 +140,7 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
               </span>}
           </li>)}
         </ul>
-      </>}
-    </div>
+      </>
+    </div>}
   </section>;
 }

@@ -181,20 +181,82 @@ size: 450
 
 ## Task 4: what the person learns after tailoring
 
-Goal: `packages/shared/src/tailor-insights.ts` builds, from the two scores, the job and the two CVs: the top keywords
-with where each is now (skills, or a role's line) and whether tailoring added it; what the ad asks (must-haves,
-nice-to-haves, level); the honest gaps with advice; one short "why" per change. The gap questions return one sentence
-of advice per gap. The final page shows these in a clean summary with Download and Keep editing, and "Raise your
-match": the steps still open (a must-have not shown, a requirement shown only partly, keywords not on the CV), each
-with the points it is worth, worked out from the score's own formula.
+Goal: `packages/shared/src/tailor-insights.ts` works out, from the two scores, the job and the tailored CV, with no
+model call: for each keyword of the ad, how the CV stands on it (shown, partly, missing), where it shows it (a role,
+the skills, the summary) and whether tailoring added it; what still holds the match down, each step with the points
+the score's own formula gives once that one thing is fully shown (so a must-have that caps the match is worth what
+lifting the cap is worth), the biggest first; which of the ad's keywords a reworded text gained. The final page shows
+them in one sheet (`Insights.tsx`): "What this job really asks for" (must-haves, nice-to-haves, level, three named
+at most), "Where your CV shows each keyword", "Raise your match" (five steps at most, each with what to do: say it in
+the answers, say it plainly, or confirm the guess). The list of changes says under a reworded text which of the ad's
+words it gained ("Now in the ad's words: …") and under an added skill that it is a keyword of the ad. The link to the
+editor reads "Keep editing". The keyword bar at the bottom of the page is gone: the keyword list says the same, with
+more.
 
-Acceptance: unit tests for the insights and the points; the final page shows them in the interface language.
+Acceptance: unit tests for the insights and the points; the final page shows them in English and in Romanian.
+
+Rulings:
+- No advice sentence per gap from the gap questions and no API change: what to do is said per step from its state,
+  so nothing waits on a model.
+- A step that gains no points while a must-have caps the match is listed without a number.
+- A guess the person confirmed in the review still reads as a guess here until the CV is scored again (the stored
+  score does not say which guesses were kept).
 
 ```scope
-files: packages/shared/src/tailor.ts, packages/shared/src/index.ts, apps/api/src/tailor/questions.ts, apps/api/src/tailor/question-prompts.ts, apps/web/src/tailor/DoneScreen.tsx, apps/web/src/tailor/ChangesList.tsx, apps/web/src/tailor/TailorFlow.tsx, apps/web/src/i18n/en-tailor.ts, apps/web/src/i18n/ro-tailor.ts
-new_files: packages/shared/src/tailor-insights.ts, packages/shared/src/tailor-insights.test.ts, apps/web/src/tailor/Insights.tsx
-deps: Task 2
+files: packages/shared/src/index.ts, apps/web/src/tailor/DoneScreen.tsx, apps/web/src/tailor/ChangesList.tsx, apps/web/src/tailor/done-screen.test.tsx, apps/web/src/i18n/en-tailor.ts, apps/web/src/i18n/ro-tailor.ts, apps/web/src/styles/tailor.css
+new_files: packages/shared/src/tailor-insights.ts, packages/shared/src/tailor-insights.test.ts, apps/web/src/tailor/Insights.tsx, apps/web/src/tailor/insights.test.tsx
+deps: Task 3b
 size: 450
+```
+
+## Task 6a: reading trial with the real AI, the CV's voice, the score reads the model's quotes
+
+Goal: `apps/api/eval/review/` adds three pairs to the six (a Romanian technical ad full of English terms, a Romanian CV
+for an English ad, an English CV for a Romanian ad) and two manual runs with the real providers:
+`EVAL_PAIRS=<ids> npm run eval:review -w @resumora/api` tailors the picked pairs and writes every CV's lines before and
+after, with the match, pages, hard rules, invented facts and time per task, to be read as a recruiter would;
+`EVAL_PROBE=<ids>` writes the score model's own labels next to whether each quote is on the CV. The fake-model run of
+the three new pairs is part of `npm test`.
+
+What the trials found, and the fixes in this task:
+- English lines of a translated CV began with "I", and a Romanian summary came out in the third person: no prompt said
+  how a CV is voiced. `apps/api/src/prompts/language.ts` holds one voice rule, used by the translation prompt and by
+  every section writer.
+- A CV that fits its ad scored 10: the score model put quotation marks around what it copied from the CV
+  ("SAGA" | "Excel"), the check found no such characters on the CV and every label fell to "missing". `score.ts` now
+  reads a quote that is not on the CV as given without the marks around it, in the CV's own letter case (whole words
+  only), as a language with its level given as one ("Engleză B2"), or as copies joined by a bare bar; a quote that is
+  on the CV in none of these ways is still dropped. The score prompt asks for the copy bare, in the CV's own language,
+  and says what a language level written in words stands for (so "Engleză | Intermediar" meets "English B1").
+  Probe on five pairs: 0 of 27 quotes accepted before, 47 of 48 after.
+- The same CV and ad scored 44, 69 or 90 from one call to the next. Asked the same thing four times, the model joined
+  two copied lines with " | ", with a bare bar or with a line break, and called "Engleză | Intermediar" a match for
+  "English at B1 level or above" three times and a partial match once. `apps/api/src/tailor/evidence.ts` holds the two
+  readings done in code: the quote as the CV has it (above, plus copies joined by a bare bar or a line break), and
+  `languageLevel`: when a language requirement names a level (a CEFR code or a word for one) and exactly one language,
+  and the CV has that language with a level that can be read, the CV's level at or above it is a match and below it a
+  partial match, whatever the model said and whatever language either is written in. Two runs after: 90 → 90, 90 → 90.
+- An English CV written in Romanian kept ordinary English phrases inside Romanian sentences ("pentru support
+  engineers"). One more shared rule, `CV_BORROWED_WORDS`, in the translation prompt and every section prompt: only
+  tools, technologies, methods and the ad's own English terms stay in English.
+- The eval held a translated job title for an invented tool: tool names are now also looked for in the translation.
+- The reading page lists every label that is not a match at both ends, Base CV → tailored CV, with its quote.
+
+Rulings:
+- Two older tests of the fluent rule ("leaves the AI's label for a lower level", "…for a requirement that is not
+  fluent or advanced") now expect the level comparison: "Fluent English" with B2 on the CV is a partial match, "Basic
+  English" with C2 is a match. The owner's rule itself (C1, C2, Native, Fluent or Advanced meets a fluent or advanced
+  requirement) is unchanged and runs first. To tell the owner.
+- A quote with a typing slip ("Reconciez" for "Reconciliez") is still dropped: reading it would mean guessing.
+
+Acceptance: tests for each reading of a quote and for what is still dropped; a test that the voice rule is in the
+translation prompt and in every section prompt; the three new pairs pass through the fake pipeline.
+
+```scope
+files: apps/api/src/tailor/score.ts, apps/api/src/tailor/score-prompts.ts, apps/api/src/tailor/score.test.ts, apps/api/src/tailor/section-prompts.ts, apps/api/src/tailor/translate-prompts.ts, apps/api/eval/tailor/run.ts, apps/api/test/tailor-eval.test.ts, apps/api/package.json
+new_files: apps/api/src/tailor/evidence.ts, apps/api/src/prompts/language.ts, apps/api/test/prompt-voice.test.ts, apps/api/eval/review/*
+deps: Task 2b
+size: 650
 ```
 
 ## Task 5: what the person learns after enrichment

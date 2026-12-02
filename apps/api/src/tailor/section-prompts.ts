@@ -1,5 +1,6 @@
 import { isRoleSection, type JobExtraction, type Proposal, type TailorLanguage, type TailorSection } from "@resumora/shared";
 import { SKILL_GROUP_RULE, skillNameRule } from "../skill-name.ts";
+import { CV_BORROWED_WORDS, CV_VOICE } from "../prompts/language.ts";
 import type { Gap } from "./gaps.ts";
 
 /** Final touches for awards, courses, publications and interests: lines reworded, most relevant first, unrelated ones hidden. */
@@ -73,6 +74,8 @@ Principles, most important first:
 5. Tense. A role that has ended stays in the past tense. A current role keeps the tense each of its lines already has: a line written in the past stays in the past, and never moves to the present. Every verb in a line uses the same tense: "Designed and updated process maps", never "Design and update…" or "Designed and update…". ${TAILOR_ROMANIAN_TENSE}
 6. ${isRoleSection(section) ? NO_GUESS : ""}Mark what you inferred. Set inferred to true for any wording or skill that is a reasonable inference rather than stated, and set reason to one short line (at most 12 words) naming what it rests on (the bullet, note or answer). Set reason to null when inferred is false. When inferred is true outside the summary, also fill guesses with one entry per thing you inferred: text is only the few words that carry the guess (2 to 5 words, never the whole line or clause), copied exactly from your new wording, and reason is one short sentence to the person, at most 20 words, in this shape: 'Your line says "<their own words>", so I inferred this.' Quote the note, the answer or the job requirement instead when that is what you rest on. Otherwise set guesses to null, except in the summary.
 7. Write in the requested language and in the tone given under "steering". Follow the rest of the steering when it doesn't break these principles.
+8. ${CV_VOICE}
+9. ${CV_BORROWED_WORDS}
 
 How to fill the answer:
 Return proposals keyed by the existing item ids and the field to change; leave out items that need no change.

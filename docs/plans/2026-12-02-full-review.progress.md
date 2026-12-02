@@ -19,3 +19,8 @@ open: `redoRole` and `acceptSection` with redo still read the Base CV for a tran
 session: Îmbunătățește fluxul îmbogățire–adaptare–editare · builder: claude
 commit: 05844e64 (base 6d625850) · reviews: 1 (agent) · fix rounds: 0 · guard denials: 0
 open: one low finding (the eval counted pages at the default layout, not the fitted one), fixed with Task 3b's commit. The Base CV export is capped at four lines a role with a notice (R1): to tell the owner.
+
+## Task 3b: the match never ends lower (tailoring) — done
+session: Îmbunătățește fluxul îmbogățire–adaptare–editare · builder: claude
+commit: 1ea250a0 (base 05844e64) · reviews: 1 (agent) · fix rounds: 0 · guard denials: 0
+open: none. To tell the owner: an older test ("the copy's own last score wins over the Base score's stronger label") was rewritten, because a Base label still quoted on the copy now stands. No auth, RLS or migration change: the level is kept in the score row's existing JSON.

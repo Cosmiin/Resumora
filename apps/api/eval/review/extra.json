@@ -1,0 +1,95 @@
+{
+  "cvs": {
+    "ro-qa-junior": {
+      "schemaVersion": 2,
+      "locale": "ro",
+      "basics": {
+        "fullName": "Ștefania Țurcanu", "firstName": "Ștefania", "lastName": "Țurcanu", "titles": ["Tester software junior"],
+        "email": "stefania.turcanu@example.com", "phone": "", "location": "Iași, România", "website": "", "linkedin": "",
+        "summary": "Tester software cu un an și jumătate de experiență în testare manuală pentru aplicații web. Scriu cazuri de test clare, raportez defectele cu pași de reproducere și verific datele direct în baza de date."
+      },
+      "experience": [
+        {
+          "id": "qa-role-1", "company": "Brândușa Digital SRL", "title": "Tester software", "location": "Iași, România",
+          "startDate": "2024-03", "endDate": "", "current": true,
+          "description": "Testez o aplicație web de programări pentru clinici, într-o echipă de șase oameni.",
+          "bullets": [
+            { "id": "qa-b1", "text": "Scriu și rulez cazuri de test pentru fiecare funcționalitate nouă și raportez defectele în Jira, cu pași de reproducere și capturi de ecran." },
+            { "id": "qa-b2", "text": "Verific răspunsurile serviciilor cu Postman și compar datele cu cele din baza de date, folosind interogări SQL simple." },
+            { "id": "qa-b3", "text": "Am automatizat cu Selenium 25 de scenarii de autentificare și programare, rulate înainte de fiecare lansare." }
+          ],
+          "notes": []
+        },
+        {
+          "id": "qa-role-2", "company": "Codrul Verde Tech SRL", "title": "Stagiar testare", "location": "Iași, România",
+          "startDate": "2023-07", "endDate": "2023-12", "current": false,
+          "description": "",
+          "bullets": [
+            { "id": "qa-b4", "text": "Am testat manual formularele unui magazin online pe trei browsere și am notat diferențele de afișare." },
+            { "id": "qa-b5", "text": "Am actualizat lista de cazuri de test după fiecare modificare cerută de client." }
+          ],
+          "notes": []
+        }
+      ],
+      "education": [
+        { "id": "qa-edu-1", "school": "Institutul Universitar Dealul Zorilor", "degree": "Licență", "field": "Informatică", "startDate": "2020", "endDate": "2023", "notes": "" }
+      ],
+      "technicalSkills": [{ "id": "qa-ts1", "name": "Jira" }, { "id": "qa-ts2", "name": "Postman" }, { "id": "qa-ts3", "name": "SQL" }, { "id": "qa-ts4", "name": "Selenium" }],
+      "professionalSkills": [{ "id": "qa-ps1", "name": "Testare manuală" }, { "id": "qa-ps2", "name": "Scrierea cazurilor de test" }],
+      "unclearSkills": [],
+      "languages": [{ "id": "qa-lang-1", "name": "Română", "level": "Limbă maternă" }, { "id": "qa-lang-2", "name": "Engleză", "level": "B2" }],
+      "certifications": [], "projects": [], "custom": [], "achievements": [], "volunteering": [], "awards": [], "courses": [], "publications": [], "interests": [],
+      "layout": {
+        "order": ["summary", "achievements", "experience", "skills", "education", "languages", "certifications", "projects", "volunteering", "awards", "courses", "publications", "interests", "other"],
+        "hidden": [],
+        "titles": {}
+      }
+    }
+  },
+  "jobs": {
+    "ro-qa-mixed": {
+      "title": "QA Automation Engineer", "company": "Nordul Cloud SRL", "location": "Iași, România", "workMode": "hybrid",
+      "employmentType": "full_time", "seniority": "junior", "salary": null,
+      "summary": "Căutăm un QA Automation Engineer care să scrie teste automate pentru aplicații web și API-uri și să lucreze într-o echipă Agile.",
+      "responsibilities": [
+        "Scrie și întreține teste automate în Selenium sau Cypress.",
+        "Testează API-uri REST cu Postman și raportează bug-urile în Jira.",
+        "Rulează regression testing înainte de fiecare release și participă la sprint planning."
+      ],
+      "requirements": [
+        { "text": "Experiență în testare manuală și automation testing.", "kind": "must", "category": "experience" },
+        { "text": "Cunoștințe de Selenium sau Cypress.", "kind": "must", "category": "skill" },
+        { "text": "Experiență cu REST API testing în Postman.", "kind": "must", "category": "skill" },
+        { "text": "Engleză la nivel B2.", "kind": "must", "category": "language" },
+        { "text": "Cunoștințe de SQL pentru verificarea datelor.", "kind": "nice", "category": "skill" },
+        { "text": "CI/CD cu GitHub Actions sau Jenkins.", "kind": "nice", "category": "skill" }
+      ],
+      "benefits": ["Buget de training", "Program hibrid"], "applyBy": null, "isJobPosting": true,
+      "keywords": ["automation testing", "Selenium", "Cypress", "Postman", "REST API", "Jira", "SQL", "CI/CD", "Agile", "regression testing"]
+    },
+    "en-ap-accountant": {
+      "title": "Accounts Payable Accountant", "company": "Bluestone Shared Services SRL", "location": "Brașov, Romania", "workMode": "hybrid",
+      "employmentType": "full_time", "seniority": "mid", "salary": null,
+      "summary": "We are looking for an accounts payable accountant to post supplier invoices, reconcile bank accounts and support the month-end close for our clients.",
+      "responsibilities": [
+        "Post supplier invoices and check the supporting documents.",
+        "Reconcile bank accounts and follow up on differences.",
+        "Prepare monthly reports and support the month-end close."
+      ],
+      "requirements": [
+        { "text": "Hands-on experience in accounts payable and bank reconciliation.", "kind": "must", "category": "experience" },
+        { "text": "Good knowledge of Excel and of an accounting system such as SAGA.", "kind": "must", "category": "skill" },
+        { "text": "Bachelor's degree in economics or accounting.", "kind": "must", "category": "education" },
+        { "text": "English at B1 level or above.", "kind": "must", "category": "language" },
+        { "text": "Experience with SAP is a plus.", "kind": "nice", "category": "skill" }
+      ],
+      "benefits": ["Flexible hours", "Training budget"], "applyBy": null, "isJobPosting": true,
+      "keywords": ["accounts payable", "bank reconciliation", "month-end close", "supplier invoices", "Excel", "SAGA", "SAP"]
+    }
+  },
+  "pairs": [
+    { "id": "ro-qa-mixed-ad", "description": "A short Romanian CV and a Romanian technical ad full of English terms. The terms stay as the ad writes them; the sentences stay Romanian.", "cv": "ro-qa-junior", "job": "ro-qa-mixed" },
+    { "id": "ro-contabil-en-ad", "description": "A Romanian CV and an English ad: the tailored CV is written in English.", "cv": "ro-contabil-match", "job": "en-ap-accountant", "language": "en" },
+    { "id": "en-backend-ro-ad", "description": "An English CV and a Romanian ad with English terms: the tailored CV is written in Romanian.", "cv": "en-backend-mid-match", "job": "ro-qa-mixed", "language": "ro" }
+  ]
+}

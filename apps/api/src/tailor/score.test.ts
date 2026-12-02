@@ -205,12 +205,14 @@ describe("scoreMatch", () => {
         .toMatchObject({ status: "met", evidence: "English | C2 | Romanian | Native" });
     });
 
-    it.each([
-      ["a lower level", "Fluent English", "B2"],
-      ["a requirement that is not fluent or advanced", "Basic English", "C2"],
-      ["a language the requirement does not name", "Fluent German", "C2"],
-    ])("leaves the AI's label for %s", async (_, text, level) => {
-      expect(await run(text, [{ name: "English", level }])).toMatchObject({ status: "missing", evidence: null });
+    it("leaves the AI's label for a language the requirement does not name", async () => {
+      expect(await run("Fluent German", [{ name: "English", level: "C2" }])).toMatchObject({ status: "missing", evidence: null });
+    });
+
+    // Since 2 Dec 2026 a level the ad names is compared with the CV's level in code (see "a language level the ad asks for").
+    it("a level below the one asked for is a partial match, and a level above a lower one is a match", async () => {
+      expect(await run("Fluent English", [{ name: "English", level: "B2" }])).toMatchObject({ status: "partial", evidence: "English | B2" });
+      expect(await run("Basic English", [{ name: "English", level: "C2" }])).toMatchObject({ status: "met", evidence: "English | C2" });
     });
 
     it("applies only to language requirements, not a skill that also names a language", async () => {
@@ -376,5 +378,112 @@ describe("score repositories", () => {
     const admin = supabaseTailorAdmin({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "queue-key" }).tailorRepo("a");
     expect(await repo.getScore("job", "base")).toEqual(older);
     expect(await admin.getScore("job")).toEqual(older);
+  });
+});
+
+// Found with the real model on 2 Dec 2026: it put quotation marks around what it copied ("SAGA" | "Excel"), no such
+// characters are on the CV, every label fell to "missing" and a CV that fits its ad scored 10.
+describe("scoreMatch: a quote the model wrapped in quotation marks", () => {
+  const accountant = () => {
+    const cv = emptyCv("ro");
+    cv.technicalSkills = [{ id: "s1", name: "SAGA" }, { id: "s2", name: "Excel" }];
+    cv.languages = [{ id: "l1", name: "Română", level: "Limbă maternă" }];
+    cv.experience = [{ id: "role", company: "Făgurel", title: "Contabilă", location: "", startDate: "2020", endDate: "", current: true, description: "", notes: [],
+      bullets: [{ id: "b1", text: "Reconciliez extrasele bancare cu înregistrările contabile." }, { id: "b2", text: "Am primit premiul \"Angajatul anului\" în 2022." }] }];
+    const ad: JobExtraction = { ...job, requirements: [
+      { text: "Cunoștințe de SAGA și Excel.", kind: "must", category: "skill" },
+      { text: "Reconciliere bancară.", kind: "must", category: "experience" },
+      { text: "Comunicare clară în limba română.", kind: "must", category: "skill" },
+      { text: "Rezultate recunoscute.", kind: "nice", category: "other" },
+      { text: "SAP.", kind: "nice", category: "skill" },
+    ], responsibilities: [], keywords: ["SAGA"] };
+    return { userId: "user-a", cv, job: ad, keptInferred: new Set<string>() };
+  };
+  const scored = async (evidence: (string | null)[]) => {
+    const model = fakeModel(() => ({ cvSeniority: "mid", labels: [
+      ...evidence.map((quote, i) => label(`r${i}`, quote === null ? { status: "missing", evidence: null } : { evidence: quote })),
+      label("k:SAGA", { evidence: "\"SAGA\"" }),
+    ] }));
+    return (await scoreMatch({ model: model.deps }, accountant())).labels;
+  };
+
+  it("reads the words inside the marks: each part, a pair around the whole, and typographic marks", async () => {
+    const labels = await scored(["\"SAGA\" | \"Excel\"", "„Reconciliez extrasele bancare cu înregistrările contabile.”", "\"Română | Limbă maternă\"", "“Angajatul anului”", null]);
+    expect(labels.map((item) => [item.ref, item.status, item.evidence])).toEqual([
+      ["r0", "met", "SAGA | Excel"],
+      ["r1", "met", "Reconciliez extrasele bancare cu înregistrările contabile."],
+      ["r2", "met", "Română | Limbă maternă"],
+      ["r3", "met", "Angajatul anului"],
+      ["r4", "missing", null],
+      ["k:SAGA", "met", "SAGA"],
+    ]);
+  });
+
+  it("reads copies joined by a bare bar as the CV has them", async () => {
+    const labels = await scored(["SAGA|Excel", "Reconciliez extrasele bancare|SAP", null, null, null]);
+    expect(labels.slice(0, 2).map((item) => [item.ref, item.status, item.evidence])).toEqual([["r0", "met", "SAGA | Excel"], ["r1", "missing", null]]);
+  });
+
+  it("reads a quote that differs only in letter case, that is joined by a line break, or that gives a language and its level as one, as the CV has it", async () => {
+    const labels = await scored(["saga\nEXCEL", "reconciliez extrasele bancare", "Română (Limbă maternă)", "CAR", "Engleză B2"]);
+    expect(labels.map((item) => [item.ref, item.status, item.evidence])).toEqual([
+      ["r0", "met", "SAGA | Excel"],
+      ["r1", "met", "Reconciliez extrasele bancare"],
+      ["r2", "met", "Română | Limbă maternă"],
+      // Letters inside another word ("bancare") are not the word.
+      ["r3", "missing", null],
+      // A language the CV does not have is still not on the CV.
+      ["r4", "missing", null],
+      ["k:SAGA", "met", "SAGA"],
+    ]);
+  });
+
+  it("keeps marks that are the CV's own, and still drops words that are not on the CV", async () => {
+    const labels = await scored(["SAGA", "\"Reconciliez conturile clienților\"", "Română", "\"Angajatul anului\" în 2022", "\"SAP\""]);
+    expect(labels.map((item) => [item.ref, item.status, item.evidence])).toEqual([
+      ["r0", "met", "SAGA"],
+      ["r1", "missing", null],
+      ["r2", "met", "Română"],
+      ["r3", "met", "\"Angajatul anului\" în 2022"],
+      ["r4", "missing", null],
+      ["k:SAGA", "met", "SAGA"],
+    ]);
+  });
+});
+
+// Asked the same thing four times, the real model called "Engleză | Intermediar" a match for "English at B1 level or
+// above" three times and a partial match once: the plain case is decided in code.
+describe("scoreMatch: a language level the ad asks for", () => {
+  const scored = async (requirement: string, languages: { name: string; level: string }[], said: Partial<MatchLabel> = { status: "missing", evidence: null }) => {
+    const cv = emptyCv("ro");
+    cv.languages = languages.map((language, i) => ({ id: `l${i}`, ...language }));
+    const ad: JobExtraction = { ...job, requirements: [{ text: requirement, kind: "must", category: "language" }], responsibilities: [], keywords: ["teamwork"] };
+    const model = fakeModel(() => ({ cvSeniority: "mid", labels: [label("r0", said)] }));
+    const result = await scoreMatch({ model: model.deps }, { userId: "user-a", cv, job: ad, keptInferred: new Set<string>() });
+    return [result.labels[0]!.status, result.labels[0]!.evidence, result.labels[0]!.inferred];
+  };
+
+  it("is met by a CV level at or above it, whatever language either is written in and whatever the model said", async () => {
+    expect(await scored("English at B1 level or above.", [{ name: "Engleză", level: "Intermediar" }])).toEqual(["met", "Engleză | Intermediar", false]);
+    expect(await scored("Engleză la nivel B2.", [{ name: "English", level: "Native" }], { status: "partial", evidence: "English", inferred: true })).toEqual(["met", "English | Native", false]);
+    expect(await scored("Limba germană, nivel mediu", [{ name: "German", level: "B2 (upper-intermediate)" }])).toEqual(["met", "German | B2 (upper-intermediate)", false]);
+  });
+
+  it("is partly met by a CV level below it", async () => {
+    expect(await scored("Engleză la nivel B2.", [{ name: "Engleză", level: "B1" }], { status: "met", evidence: "Engleză | B1" })).toEqual(["partial", "Engleză | B1", false]);
+    expect(await scored("Upper-intermediate German", [{ name: "Germană", level: "Mediu" }])).toEqual(["partial", "Germană | Mediu", false]);
+  });
+
+  it("leaves everything else to the model: no level asked for, two languages, a language the CV lacks, a level it cannot read", async () => {
+    const said = { status: "met" as const, evidence: "Română" };
+    expect(await scored("Comunicare clară în limba română.", [{ name: "Română", level: "Limbă maternă" }], said)).toEqual(["met", "Română", false]);
+    expect(await scored("English B2 and German B1", [{ name: "English", level: "C1" }, { name: "German", level: "A2" }])).toEqual(["missing", null, false]);
+    expect(await scored("French at B2 level", [{ name: "English", level: "C1" }])).toEqual(["missing", null, false]);
+    expect(await scored("English at B2 level", [{ name: "English", level: "good" }])).toEqual(["missing", null, false]);
+  });
+
+  it("keeps the owner's rule for a fluent or advanced requirement", async () => {
+    expect(await scored("Fluent English", [{ name: "English", level: "C1" }])).toEqual(["met", "English | C1", false]);
+    expect(await scored("Fluent English", [{ name: "English", level: "B2" }])).toEqual(["partial", "English | B2", false]);
   });
 });
