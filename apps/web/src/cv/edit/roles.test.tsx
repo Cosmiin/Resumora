@@ -50,14 +50,14 @@ describe("roles on the page", () => {
     expect(document.activeElement).toBe(within(roles[1] as HTMLElement).getByRole("textbox", { name: "Role title" }));
   });
 
-  it("title, company, location and description are editable", async () => {
+  it("title, company and location are editable, and a role has no description field", async () => {
     render(<Harness initial={withRoles(role())} />);
     await userEvent.type(screen.getByRole("textbox", { name: "Role title" }), "!");
     await userEvent.type(screen.getByRole("textbox", { name: "Company" }), "!");
     await userEvent.type(screen.getByRole("textbox", { name: "Role location" }), "!");
-    await userEvent.type(screen.getByRole("textbox", { name: "Role description" }), "Led design");
+    expect(screen.queryByRole("textbox", { name: /description/i })).toBeNull();
     const r = state().experience[0]!;
-    expect([r.title, r.company, r.location, r.description]).toEqual(["Designer!", "Acme!", "Cluj!", "Led design"]);
+    expect([r.title, r.company, r.location]).toEqual(["Designer!", "Acme!", "Cluj!"]);
   });
 
   it("a current role shows Present instead of an end date", () => {

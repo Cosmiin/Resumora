@@ -83,24 +83,25 @@ describe("scoreRole", () => {
     expect(model.requests).toHaveLength(1);
   });
 
-  it("the prompt always covers company, purpose and tools, skips what the CV or notes answer, and allows at most 5 more", async () => {
+  it("the prompt covers tools, never asks about the company or the role's purpose, and allows at most 5 more", async () => {
     const role = roleWith(["Prepared payroll files."]);
     role.notes.push({ id: "n1", question: "What does the company do?", answer: "Acme runs payroll for small firms", via: ["type"], askedAt: "2026-11-06T00:00:00Z" });
     await save(role);
     const model = fakeModel(() => ({ ...allSpecific(role), thin: true,
-      roleQuestions: [{ text: "What was the role for?", options: ["Payroll", "HR", "Finance"], topic: "purpose" }] }));
+      roleQuestions: [{ text: "What was the role for?", options: ["Payroll", "HR", "Finance"], topic: "purpose" },
+        { text: "Which tools did you use?", options: ["SAP", "Excel"], topic: "tools" }] }));
     const result = await run(model, role);
     const sent = JSON.stringify(model.requests[0]?.messages);
-    expect(sent).toContain("what the company does");
-    expect(sent).toContain("what the role was for");
-    expect(sent).toContain("tools");
+    expect(sent).toContain("Never ask what the company does or what the role was for");
+    expect(sent).toContain("First, topic tools");
     expect(sent).toContain("at most 5 more");
     expect(sent).toContain("Acme runs payroll for small firms");
-    expect(result.roleQuestions.map((q) => q.topic)).toEqual(["purpose"]);
+    // A question about a retired topic is dropped even when a model still sends one.
+    expect(result.roleQuestions.map((q) => q.topic)).toEqual(["tools"]);
     expect(result.thin).toBe(true);
   });
 
-  it("tells the model the company and location, and asks for a proposal only when it is sure", async () => {
+  it("tells the model the company and location, and never asks it to guess what the company does", async () => {
     const role = roleWith(["Prepared payroll files."], { company: "Philip Morris International", location: "Bucharest, Romania" });
     await save(role);
     const model = fakeModel(() => ({ ...allSpecific(role),
@@ -109,8 +110,8 @@ describe("scoreRole", () => {
     const sent = JSON.stringify(model.requests[0]?.messages);
     expect(sent).toContain('Company (context only, not graded): \\"Philip Morris International\\"');
     expect(sent).toContain('Location (context only, not graded): \\"Bucharest, Romania\\"');
-    expect(sent).toContain("proposal");
-    expect(result.roleQuestions[0]?.proposal).toBe("Makes tobacco and smoke-free products.");
+    expect(sent).not.toContain("proposal");
+    expect(result.roleQuestions).toEqual([]);
   });
 
   it("leaves the company and location lines out when they are empty", () => {
@@ -349,7 +350,7 @@ describe("grading output limits", () => {
 });
 
 describe("score prompt", () => {
-  it("prioritizes the seven topics, and role questions cover company, purpose and tools, then at most 5 more", () => {
+  it("prioritizes the seven topics, and role questions cover tools, then at most 5 more", () => {
     const prompt = scoreSystemPrompt("en");
     const topics = ["| Tools |", "| Reporting line |", "| Leading people |", "| Who they worked with |", "| Processes |", "| Scope |", "| Results |"];
     let previous = -1;
@@ -358,8 +359,9 @@ describe("score prompt", () => {
       expect(position).toBeGreaterThan(previous);
       previous = position;
     }
-    const fixed = ["topic company: what the company does", "topic purpose: what the role was for", "topic tools: the tools"].map((s) => prompt.indexOf(s));
-    expect(fixed.every((at, i) => at > (fixed[i - 1] ?? -1))).toBe(true);
+    expect(prompt).toContain("First, topic tools: one question on the tools");
+    expect(prompt).not.toContain("topic company:");
+    expect(prompt).not.toContain("topic purpose:");
     expect(prompt).toContain("at most 5 more");
     expect(prompt).not.toContain("Role questions ask only about");
   });
@@ -391,7 +393,6 @@ describe("score prompt", () => {
     const prompt = scoreSystemPrompt("en");
     expect(prompt).toContain("Each option, picked on its own, must give the line the fact that makes the asked part specific");
     expect(prompt).toContain("When any option holds a blank, set amounts to 3 or 4\n  ranges for it");
-    expect(prompt).toContain('never a bare\n   goal such as "To increase sales"');
     expect(moreNote(true)).toContain("a result option may hold one blank … with amounts");
   });
 
@@ -402,12 +403,12 @@ describe("score prompt", () => {
     expect(scoreUserMessage(role)).toContain(JSON.stringify({ question: "Which tools did you use?", answer: "SAP" }));
   });
 
-  it("sends title, company and description as context and every bullet as { id, text }, and its period", () => {
+  it("sends title and company as context, never the description, and every bullet as { id, text }, and its period", () => {
     const role = roleWith(["First", "Second"], { company: "Nordlane Logistics", startDate: "2019-03" });
     const message = scoreUserMessage(role);
     expect(message).toContain("context only");
     expect(message).toContain("Payroll Specialist");
-    expect(message).toContain("Payroll for 40 staff.");
+    expect(message).not.toContain("Payroll for 40 staff.");
     for (const b of role.bullets) expect(message).toContain(JSON.stringify({ id: b.id, text: b.text }));
     expect(message).toContain('Company (context only, not graded): "Nordlane Logistics"');
     expect(message).toContain("Role period (context only, not graded): 2019-03 – ");

@@ -10,7 +10,7 @@ function role(id: string, bullets: G[], model: { tools?: "shown" | "applies"; sc
     impact: b.impact ?? "specific", concise: b.concise ?? "specific", issue: b.issue ?? "none", tip: null, question: null,
   }));
   const coverage = buildCoverage(full, {
-    company: "shown", purpose: "shown", tools: model.tools ?? "shown", scale: model.scale ?? "shown",
+    tools: model.tools ?? "shown", scale: model.scale ?? "shown",
     leadership: "na", seniority: "na", people: "na", domain: "na",
   });
   return { roleId: id, policy: "score/12", fingerprint: "x", score: 50, bullets: full, nextStep: null, questions: [], roleQuestions: [], thin: false, coverage };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Experience } from "./cv.ts";
 import type { RoleResult } from "./enrich.ts";
-import { CompaniesAnswerSchema, PATH_BUDGET, ToolsAnswerSchema, companyKey, pickBudget, questionKey, toolShown } from "./enrich-path.ts";
+import { PATH_BUDGET, ToolsAnswerSchema, pickBudget, questionKey, toolShown } from "./enrich-path.ts";
 
 const role = (over: Partial<Experience> = {}): Experience => ({
   id: "r1", company: "Acme", title: "Analyst", location: "", startDate: "2020-01", endDate: "", current: true,
@@ -17,28 +17,12 @@ function result(roleId: string, over: Partial<RoleResult> = {}): RoleResult {
   return { roleId, policy: "score/8", fingerprint: "f", score: 60, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false, ...over };
 }
 
-describe("companyKey", () => {
-  it("matches the same company whatever the capitals, spaces or legal ending", () => {
-    expect(companyKey("Carbon Global SRL")).toBe(companyKey(" carbon  global "));
-    expect(companyKey("Robert Half Inc.")).toBe("robert half");
-    expect(companyKey("Nordlane S.R.L.")).toBe("nordlane");
-    expect(companyKey("Siemens AG")).toBe("siemens");
-  });
-  it("is empty for a blank name", () => {
-    expect(companyKey("")).toBe("");
-    expect(companyKey("   ")).toBe("");
-  });
-  it("keeps a name that is only a legal ending", () => {
-    expect(companyKey("SA")).toBe("sa");
-  });
-});
-
 describe("toolShown", () => {
-  it("finds a tool named in a line, the description or a note answer, as whole words", () => {
+  it("finds a tool named in a line or a note answer, as whole words; never in a description left from before", () => {
     expect(toolShown(role({ bullets: [{ id: "b1", text: "Built reports in Power BI." }] }), "power bi")).toBe(true);
     expect(toolShown(role({ bullets: [{ id: "b1", text: "Built reports in Power BI." }] }), "BI")).toBe(true);
     expect(toolShown(role({ bullets: [{ id: "b1", text: "Mobile apps." }] }), "BI")).toBe(false);
-    expect(toolShown(role({ description: "Ran payroll in SAP." }), "SAP")).toBe(true);
+    expect(toolShown(role({ description: "Ran payroll in SAP." }), "SAP")).toBe(false);
     expect(toolShown(role({ notes: [{ id: "n1", question: "Which tools?", answer: "Workday, Excel", via: ["type"], askedAt: "2026-11-17T00:00:00Z" }] }), "workday")).toBe(true);
     expect(toolShown(role(), "Excel")).toBe(false);
   });
@@ -49,17 +33,17 @@ describe("toolShown", () => {
 });
 
 describe("pickBudget", () => {
-  const roleQ = (text: string, topic: "company" | "purpose" | "tools" | "leadership" | "other") => ({ id: `rq-${text}`, text, options: [], kind: "role" as const, topic });
+  const roleQ = (text: string, topic: "company" | "purpose" | "tools" | "leadership" | "people" | "other") => ({ id: `rq-${text}`, text, options: [], kind: "role" as const, topic });
   const lineQ = (bulletId: string, text: string) => ({ bulletId, text, options: [], kind: "detail" as const });
 
-  it("never asks about the company or the tools", () => {
-    const items = [{ id: "a", result: result("a", { roleQuestions: [roleQ("What does Acme do?", "company"), roleQ("Which tools?", "tools"), roleQ("What was the role for?", "purpose")] }) }];
-    expect(pickBudget({ items, weights: new Map(), asked: new Set() }).map((b) => b.question.text)).toEqual(["What was the role for?"]);
+  it("never asks about the tools, nor what an older result asked about the company or the role's purpose", () => {
+    const items = [{ id: "a", result: result("a", { roleQuestions: [roleQ("What does Acme do?", "company"), roleQ("Which tools?", "tools"), roleQ("What was the role for?", "purpose"), roleQ("Who did you report to?", "other")] }) }];
+    expect(pickBudget({ items, weights: new Map(), asked: new Set() }).map((b) => b.question.text)).toEqual(["Who did you report to?"]);
   });
 
   it("leaves out a question already asked", () => {
-    const items = [{ id: "a", result: result("a", { roleQuestions: [roleQ("What was the role for?", "purpose")], bullets: [grade("b1", 50)], questions: [lineQ("b1", "What changed?")] }) }];
-    const out = pickBudget({ items, weights: new Map(), asked: new Set([questionKey("what was  the role for?")]) });
+    const items = [{ id: "a", result: result("a", { roleQuestions: [roleQ("Who did you report to?", "other")], bullets: [grade("b1", 50)], questions: [lineQ("b1", "What changed?")] }) }];
+    const out = pickBudget({ items, weights: new Map(), asked: new Set([questionKey("who did  you report to?")]) });
     expect(out.map((b) => b.question.text)).toEqual(["What changed?"]);
   });
 
@@ -117,28 +101,24 @@ describe("pickBudget", () => {
     expect(out.every((b) => b.kind === "line")).toBe(true);
   });
 
-  it("fills the rest with worth-adding questions, still in CV order; purpose is one of them (score/10)", () => {
+  it("fills the rest with worth-adding questions, still in CV order", () => {
     const items = [
       { id: "a", result: result("a", { roleQuestions: [roleQ("Did anyone report to you?", "leadership")] }) },
       { id: "b", result: result("b", { bullets: [grade("b1", 50)], questions: [lineQ("b1", "What changed?")] }) },
-      { id: "c", result: result("c", { roleQuestions: [roleQ("What was the role for?", "purpose")] }) },
+      { id: "c", result: result("c", { roleQuestions: [roleQ("Which clients did you work with?", "people")] }) },
     ];
-    // By value purpose wins (40 × 3 = 120 against 50), but it no longer counts toward the score: the line comes first.
+    // By value the people question wins (40 × 3 = 120 against 50), but it doesn't count toward the score: the line comes first.
     const one = pickBudget({ items, weights: new Map([["c", 3]]), asked: new Set(), size: 1 });
     expect(one.map((b) => b.question.text)).toEqual(["What changed?"]);
     const two = pickBudget({ items, weights: new Map([["c", 3]]), asked: new Set(), size: 2 });
-    expect(two.map((b) => b.question.text)).toEqual(["What changed?", "What was the role for?"]);
+    expect(two.map((b) => b.question.text)).toEqual(["What changed?", "Which clients did you work with?"]);
     const all = pickBudget({ items, weights: new Map(), asked: new Set() });
-    expect(all.map((b) => b.question.text)).toEqual(["Did anyone report to you?", "What changed?", "What was the role for?"]);
+    expect(all.map((b) => b.question.text)).toEqual(["Did anyone report to you?", "What changed?", "Which clients did you work with?"]);
   });
 });
 
 describe("schemas", () => {
-  it("caps a company proposal and the tools per role", () => {
-    expect(CompaniesAnswerSchema.safeParse({ companies: [{ key: "acme", proposal: "x".repeat(201) }] }).success).toBe(false);
-    expect(CompaniesAnswerSchema.safeParse({ companies: [{ key: "acme", proposal: null }] }).success).toBe(true);
-    // A company field can hold up to 2000 characters, and its key comes back as it is.
-    expect(CompaniesAnswerSchema.safeParse({ companies: [{ key: "a".repeat(1500), proposal: null }] }).success).toBe(true);
+  it("caps the tools per role", () => {
     expect(ToolsAnswerSchema.safeParse({ roles: [{ roleId: "r1", tools: Array.from({ length: 9 }, (_, i) => `T${i}`) }] }).success).toBe(false);
   });
 });

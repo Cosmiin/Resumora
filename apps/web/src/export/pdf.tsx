@@ -1,4 +1,4 @@
-﻿import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Document, Image, Page, pdf, StyleSheet, Text, View } from "@react-pdf/renderer";
 import {
   CATEGORY, formatYearMonth, normalizeLayout, withoutHidden, type CvContent, type SectionKey,
@@ -67,12 +67,12 @@ export function buildCvPdf(
     const shown = lines.filter((line) => line.text.trim());
     return shown.length ? <View key={id}>{item}{shown.map(bullet)}</View> : item;
   };
-  // A project is a role with a link, shown after the organisation.
-  const roles = (items: (CvContent["experience"][number] & { url?: string })[]) => items.map((job) => (
+  // A project is a role with a link, shown after the organisation, and the only one of the three with a description.
+  const roles = (items: (CvContent["experience"][number] & { url?: string })[], described = false) => items.map((job) => (
     <View key={job.id} style={styles.block}>
       {entry(
         job.id, job.title, formatRange(job.startDate, job.endDate, job.current, content.locale),
-        join([job.company, job.location, job.url ?? ""]), job.description,
+        join([job.company, job.location, job.url ?? ""]), described ? job.description : "",
       )}
       {job.bullets.map(bullet)}
     </View>
@@ -101,7 +101,7 @@ export function buildCvPdf(
     certifications: content.certifications.map((item) => entry(
       item.id, item.name, formatRange(item.date, "", false, content.locale), item.issuer,
     )),
-    projects: roles(content.projects),
+    projects: roles(content.projects, true),
     volunteering: roles(content.volunteering),
     awards: content.awards.map((item) => lined(item.id, entry(item.id, item.name, date(item.date), item.issuer, item.description), item.bullets)),
     courses: content.courses.map((item) => lined(item.id, entry(item.id, item.name, date(item.date), item.provider), item.bullets)),

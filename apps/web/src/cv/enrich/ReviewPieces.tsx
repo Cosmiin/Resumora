@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MAX_LONG_TEXT, MAX_TEXT, type Locale } from "@resumora/shared";
+import { MAX_TEXT, type Locale } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
 import type { Change } from "./prepare.ts";
 
@@ -9,8 +9,8 @@ export type Pick = { use: boolean; text: string };
  * Approve once: the role as it will read, every changed piece highlighted and used unless the person says otherwise.
  * "Keep mine" leaves one piece as it was, "Edit" changes its wording; "Looks good" applies the rest.
  */
-export function Approve({ name, meta, description, bullets, changes, locale, busy, onApply }: {
-  name: string; meta: string; description: string; bullets: readonly { id: string; text: string }[]; changes: Change[]; locale: Locale; busy: boolean;
+export function Approve({ name, meta, bullets, changes, locale, busy, onApply }: {
+  name: string; meta: string; bullets: readonly { id: string; text: string }[]; changes: Change[]; locale: Locale; busy: boolean;
   onApply(decisions: { id: string; text: string }[]): void;
 }) {
   const [picks, setPicks] = useState<Record<string, Pick>>(() => Object.fromEntries(changes.map((c) => [c.id, { use: true, text: c.after }])));
@@ -19,7 +19,6 @@ export function Approve({ name, meta, description, bullets, changes, locale, bus
   const piece = (change: Change) => (
     <Piece change={change} pick={picks[change.id] ?? { use: true, text: change.after }} was={was} locale={locale} busy={busy} onPick={(pick) => set(change.id, pick)} />
   );
-  const describing = changes.find((c) => c.kind === "description");
   const byBullet = new Map(changes.flatMap((c) => (c.kind === "bullet" ? [[c.bulletId, c] as const] : [])));
   const added = changes.filter((c) => c.kind === "new");
   const anyBefore = changes.some((c) => c.before.trim() !== "");
@@ -31,7 +30,6 @@ export function Approve({ name, meta, description, bullets, changes, locale, bus
       <div className="rr-sheet" lang={locale}>
         <p className="rr-sheet-title">{name}</p>
         {meta && <p className="rr-sheet-meta">{meta}</p>}
-        {describing ? <div className="rr-piece">{piece(describing)}</div> : description.trim() !== "" && <p>{description}</p>}
         <ul>
           {bullets.filter((b) => b.text.trim() !== "").map((b) => {
             const change = byBullet.get(b.id);
@@ -66,8 +64,8 @@ export function Piece({ change, pick, was, locale, busy, onPick, tidied = false 
   if (draft !== null) {
     return (
       <span className="rr-edit">
-        <textarea lang={locale} aria-label={t("enrich.run.approve.editLabel")} value={draft} rows={change.kind === "description" ? 5 : 3}
-          maxLength={change.kind === "description" ? MAX_LONG_TEXT : MAX_TEXT} onChange={(e) => setDraft(e.target.value)} />
+        <textarea lang={locale} aria-label={t("enrich.run.approve.editLabel")} value={draft} rows={3}
+          maxLength={MAX_TEXT} onChange={(e) => setDraft(e.target.value)} />
         <span className="rr-chips">
           <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={draft.trim() === ""} onClick={() => {
             onPick({ use: true, text: draft.trim() });

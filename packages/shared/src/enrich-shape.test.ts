@@ -39,12 +39,11 @@ describe("applyChanges", () => {
     ]);
   });
 
-  it("sets the description and reorders lines, keeping ids it doesn't name after the named ones", () => {
+  it("reorders lines, keeping ids it doesn't name after the named ones, and never touches the description", () => {
     const out = applyChanges(base, [
-      { id: "d", kind: "description", text: "What the role was for." },
       { id: "o", kind: "order", ids: ["b3", "nope", "b1"] },
     ]);
-    expect(out.description).toBe("What the role was for.");
+    expect(out.description).toBe(base.description);
     expect(out.bullets.map((b) => b.id)).toEqual(["b3", "b1", "b2"]);
   });
 

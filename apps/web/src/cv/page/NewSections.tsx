@@ -57,7 +57,7 @@ export function newSectionBody(
             </span>
             {(v.company || v.location) && <span className="cv-item-sub">{joinParts([v.company, v.location])}</span>}
             {"url" in v && v.url && <span className="cv-item-sub">{v.url}</span>}
-            {v.description && <span className="cv-text">{v.description}</span>}
+            {key === "projects" && v.description && <span className="cv-text">{v.description}</span>}
             {v.bullets.length > 0 && (
               <ul className="cv-bullets">
                 {v.bullets.map((bullet) => (

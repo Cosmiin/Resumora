@@ -19,6 +19,9 @@ const ReplySchema = z.object({ texts: z.array(z.object({ path: z.string(), text:
 const KEEP = new Set(["id", "schemaVersion", "locale", "layout", "photo", "facts", "email", "phone", "website", "linkedin",
   "url", "startDate", "endDate", "date", "company", "fullName", "firstName", "lastName", "location", "generatedAt", "hiringManager", "enrichedAt"]);
 
+/** A role or a volunteering role: its description is not on the CV, so it is never sent. A project's is. */
+const UNDESCRIBED = /^cv\.(experience|volunteering)\.\d+$/;
+
 type Text = { path: string; text: string };
 
 /** Every translatable string under `value`, keyed by its dotted path ("experience.0.bullets.1.text"). */
@@ -31,6 +34,7 @@ function collect(value: unknown, path: string, into: Text[]): void {
     for (const [key, entry] of Object.entries(value)) {
       // A role's notes (a list) are hidden answers; education's notes (a string) are printed text.
       if ((KEEP.has(key) && !(key === "location" && path !== "cv.basics")) || (key === "notes" && Array.isArray(entry))) continue;
+      if (key === "description" && UNDESCRIBED.test(path)) continue;
       collect(entry, path ? `${path}.${key}` : key, into);
     }
   }

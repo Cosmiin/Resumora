@@ -328,7 +328,8 @@ describe("job questions", () => {
     // When the role ran is spelled out, so a question can fit its years.
     expect(sent.rolePeriod).toBe(b.current ? `${b.startDate} to today` : `${b.startDate} to ${b.endDate}`);
     expect(messages[0]!.content).toContain("a role that ended in 2015 gets no question about AI-powered or prompt based tools");
-    expect(sent.role).toMatchObject({ ...b, kind: kind === "experience" ? "role" : kind,
+    // The model reads no description for a role or a volunteering role: the CV shows none.
+    expect(sent.role).toMatchObject({ ...b, description: "", kind: kind === "experience" ? "role" : kind,
       notes: b.notes.map((note) => ({ ...note, period: "2001-01 – 2002-12" })) });
     expect((await cv.get()).content).toEqual(content);
     expect(sent.cvLanguage).toBe("ro");

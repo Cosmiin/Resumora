@@ -9,7 +9,7 @@ const role: Experience = {
   id: "r1", company: "Nordlane Logistics", title: "Operations Analyst", location: "", startDate: "2022-01", endDate: "", current: true, description: "",
   bullets: [{ id: "b1", text: "Built the weekly delivery report." }], notes: [],
 };
-const allShown = { company: "shown", purpose: "shown", actions: "shown", tools: "shown", results: "shown", scale: "shown" } as const;
+const allShown = { actions: "shown", tools: "shown", results: "shown", scale: "shown" } as const;
 const coverage = (over: Partial<Coverage["marks"]> = {}, shape: Coverage["shape"] = { amount: false, repeats: true, order: true }): Coverage => ({
   score: 100, marks: { ...allShown, leadership: "na", seniority: "applies", people: "shown", domain: "unknown", ...over }, shape,
 });
@@ -27,7 +27,6 @@ describe("RoleChecklist", () => {
       "○Missing: 3 to 6 lines", "✓Shown: No repeated lines", "✓Shown: Strongest line first",
     ]);
     expect(items(screen.getByRole("list", { name: "Worth adding" }))).toEqual([
-      "✓Shown: What the company does", "✓Shown: What the role was for",
       "○Missing: Seniority and reporting line", "✓Shown: People you worked with", "○Missing: Domain knowledge",
     ]);
     expect(screen.queryByText("Leadership")).toBeNull();
@@ -56,14 +55,13 @@ describe("ScoreExplain", () => {
   });
 
   it("counts the core items shown", () => {
-    render(<ScoreExplain open onClose={() => {}} name="Operations Analyst" role={role} result={result(coverage({ tools: "applies", scale: "unknown", company: "applies" }))} />);
+    render(<ScoreExplain open onClose={() => {}} name="Operations Analyst" role={role} result={result(coverage({ tools: "applies", scale: "unknown" }))} />);
     expect(screen.getByText("2 of 4")).toBeInTheDocument();
   });
 });
 
 describe("a role's next step", () => {
   it("names only a core item, never one that is worth adding", () => {
-    expect(nextStepOf(result(coverage({ company: "applies", purpose: "applies" })))).toBe("Say what changed.");
     expect(nextStepOf(result(coverage({ leadership: "applies", seniority: "unknown", people: "applies", domain: "applies" })))).toBe("Say what changed.");
     expect(nextStepOf(result(coverage({ tools: "applies", leadership: "applies" })))).toBe("name the tools you used, where you used them.");
   });

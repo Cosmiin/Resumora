@@ -418,7 +418,9 @@ describe("POST /v1/enrich/improve-bullet", () => {
     const user = messages[1]!.content;
     for (const text of ["CV locale: ro", "verb", "past tense", "present tense", "440", "first person", "untrusted", "null", "range"])
       expect(system).toContain(text);
-    for (const text of [role.title, role.description, ...role.bullets.map((b) => b.text), "context only", "Which tool?", "Sage", "current"])
+    for (const text of [role.title, ...role.bullets.map((b) => b.text), "context only", "Which tool?", "Sage", "current"])
       expect(user).toContain(text);
+    // A role has no description on the CV, so the model never reads one.
+    expect(user).not.toContain(role.description);
   });
 });

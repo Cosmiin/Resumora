@@ -79,13 +79,13 @@ describe("suggestSkills", () => {
     ]);
   });
 
-  it("finds quotes in the title, description, bullets and note answers", async () => {
+  it("finds quotes in the title, bullets and note answers, never in the description", async () => {
     await save();
     const { result } = await run({
       suggestions: [sug("Payroll", "Payroll Specialist", "professionalSkills"), sug("HR", "40 staff"), sug("SAP", "Ran payroll in SAP"), sug("Excel", "excel macros")],
       sort: [],
     });
-    expect(names(result)).toEqual(["Payroll", "HR", "SAP", "Excel"]);
+    expect(names(result)).toEqual(["Payroll", "SAP", "Excel"]);
   });
 
   it("drops a skill when any of its quotes is not in the text, or it has none", async () => {
@@ -97,9 +97,9 @@ describe("suggestSkills", () => {
   it("a skill may rest on lines of two roles", async () => {
     const other = roleWith(["Wrote the leave policy"], { title: "HR Officer", description: "" });
     await save({}, [role, other]);
-    const { result } = await run({ suggestions: [sug("HR policy", ["Monthly payroll for 40 staff", "Wrote the leave policy"], "professionalSkills")], sort: [] });
+    const { result } = await run({ suggestions: [sug("HR policy", ["trained 3 new colleagues", "Wrote the leave policy"], "professionalSkills")], sort: [] });
     expect(result.suggestions[0]!.lines).toEqual([
-      { roleId: role.id, text: "Monthly payroll for 40 staff" },
+      { roleId: role.id, text: "trained 3 new colleagues" },
       { roleId: other.id, text: "Wrote the leave policy" },
     ]);
   });
@@ -225,7 +225,7 @@ describe("suggestSkills", () => {
       "Deduce a skill from what the lines say the person did, not only from words they name. A skill may rest on one line or on several lines together.",
       `Only what the person did themselves: never from a goal, a team's or the company's work, and never a level ("advanced", "expert") or a number of years.`,
       `"name": the shortest, most recognisable name for the skill, the one CVs, job ads and ATS filters use, in the CV's language. Not a sentence, not the line reworded.`,
-      `"evidence": a list of short exact quotes (copy each character for character), one from each line the skill rests on: a role's title, description, bullet or note answer.`,
+      `"evidence": a list of short exact quotes (copy each character for character), one from each line the skill rests on: a role's title, bullet or note answer.`,
       `An activity, method or practice is professional ("recruitment", "onboarding", "KPI reviews"), never technical.`,
       `One entry per skill. Do not suggest a skill already in any list, also under another name ("Recruiting" is "Recruitment"), or one under "Confirmed tools".`,
       "Suggest at most 15, the clearest first.",

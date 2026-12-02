@@ -127,7 +127,7 @@ export function gapUserMessage(input: {
     questionLanguage: input.questionLanguage ?? input.cv.locale,
     // Each role with its own lines, so a hint can be quoted from the role it comes from.
     roles: input.cv.experience.map((role) => ({ id: role.id, title: role.title, company: role.company, rolePeriod: rolePeriod(role),
-      lines: [role.description, ...role.bullets.map((bullet) => bullet.text)].filter((line) => line.trim()) })),
+      lines: role.bullets.map((bullet) => bullet.text).filter((line) => line.trim()) })),
     gaps: input.gaps.map((label) => label.kind === "requirement"
       ? { ref: label.ref, ...requirement(label.ref), status: label.status, hinted: label.inferred }
       : { ref: label.ref, keyword: label.ref.slice(2), status: label.status, hinted: label.inferred }),

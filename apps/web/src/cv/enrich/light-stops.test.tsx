@@ -9,7 +9,7 @@ import { emptyCv, type CvContent, type Experience } from "@resumora/shared";
 
 const api = vi.hoisted(() => ({
   suggestAchievements: vi.fn(), getSkillSuggestions: vi.fn(), itemLines: vi.fn(),
-  getScores: vi.fn(), scoreRole: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), roleDescription: vi.fn(), createVoiceSession: vi.fn(),
+  getScores: vi.fn(), scoreRole: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), createVoiceSession: vi.fn(),
 }));
 vi.mock("./enrich-api.ts", () => api);
 

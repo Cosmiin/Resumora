@@ -244,7 +244,7 @@ export async function askGaps(
   } catch {
     throw new ApiError(502, "ai_failed", "Couldn't tailor experience. Try again.");
   }
-  const lines = new Map(cv.experience.map((role) => [role.id, [role.description, ...role.bullets.map((bullet) => bullet.text)]]));
+  const lines = new Map(cv.experience.map((role) => [role.id, role.bullets.map((bullet) => bullet.text)]));
   const fresh: Question[] = [];
   const seen = new Set<string>();
   for (const question of reply.questions) {

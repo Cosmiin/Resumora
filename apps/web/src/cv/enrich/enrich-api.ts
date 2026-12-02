@@ -9,9 +9,7 @@ import {
   ShapeAnswerSchema,
   type ShapeAnswer,
   type ShapeBody,
-  CompaniesAnswerSchema,
   ToolsAnswerSchema,
-  type CompaniesAnswer,
   type ToolsAnswer,
   BrainDumpAnswerSchema,
   ItemLinesAnswerSchema,
@@ -24,14 +22,12 @@ import {
   ImproveAnswerSchema,
   RewriteEventSchemas,
   AchievementsAnswerSchema,
-  RoleDescriptionAnswerSchema,
   RoleFactsAnswerSchema,
   RoleResultSchema,
   type BrainDumpAnswer,
   type ImproveAnswer,
   type RewriteEvent,
   type AchievementsAnswer,
-  type RoleDescriptionAnswer,
   type RoleFactsAnswer,
   type RoleResult,
 } from "@resumora/shared";
@@ -73,11 +69,6 @@ export function brainDump(input: { roleId: string; fingerprint: string; source?:
 
 export function roleFacts(roleId: string): Promise<RoleFactsAnswer> {
   return apiFetch("/v1/enrich/role-facts", { method: "POST", json: { roleId }, schema: RoleFactsAnswerSchema });
-}
-
-/** A two-sentence introduction for the role (3B); empty text means skip the step. */
-export function roleDescription(input: { roleId: string; fingerprint: string }): Promise<RoleDescriptionAnswer> {
-  return apiFetch("/v1/enrich/role-description", { method: "POST", json: input, schema: RoleDescriptionAnswerSchema });
 }
 
 const VoiceSessionSchema = z.object({ clientSecret: z.string().min(1), expiresAt: z.string(), model: z.string() });
@@ -191,14 +182,9 @@ export function getSkillSuggestions(): Promise<SkillsAnswer> {
 }
 
 /**
- * The short path's companies screen: what each company does, when the AI knows it for sure.
+ * The short path's tools screen: the tools each role likely used.
  * importId: for an import that is read but not used yet, instead of the saved CV.
  */
-export function suggestCompanies(importId?: string): Promise<CompaniesAnswer> {
-  return apiFetch("/v1/enrich/companies", { method: "POST", json: importId ? { importId } : {}, schema: CompaniesAnswerSchema });
-}
-
-/** The short path's tools screen: the tools each role likely used. importId: as for the companies. */
 export function suggestTools(importId?: string): Promise<ToolsAnswer> {
   return apiFetch("/v1/enrich/tools", { method: "POST", json: importId ? { importId } : {}, schema: ToolsAnswerSchema });
 }

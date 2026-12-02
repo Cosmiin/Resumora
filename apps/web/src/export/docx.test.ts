@@ -102,7 +102,8 @@ describe("buildCvDocx", () => {
       content.basics.location, content.basics.website, content.basics.linkedin,
       ...content.experience.flatMap((job) => [job.title, job.company, ...job.bullets.map((b) => b.text)]),
     ]) expect(xml).toContain(text);
-    expect(xml).toContain("Led the platform team.");
+    // A role's description is not part of the CV: only a project has one.
+    expect(xml).not.toContain("Led the platform team.");
     expect(xml).toContain("Jan 2022 – Present");
     expect(xml.match(/<w:numPr>/g)).toHaveLength(3);
     expect(xml).not.toContain("Private question");

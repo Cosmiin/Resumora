@@ -133,13 +133,15 @@ describe.each([
     const replies = [{ proposals }, { results: [] }, { proposals }, { results: [] }];
     const model = fakeModel(() => replies.shift());
     const result = await passProposals({ model: model.deps, tailor }, { userId: "user-a", run, job, cv, section, roleId: role.id });
-    expect(result.removed).toBe(tense ? 2 : 0);
-    expect(result.proposals).toHaveLength(tense ? 0 : 2);
+    // Only a project has a description: for a role or a volunteering role that proposal is dropped before the checks.
+    const count = list === "projects" ? 2 : 1;
+    expect(result.removed).toBe(tense ? count : 0);
+    expect(result.proposals).toHaveLength(tense ? 0 : count);
     expect(model.requests).toHaveLength(tense ? 4 : 2);
     if (tense) {
       const messages = model.requests[2]!.messages as { role: string; content: string }[];
       const retry = JSON.parse(messages[1]!.content);
-      expect(retry.fix.proposals).toHaveLength(2);
+      expect(retry.fix.proposals).toHaveLength(count);
       for (const p of retry.fix.proposals) expect(p.flags).toEqual([
         { rule: "tense", detail: `${detail}: use the past tense for every verb ("Designed and updated…").` },
       ]);

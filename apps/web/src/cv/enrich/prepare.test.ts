@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyCv, fingerprint, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
 
-const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), roleDescription: vi.fn() }));
+const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
 
 import { changeActions, createLimiter, prepareRoleChanges, toChanges, withPlacedChanges, type Change } from "./prepare.ts";
@@ -21,12 +21,11 @@ const result: RoleResult = {
   bullets: [grade("b1", 60), grade("b2", 90), grade("b3", 30)], nextStep: null, questions: [], roleQuestions: [], thin: false,
 };
 const rewrite = (bulletId: string, text: string) => ({ proposal: { bulletId, text }, bulletBefore: 60, bulletAfter: 90, roleBefore: 60, roleAfter: 70, cached: false });
-const base = { cv, roleId: "r1", result, answeredLines: new Set<string>(), answeredRole: false, thinWithAnswers: false, describe: false };
+const base = { cv, roleId: "r1", result, answeredLines: new Set<string>(), answeredRole: false, thinWithAnswers: false };
 
 beforeEach(() => {
   vi.resetAllMocks();
   api.improveBullet.mockImplementation(({ bulletId }: { bulletId: string }) => Promise.resolve(rewrite(bulletId, `New ${bulletId}.`)));
-  api.roleDescription.mockResolvedValue({ text: "Acme makes anvils. Analysed sales.", keywords: [] });
   api.brainDump.mockResolvedValue({ proposals: [{ id: "p1", text: "Built a dashboard.", score: 80 }], roleBefore: 60, roleAfterAll: 80 });
 });
 
@@ -35,7 +34,6 @@ describe("prepareRoleChanges", () => {
     const { changes, failed } = await prepareRoleChanges(base);
     expect(api.improveBullet.mock.calls.map(([body]) => body.bulletId)).toEqual(["b1", "b3"]);
     expect(api.improveBullet).toHaveBeenCalledWith({ roleId: "r1", bulletId: "b1", fingerprint: fingerprint(role, "en") });
-    expect(api.roleDescription).not.toHaveBeenCalled();
     expect(api.brainDump).not.toHaveBeenCalled();
     expect(changes.map((c) => c.id)).toEqual(["bullet:b1", "bullet:b3"]);
     expect(failed).toBe(false);
@@ -49,9 +47,9 @@ describe("prepareRoleChanges", () => {
     expect(api.improveBullet.mock.calls.map(([body]) => body.bulletId)).toEqual(["b1", "b2", "b3"]);
   });
 
-  it("adds a description and new lines when asked", async () => {
-    const { changes } = await prepareRoleChanges({ ...base, describe: true, thinWithAnswers: true });
-    expect(changes[0]).toEqual({ id: "description", kind: "description", before: "Old.", after: "Acme makes anvils. Analysed sales." });
+  it("adds new lines when asked, and never a description", async () => {
+    const { changes } = await prepareRoleChanges({ ...base, thinWithAnswers: true });
+    expect(changes.map((c) => c.kind)).not.toContain("description");
     expect(changes.at(-1)).toEqual({ id: "new:p1", kind: "new", before: "", after: "Built a dashboard." });
     expect(api.brainDump).toHaveBeenCalledWith({ roleId: "r1", fingerprint: fingerprint(role, "en"), source: "answers" });
   });
@@ -78,7 +76,6 @@ describe("prepareRoleChanges", () => {
 
 describe("changeActions", () => {
   const changes: Change[] = [
-    { id: "description", kind: "description", before: "Old.", after: "New description." },
     { id: "bullet:b1", kind: "bullet", bulletId: "b1", before: "Did reports.", after: "Built weekly reports." },
     { id: "bullet:b3", kind: "bullet", bulletId: "b3", before: "Helped.", after: "Helped more." },
     { id: "new:p1", kind: "new", before: "", after: "Built a dashboard." },
@@ -87,16 +84,15 @@ describe("changeActions", () => {
 
   it("maps each kind and leaves out what was kept or is the same as the page", () => {
     const decisions = [
-      { id: "description", text: "New description." }, { id: "bullet:b1", text: "Built weekly reports." },
+      { id: "bullet:b1", text: "Built weekly reports." },
       { id: "bullet:b3", text: "Helped." }, { id: "new:p1", text: "Built a dashboard." }, { id: "new:p2", text: "Trained two people." },
     ];
     const out = changeActions(cv, "r1", "experience", changes, decisions);
     expect(out.actions).toEqual([
-      { type: "setItemField", list: "experience", itemId: "r1", field: "description", value: "New description." },
       { type: "replaceBullet", roleId: "r1", bulletId: "b1", text: "Built weekly reports." },
       { type: "addBullets", roleId: "r1", texts: ["Built a dashboard.", "Trained two people."] },
     ]);
-    expect(out.applied).toBe(4);
+    expect(out.applied).toBe(3);
     expect(out.changedBullets).toEqual(["b1"]);
   });
 
@@ -180,16 +176,14 @@ describe("withPlacedChanges", () => {
     ]);
   });
 
-  it("a line not changed before becomes a change in the role's line order; a description leads; a new line comes last", () => {
+  it("a line not changed before becomes a change in the role's line order; a new line comes last", () => {
     const sent = toChanges(own);
     const out = withPlacedChanges(own, sent, [
       { id: "a1", kind: "bullet", bulletId: "b1", text: "Did reports in Excel." },
-      { id: "a2", kind: "description", text: "Acme makes anvils." },
       { id: "a3", kind: "new", text: "Trained two juniors." },
       { id: "a4", kind: "bullet", bulletId: "gone", text: "Nothing to hang this on." },
     ], role);
     expect(out.map((c) => [c.kind, c.before, c.after])).toEqual([
-      ["description", "Old.", "Acme makes anvils."],
       ["bullet", "Did reports.", "Did reports in Excel."],
       ["bullet", "Helped.", "Helped the sales team."],
       ["new", "", "Built a dashboard."],
@@ -203,16 +197,14 @@ describe("withPlacedChanges", () => {
 describe("toChanges", () => {
   it("turns prepared changes into the shared change list; a new line gets a fresh id", () => {
     const out = toChanges([
-      { id: "description", kind: "description", before: "Old.", after: "New description." },
       { id: "bullet:b1", kind: "bullet", bulletId: "b1", before: "Did reports.", after: "Built weekly reports." },
       { id: "new:new1", kind: "new", before: "", after: "Built a dashboard." },
     ]);
-    expect(out.slice(0, 2)).toEqual([
-      { id: "description", kind: "description", text: "New description." },
+    expect(out.slice(0, 1)).toEqual([
       { id: "bullet:b1", kind: "bullet", bulletId: "b1", text: "Built weekly reports." },
     ]);
-    expect(out[2]).toMatchObject({ kind: "new", text: "Built a dashboard." });
-    expect(out[2]!.id).not.toBe("new:new1");
-    expect(toChanges([{ id: "new:new1", kind: "new", before: "", after: "X." }])[0]!.id).not.toBe(out[2]!.id);
+    expect(out[1]).toMatchObject({ kind: "new", text: "Built a dashboard." });
+    expect(out[1]!.id).not.toBe("new:new1");
+    expect(toChanges([{ id: "new:new1", kind: "new", before: "", after: "X." }])[0]!.id).not.toBe(out[1]!.id);
   });
 });
