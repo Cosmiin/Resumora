@@ -51,13 +51,16 @@ export function asOnCv(evidence: string, text: string[], languages: CvContent["l
 
 /** Without accents, in lower case, with single spaces: "Engleză" and "engleza" are the same word. */
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
-/** Where `word` stands in `text` as whole words, or -1. Both already folded. */
-function wordAt(text: string, word: string): number {
+/** Every place `word` stands in `text` as whole words. Both already folded. */
+function placesOf(text: string, word: string): number[] {
+  const found: number[] = [];
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if (!inWord(text[at - 1]) && !inWord(text[at + word.length])) return at;
+    if (!inWord(text[at - 1]) && !inWord(text[at + word.length])) found.push(at);
   }
-  return -1;
+  return found;
 }
+/** Where `word` first stands in `text` as whole words, or -1. */
+const wordAt = (text: string, word: string): number => placesOf(text, word)[0] ?? -1;
 
 /**
  * Language levels as CEFR ranks (A1 is 0, C2 is 5), in the words CVs and ads use. The names made of two words come
@@ -77,8 +80,8 @@ const LEVEL_WORDS: [string[], number][] = [
  * In a sentence they name a level only next to the word for level ("nivel mediu", "medium level").
  */
 const LOOSE_WORDS = new Set(["mediu", "medie", "medium"]);
-const LEVEL_BEFORE = /(nivel|nivelul|level)\s*:?\s*$/;
-const LEVEL_AFTER = /^\s*(nivel|level)/;
+const LEVEL_BEFORE = /(nivel|nivelul|level)[\s:-]*$/;
+const LEVEL_AFTER = /^[\s-]*(nivel|level)/;
 /**
  * Every level a text names, as ranks. `sentence` is for an ad's requirement, where a loose word counts only next to
  * the word for level; a CV's level field is read whole.
@@ -88,9 +91,9 @@ function levelsIn(text: string, sentence = false): number[] {
   const found: number[] = [];
   for (const [words, rank] of LEVEL_WORDS) {
     for (const word of words) {
-      const at = wordAt(rest, word);
-      if (at < 0) continue;
-      if (sentence && LOOSE_WORDS.has(word) && !LEVEL_BEFORE.test(rest.slice(0, at)) && !LEVEL_AFTER.test(rest.slice(at + word.length))) continue;
+      const loose = sentence && LOOSE_WORDS.has(word);
+      const at = placesOf(rest, word).find((place) => !loose || LEVEL_BEFORE.test(rest.slice(0, place)) || LEVEL_AFTER.test(rest.slice(place + word.length)));
+      if (at === undefined) continue;
       found.push(rank);
       rest = `${rest.slice(0, at)}${" ".repeat(word.length)}${rest.slice(at + word.length)}`;
     }

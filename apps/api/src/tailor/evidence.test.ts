@@ -21,6 +21,10 @@ describe("languageLevel: a level word that is an ordinary word in the ad's sente
     expect(languageLevel("Engleză nivel mediu", cv("Engleză", "A2"))).toEqual({ status: "partial", evidence: "Engleză | A2" });
     expect(languageLevel("English, medium level", cv("English", "B1"))).toEqual({ status: "met", evidence: "English | B1" });
     expect(languageLevel("Limba germană: nivelul mediu", cv("Germană", "B2"))).toEqual({ status: "met", evidence: "Germană | B2" });
+    expect(languageLevel("Medium-level English", cv("English", "B1"))).toEqual({ status: "met", evidence: "English | B1" });
+    // The ordinary word comes first, the level after it: every place the word stands is looked at.
+    expect(languageLevel("Lucru într-un mediu internațional; engleză nivel mediu", cv("Engleză", "B1"))).toEqual({ status: "met", evidence: "Engleză | B1" });
+    expect(languageLevel("Lucru într-un mediu internațional; engleză nivel mediu", cv("Engleză", "A2"))).toEqual({ status: "partial", evidence: "Engleză | A2" });
   });
 
   it("still reads it as the level a CV gives", () => {
