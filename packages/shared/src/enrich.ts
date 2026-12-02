@@ -3,7 +3,10 @@ import { MAX_LONG_TEXT, RoleTopicSchema, type Experience, type Locale, type Role
 import { TOOLS_NOTE } from "./tools-note.ts";
 
 /** Names the weights and prompt behind a score. Bump it when either changes. */
-export const SCORE_POLICY = "score/13";
+export const SCORE_POLICY = "score/14";
+/** After its questions a role is read as a whole (owner, 2 Dec 2026): it reads best in three lines and keeps at most four. */
+export const ROLE_LINES_AIM = 3;
+export const ROLE_LINES_MAX = 4;
 
 /** A bullet's five checks. A clear, short bullet with no result scores 80. */
 export const WEIGHTS = { contribution: 30, clarity: 20, specificity: 20, impact: 20, concise: 10 } as const;
@@ -87,7 +90,7 @@ export const CoverageSchema = z.object({
     domain: MarkSchema,
     // Not strict: results stored before score/13 also hold company and purpose, which are dropped on reading.
   }),
-  /** amount: three to six bullets. repeats: no bullet repeats another. order: a bullet with a result comes first. */
+  /** amount: three to four bullets (score/14; three to six before). repeats: no bullet repeats another. order: a bullet with a result comes first. */
   shape: z.object({ amount: z.boolean(), repeats: z.boolean(), order: z.boolean() }).strict(),
 }).strict();
 export type Coverage = z.infer<typeof CoverageSchema>;
@@ -333,7 +336,7 @@ export function buildCoverage(bullets: readonly ResultBullet[], model: ModelCove
     results: real.some((b) => b.impact === "specific") ? "shown" : "applies",
   };
   const shape = {
-    amount: real.length >= 3 && real.length <= 6,
+    amount: real.length >= ROLE_LINES_AIM && real.length <= ROLE_LINES_MAX,
     repeats: !bullets.some((b) => b.issue === "duplicate"),
     order: real[0]?.impact === "specific",
   };

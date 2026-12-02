@@ -24,7 +24,7 @@ describe("RoleChecklist", () => {
   it("ticks the shape checks and the worth-adding items that apply, with no row for one that doesn't", () => {
     render(<RoleChecklist result={result()} />);
     expect(items(screen.getByRole("list", { name: "Shape" }))).toEqual([
-      "○Missing: 3 to 6 lines", "✓Shown: No repeated lines", "✓Shown: Strongest line first",
+      "○Missing: 3 to 4 lines", "✓Shown: No repeated lines", "✓Shown: Strongest line first",
     ]);
     expect(items(screen.getByRole("list", { name: "Worth adding" }))).toEqual([
       "○Missing: Seniority and reporting line", "✓Shown: People you worked with", "○Missing: Domain knowledge",

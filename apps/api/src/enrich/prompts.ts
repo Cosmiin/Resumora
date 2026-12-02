@@ -224,10 +224,12 @@ For these, use missing grades and issue example.
 Do not borrow another bullet's actions, tools, or outcomes to repair
 the bullet being assessed.
 
-Identify repetition only when a later bullet adds no meaningful
-information beyond an earlier bullet. Related activities with different
-responsibilities, audiences, deliverables, or purposes are not
-automatically duplicates.
+A later bullet is a duplicate when most of what it says is already said
+by an earlier bullet: the same work, tool, scale or result told again in
+other words, or with only a small addition. A bullet about related work
+with its own responsibility, audience, deliverable or purpose is not a
+duplicate, even when it shares a tool, a client or a number with another
+bullet.
 
 For a duplicate, set issue duplicate and duplicateOf to the earlier
 supplied bullet id. Otherwise duplicateOf must be null.

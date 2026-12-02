@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Experience } from "./cv.ts";
-import { buildRoleResult, fingerprint, type ModelBullet } from "./enrich.ts";
+import { ROLE_LINES_MAX, buildRoleResult, fingerprint, type ModelBullet } from "./enrich.ts";
 import {
-  ROLE_LINES_MAX, ShapeAnswerSchema, WholeRoleAnswerSchema, WholeRoleBodySchema, applyChanges, keepsNumbers, needsOrder, needsShape, strongestFirst,
+  ShapeAnswerSchema, WholeRoleAnswerSchema, WholeRoleBodySchema, applyChanges, keepsNumbers, needsOrder, needsShape, strongestFirst,
   type Change,
 } from "./enrich-shape.ts";
 

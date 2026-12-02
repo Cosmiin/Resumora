@@ -50,13 +50,25 @@ describe("GRADING_RULES", () => {
   });
 
   it("keeps the rest of the score prompt word for word (only the grading rules and the policy line change)", () => {
-    // Hashes of scoreSystemPrompt("en") and scoreSystemPrompt("ro", "en") with those two parts blanked, taken at score/13 (score/13 stopped asking about the company and the role's purpose on purpose).
+    // Hashes of scoreSystemPrompt("en") and scoreSystemPrompt("ro", "en") with those two parts blanked, taken at score/14 (score/14 reads a line that mostly repeats an earlier one as a duplicate, on purpose).
     const rest = (prompt: string) => hashText(prompt.replace(GRADING_RULES, "GRADING").replace(`(policy ${SCORE_POLICY})`, "(policy)"));
     expect([rest(scoreSystemPrompt("en")), rest(scoreSystemPrompt("ro", "en"))]).toEqual(REST);
   });
 });
 
-const REST = ["27oawjtjfjx", "1gyfhm6apyx"];
+const REST = ["16irqlx2ejb", "urskh2cghx"];
+
+// score/14: repetition stops earning points (owner, 2 Dec 2026).
+describe("the score prompt on repetition", () => {
+  const prompt = scoreSystemPrompt("en").replace(/\s+/g, " ");
+  it("reads a later line that mostly says what an earlier one says as a duplicate", () => {
+    expect(prompt).toContain("A later bullet is a duplicate when most of what it says is already said by an earlier bullet");
+    expect(prompt).not.toContain("adds no meaningful information");
+  });
+  it("still keeps related work with its own purpose apart, even when it shares a tool or a number", () => {
+    expect(prompt).toContain("is not a duplicate, even when it shares a tool, a client or a number with another bullet");
+  });
+});
 
 // score/11: the grading rules settle the cases the model read both ways between independent scores.
 describe("GRADING_RULES, sharpened", () => {

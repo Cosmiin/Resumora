@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_TEXT, type Experience } from "./cv.ts";
-import { CONCISE_CHARS, RoleResultSchema, type RoleResult } from "./enrich.ts";
+import { CONCISE_CHARS, ROLE_LINES_MAX, RoleResultSchema, type RoleResult } from "./enrich.ts";
 import { numbersIn } from "./enrich-checks.ts";
 
 const id = z.string().min(1).max(64);
@@ -64,9 +64,6 @@ export function needsShape(role: Experience, result: RoleResult | undefined): bo
   return !!result?.bullets.some((b) => b.issue === "duplicate");
 }
 
-/** After its questions a role is read as a whole (owner, 2 Dec 2026): it reads best in three lines and keeps at most four. */
-export const ROLE_LINES_AIM = 3;
-export const ROLE_LINES_MAX = 4;
 /** The whole-role step has work even with no prepared change: more than four lines, or a line the score reads as a repeat. */
 export function needsOrder(role: Experience, result: RoleResult | undefined): boolean {
   if (role.bullets.filter((b) => b.text.trim() !== "").length > ROLE_LINES_MAX) return true;

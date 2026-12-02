@@ -41,7 +41,7 @@ export type PromptEntry = {
 export const PROMPT_FILES: PromptFile[] = [
   { path: "imports/prompts.ts", version: 1, hash: "84df0c878d22" },
   { path: "jobs/prompts.ts", version: 1, hash: "da96203de96b" },
-  { path: "enrich/prompts.ts", version: 1, hash: "905e6af321b4" },
+  { path: "enrich/prompts.ts", version: 2, hash: "d2731427324a" },
   { path: "enrich/tools.ts", version: 1, hash: "86db50c89e39" },
   { path: "enrich/use-answers.ts", version: 1, hash: "2b7593cbd475" },
   { path: "enrich/shape.ts", version: 1, hash: "5a2d049990e0" },

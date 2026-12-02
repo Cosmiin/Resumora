@@ -315,7 +315,7 @@ export const basecvEn = {
   "enrich.path.end.add": "Add",
   "enrich.explain.checklist.shape": "Shape",
   "enrich.explain.checklist.worth": "Worth adding",
-  "enrich.explain.checklist.amount": "3 to 6 lines",
+  "enrich.explain.checklist.amount": "3 to 4 lines",
   "enrich.explain.checklist.repeats": "No repeated lines",
   "enrich.explain.checklist.order": "Strongest line first",
   "enrich.path.v2.done": "Keep editing",

@@ -315,7 +315,7 @@ export const basecvRo: Record<keyof typeof basecvEn, string> = {
   "enrich.path.end.add": "Adaugă",
   "enrich.explain.checklist.shape": "Formă",
   "enrich.explain.checklist.worth": "Merită adăugat",
-  "enrich.explain.checklist.amount": "3–6 rânduri",
+  "enrich.explain.checklist.amount": "3–4 rânduri",
   "enrich.explain.checklist.repeats": "Fără rânduri repetate",
   "enrich.explain.checklist.order": "Cel mai puternic rând primul",
   "enrich.path.v2.done": "Continuă editarea",

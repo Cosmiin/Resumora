@@ -38,7 +38,7 @@ describe("Understand the score", () => {
     expect(texts(screen.getByRole("list", { name: "What every role needs" }))).toEqual([
       "Shown: What you did", "Shown: Tools", "Shown: Results", "Shown: Scale",
     ]);
-    expect(texts(screen.getByRole("list", { name: "Shape" }))).toEqual(["○Missing: 3 to 6 lines", "✓Shown: No repeated lines", "✓Shown: Strongest line first"]);
+    expect(texts(screen.getByRole("list", { name: "Shape" }))).toEqual(["○Missing: 3 to 4 lines", "✓Shown: No repeated lines", "✓Shown: Strongest line first"]);
     expect(texts(screen.getByRole("list", { name: "Worth adding" }))).toEqual(["○Missing: People you worked with"]);
   });
 
