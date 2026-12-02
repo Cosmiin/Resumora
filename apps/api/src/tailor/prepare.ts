@@ -2,7 +2,7 @@ import { scoredItems, type CvContent, type JobExtraction, type TailoredCv, type 
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
 import { ApiError } from "../errors.ts";
-import type { TailorRepo } from "./repo.ts";
+import { sameCv, type TailorRepo } from "./repo.ts";
 import { jobNotFound } from "./start.ts";
 import { translateContent } from "./translate.ts";
 
@@ -23,7 +23,9 @@ export function runSource(base: CvContent, doc: Pick<TailoredCv, "language" | "b
  * Before a run's steps: a copy whose language is not the Base CV's gets the whole Base CV in its language (one
  * translation call, told the ad's keywords), as its content and as the person's own wording it is compared with, so
  * the lines tailoring leaves alone are in the same language as the ones it rewords. The notes stay on the Base CV.
- * Does nothing, and costs nothing, for a copy in the Base CV's language or one already translated.
+ * Does nothing, and costs nothing, for a copy in the Base CV's language or one already translated. Nor for a copy
+ * that already holds something of its own (tailored before translation existed, or edited by hand, then tailored
+ * again for a few steps): replacing it would lose that work, so it stays as it is and its steps read the Base CV.
  */
 export async function prepareRun(
   deps: { model: ModelDeps; tailor: TailorRepo; cv: CvRepo },
@@ -35,6 +37,8 @@ export async function prepareRun(
   const base = (await deps.cv.get()).content;
   const nothing = { translated: false, flagged: 0 };
   if (run.status === "done" || doc.language === base.locale || doc.content.locale === doc.language) return nothing;
+  // Only a copy that is still the person's own wording, with nothing proposed or decided on it, is replaced.
+  if (Object.keys(doc.review ?? {}).length > 0 || !sameCv(doc.content, doc.baseSnapshot)) return nothing;
 
   const withoutNotes = structuredClone(base);
   for (const { item } of scoredItems(withoutNotes)) item.notes = [];

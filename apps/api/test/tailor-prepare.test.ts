@@ -157,6 +157,34 @@ describe("POST /v1/tailor-runs/:id/prepare", () => {
     expect(await (await prepare(runId)).json()).toEqual({ translated: true, flagged: 0 });
   });
 
+  it("leaves a copy that already holds tailoring or edits as it is, when a few of its steps are tailored again", async () => {
+    // Tailored before translation existed: the copy's own lines are in the Base CV's language.
+    const { docId } = await start();
+    const doc = await tailored(docId);
+    const edited = structuredClone(doc.content);
+    edited.experience[0]!.bullets[0]!.text = "Am rulat salarizarea lunară pentru 40 de angajați";
+    expect(await repo().saveTailoredCv(docId, doc.version, { content: edited, review: {}, score: null })).toBe("ok");
+    const before = await tailored(docId);
+
+    const again = await post(`/v1/tailored/${docId}/retailor`, { sections: ["experience"] });
+    expect(again.status).toBe(200);
+    const { run } = await again.json() as { run: { id: string } };
+    expect(await (await prepare(run.id)).json()).toEqual({ translated: false, flagged: 0 });
+    expect(model.requests).toHaveLength(0);
+    expect(await tailored(docId)).toEqual(before);
+  });
+
+  it("leaves a copy alone when a step has already proposed something on it", async () => {
+    const { runId, docId } = await start();
+    const doc = await tailored(docId);
+    const review = { layout: { headline: { text: "Payroll Lead", inferred: false, reviewed: false } } };
+    expect(await repo().saveTailoredCv(docId, doc.version, { content: doc.content, review, score: null })).toBe("ok");
+    const before = await tailored(docId);
+    expect(await (await prepare(runId)).json()).toEqual({ translated: false, flagged: 0 });
+    expect(model.requests).toHaveLength(0);
+    expect(await tailored(docId)).toEqual(before);
+  });
+
   it("is not found for someone else's run", async () => {
     const { runId } = await start();
     expect((await prepare(runId, "token-b")).status).toBe(404);
