@@ -38,7 +38,7 @@ export function OrderSummary({ why, old, next, leftOut, linesOnly = false }: {
 }
 
 /** "Score 68 → 85", "Score stays at 85", or one number when the role had no score before. Nothing without a new one. */
-function ScoreLine({ before, after }: { before: number | null; after: number | null }) {
+export function ScoreLine({ before, after }: { before: number | null; after: number | null }) {
   if (after === null) return null;
   if (before !== null && before !== after) {
     return (
@@ -51,19 +51,26 @@ function ScoreLine({ before, after }: { before: number | null; after: number | n
   return <p className="od-score"><span className="rr-gain is-down">{t(before === null ? "enrich.order.score.only" : "enrich.order.score.same", { n: after })}</span></p>;
 }
 
-/** The role as it will read: its name, the score before and after, the new lines. A line the old role did not have word for word is in yellow. */
+/** The new lines as a list. A line the old role did not have word for word is in yellow. */
+export function NewLines({ old, next, locale }: { old: readonly string[]; next: readonly string[]; locale: Locale }) {
+  const had = new Set(old.map(squash));
+  return (
+    <ul lang={locale}>
+      {next.map((text, i) => <li key={i}>{had.has(squash(text)) ? text : <span className="rr-new">{text}</span>}</li>)}
+    </ul>
+  );
+}
+
+/** The role as it will read: its name, the score before and after, the new lines. */
 export function NewRoleSheet({ name, meta, old, next, locale, score }: {
   name: string; meta: string; old: readonly string[]; next: readonly string[]; locale: Locale; score: { before: number | null; after: number | null };
 }) {
-  const had = new Set(old.map(squash));
   return (
     <div className="rr-sheet">
       <p className="rr-sheet-title" lang={locale}>{name}</p>
       {meta && <p className="rr-sheet-meta" lang={locale}>{meta}</p>}
       <ScoreLine before={score.before} after={score.after} />
-      <ul lang={locale}>
-        {next.map((text, i) => <li key={i}>{had.has(squash(text)) ? text : <span className="rr-new">{text}</span>}</li>)}
-      </ul>
+      <NewLines old={old} next={next} locale={locale} />
     </div>
   );
 }

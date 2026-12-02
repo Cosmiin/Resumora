@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BRAIN_DUMP_QUESTION, CLEAR_AT, MAX_LONG_TEXT, PATH_BUDGET, answeredTopics, findGraded, fingerprint, gradedItems, newId, pickBudget, questionKey,
-  type BudgetItem, type Change, type CvContent, type HeldAsk, type Note, type RoleResult,
+  BRAIN_DUMP_QUESTION, CLEAR_AT, MAX_LONG_TEXT, PATH_BUDGET, answeredTopics, findGraded, fingerprint, gradedItems, needsOrder, newId, pickBudget, questionKey,
+  type BudgetItem, type Change, type CvContent, type HeldAsk, type Note, type RoleResult, type WholeRoleAnswer,
 } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
 import { ApiClientError } from "../../lib/api-error.ts";
@@ -12,13 +12,13 @@ import type { Via } from "./AnswerBox.tsx";
 import { BudgetStep } from "./BudgetStep.tsx";
 import { EndStep, type HeldChange } from "./EndStep.tsx";
 import { FactsStep } from "./FactsStep.tsx";
+import { OrderStep, type ReviewItem } from "./OrderStep.tsx";
 import { PrepRing, type PrepRow } from "./PrepRing.tsx";
-import { checkChanges, getSkillSuggestions, placeAnswersOnCv, reportFailure, type SkillSuggestion } from "./enrich-api.ts";
+import { checkChanges, getSkillSuggestions, orderRole, placeAnswersOnCv, reportFailure, type SkillSuggestion } from "./enrich-api.ts";
 import { PATH_PARALLEL, createLimiter, prepareRoleChanges, toChanges, type Limiter } from "./prepare.ts";
 import type { Prepared } from "./prepared.ts";
 import { ScoreRows } from "./ScoreRows.tsx";
 import { PathScreen } from "./SectionSuggest.tsx";
-import { ShapeStep, hasShapeWork, type ShapeDone } from "./ShapeStep.tsx";
 import { ToolsStep } from "./ToolsStep.tsx";
 import type { RoleScoreState } from "./useRoleScores.ts";
 
@@ -28,7 +28,7 @@ type Props = {
   scores: Map<string, RoleScoreState>;
   waitForSave(): Promise<void>;
   onClose(): void;
-  /** Puts a predicted score (after Shape, after preparing) in place at once, so no score call is needed after saving. */
+  /** Puts a predicted score (of an approved role, of a placed fact) in place at once, so no score call is needed after saving. */
   onScore?(result: RoleResult): void;
   /** Leaves the path for the CV's download page. */
   onDownload?(): void;
@@ -79,8 +79,9 @@ export function roleMeta(item: { company: string; startDate: string; endDate: st
 const pending = (s: RoleScoreState | undefined) => !s || s.state === "scoring" || s.state === "previous";
 
 type Stage =
-  | { kind: "start" } | { kind: "shape" } | { kind: "shaping" } | { kind: "tools" } | { kind: "budget"; items: BudgetItem[] }
-  | { kind: "preparing" } | { kind: "facts"; items: HeldChange[]; failed: boolean } | { kind: "placing" }
+  | { kind: "start" } | { kind: "tools" } | { kind: "budget"; items: BudgetItem[] }
+  | { kind: "preparing" } | { kind: "review"; items: ReviewItem[]; held: HeldChange[]; failed: boolean }
+  | { kind: "facts"; items: HeldChange[]; failed: boolean } | { kind: "placing" }
   | { kind: "end"; held: HeldChange[]; failed: boolean };
 
 /**
@@ -110,10 +111,11 @@ function withPlaced(changes: readonly Change[], placed: readonly Change[]): Chan
 const END_WAIT_MS = 20000;
 
 /**
- * The short enrichment path (owner, 17 Nov 2026; score/9 on 19 Nov): the CV's score, then Shape (merges the person
- * confirms), the tools per role, the questions worth the most across the CV, each role
- * prepared as soon as it has its answers and put straight on the CV, and the end with the score again. A change that would lower a role's
- * score is held and shown at the end with Add anyway. Answers are saved as role notes as they are given.
+ * The short enrichment path (owner, 17 Nov 2026; score/9 on 19 Nov; the whole role on 2 Dec): the CV's score, the
+ * tools per role, the questions worth the most across the CV, each role prepared as soon as it has its answers and
+ * read as a whole, then one screen with every changed role to approve, and the end with the score again. Nothing
+ * prepared goes onto the CV before that screen. A line change that would lower a role's score is held and asked about
+ * after the approval. Answers are saved as role notes as they are given.
  */
 export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownload, onScore, prepared, autoStart = false }: Props) {
   const [stage, setStage] = useState<Stage>({ kind: "start" });
@@ -132,8 +134,6 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
   const latestScores = useRef(scores);
   const endShown = useRef(false);
   useEffect(() => { latest.current = cv; latestScores.current = scores; });
-  // Shape's merges are checked and put on the CV while the tools are answered; the questions wait for it.
-  const [shapeBusy, setShapeBusy] = useState(false);
 
   const graded = gradedItems(cv);
   const weights = strengthWeights(cv);
@@ -193,23 +193,27 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
   };
 
   /**
-   * This round's preparing: one limit for the whole CV, each role's task once it has started, and what came of them.
+   * This round's preparing: one limit for the whole CV, each role's task once it has started, and what came of them
+   * (items: what each changed role would get, shown for approval; held: line changes that wait for a question).
    * A role is prepared as soon as it has everything it will get this round (owner, 27 Nov 2026): one with no question
    * when the questions start, one with questions when the person leaves it, the rest when the questions end. So the
    * wait at the end is only for what is still running.
    */
-  const prep = useRef<{ limit: Limiter; tasks: Map<string, Promise<void>>; held: HeldChange[]; failed: boolean }>(
-    { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), held: [], failed: false });
+  const prep = useRef<{ limit: Limiter; tasks: Map<string, Promise<void>>; items: ReviewItem[]; held: HeldChange[]; failed: boolean }>(
+    { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: false });
   const newRound = () => {
-    prep.current = { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), held: [], failed: false };
+    prep.current = { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: false };
     setRows([]);
   };
 
   /**
    * One role, once per round: its changes from what it got in this round and its weak lines, then the facts its answers
-   * still lack placed on the page, then the check (what would lower the score held, the new score predicted), then
-   * straight onto the CV. A failed check leaves that role as it is; an outdated one (409) puts its changes on the CV
-   * without a prediction, and the normal score runs. A role with no answer and no weak line is left alone.
+   * still lack placed on the page, then the role read as a whole (each fact once, at most four lines, not a lower
+   * score). When that gives a role, its change set is the role's item for the approval screen. When it does not, the
+   * line changes are checked as before (what would lower the score held, the new score predicted) and the kept ones
+   * are the item. Nothing goes onto the CV here. A failed check leaves that role as it is; an outdated one (409)
+   * keeps its changes without a prediction, and the normal score runs once they are approved. A role with no answer,
+   * no weak line, at most four lines and no repeated line is left alone.
    */
   const prepareRole = (roleId: string): Promise<void> => {
     const p = prep.current;
@@ -222,7 +226,7 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
     const g = got.current.get(roleId);
     const first = findGraded(latest.current, roleId)?.item;
     const weak = (scoreNow()?.bullets ?? []).some((b) => b.score < CLEAR_AT);
-    if (!first || !((g?.facts ?? false) || weak)) {
+    if (!first || !((g?.facts ?? false) || weak || needsOrder(first, scoreNow()))) {
       const nothing = Promise.resolve();
       p.tasks.set(roleId, nothing);
       return nothing;
@@ -251,17 +255,33 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
             .then((a) => a.changes).catch((err: unknown) => { roleFailed = true; reportFailure("use-answers", roleId, err); return []; });
           changes = withPlaced(changes, placed);
         }
-        if (changes.length) {
+        // The role read as a whole, when the round changed a line, or the role has more than four lines or repeats itself.
+        let order: WholeRoleAnswer | undefined;
+        let linesOnly = false;
+        if (changes.length > 0 || needsOrder(item, result)) {
+          try {
+            order = await p.limit(() => orderRole({ roleId, fingerprint: print, changes, questions }));
+            // "nothing": the role is fine as the line changes leave it. Anything else not ok: it could not be put in order.
+            linesOnly = !order.ok && order.reason !== "nothing";
+          } catch (err) {
+            linesOnly = true;
+            // An outdated role (409) is no fault of the step: the line changes below meet the same answer.
+            if (!(err instanceof ApiClientError && err.status === 409)) reportFailure("whole-role", roleId, err);
+          }
+        }
+        const before = result?.score ?? null;
+        if (order?.ok && order.changes.length > 0) {
+          p.items.push({ roleId, changes: order.changes, whole: true, linesOnly: false, why: order.why, leftOut: order.leftOut, before: order.before, result: order.result });
+        } else if (changes.length) {
           try {
             const answer = await p.limit(() => checkChanges({ roleId, fingerprint: print, changes, hold: true }));
             const kept = changes.filter((c) => answer.kept.includes(c.id));
-            if (kept.length) dispatch({ type: "applyRoleChanges", roleId, changes: kept });
-            onScore?.(answer.result);
+            if (kept.length) p.items.push({ roleId, changes: kept, whole: false, linesOnly, why: "", leftOut: [], before, result: answer.result });
             p.held.push(...answer.held.map((change) => ({
               roleId, change, ask: answer.asks.find((a) => a.changeId === change.id), better: answer.better.find((b) => b.changeId === change.id)?.text,
             })));
           } catch (err) {
-            if (err instanceof ApiClientError && err.status === 409) dispatch({ type: "applyRoleChanges", roleId, changes });
+            if (err instanceof ApiClientError && err.status === 409) p.items.push({ roleId, changes, whole: false, linesOnly, why: "", leftOut: [], before });
             else { roleFailed = true; reportFailure("check-changes", roleId, err); }
           }
         }
@@ -278,51 +298,32 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
     // A new round: its end waits for its own scores.
     endShown.current = false;
     setTimedOut(false);
-    const mine = ++round.current;
+    round.current += 1;
     setSkills(null);
     setStage({ kind: "preparing" });
     const p = prep.current;
     for (const { item } of gradedItems(latest.current)) void prepareRole(item.id);
     await Promise.all(p.tasks.values());
-    // Every held line comes before the scores (owner, 25 Nov 2026): its question, its better version, or the line itself.
     facts.current = { chain: Promise.resolve(), failed: [] };
-    setStage(p.held.length ? { kind: "facts", items: p.held, failed: p.failed } : { kind: "end", held: [], failed: p.failed });
-    // The server reads the saved CV, so this round's lines are saved first. A failure shows no block (owner's call 5).
+    // Every changed role is shown once before anything goes onto the CV (owner, 2 Dec 2026), in the CV's order.
+    const place = new Map(gradedItems(latest.current).map(({ item }, i) => [item.id, i]));
+    const items = [...p.items].sort((a, b) => (place.get(a.roleId) ?? 0) - (place.get(b.roleId) ?? 0));
+    if (items.length) setStage({ kind: "review", items, held: p.held, failed: p.failed });
+    else afterReview(p.held, p.failed);
+  };
+
+  /**
+   * After the approval (or with nothing to approve): every held line comes before the scores (owner, 25 Nov 2026), its
+   * question, its better version, or the line itself; then the end. The skills are asked for now, since the server
+   * reads the saved CV and this round's lines are saved first. A failure shows no block (owner's call 5).
+   */
+  const afterReview = (held: HeldChange[], failed: boolean) => {
+    const mine = round.current;
+    setStage(held.length ? { kind: "facts", items: held, failed } : { kind: "end", held: [], failed });
     void waitForSave().catch(() => undefined).then(() => getSkillSuggestions())
       .then((answer) => { if (round.current === mine) setSkills(answer.suggestions); })
       .catch(() => undefined);
   };
-
-  /**
-   * Shape's merges and reorders, per role: checked first (only the merged lines graded, nothing held), then put on the
-   * CV, then the predicted score put in place. A failed or outdated check still puts them on the CV; the normal score
-   * runs. The tools screen shows at once (owner, 27 Nov 2026): the check runs behind it, and only the questions,
-   * which are picked from the new scores, wait for it.
-   */
-  const shaped = (list: ShapeDone) => {
-    setStage({ kind: "tools" });
-    if (!list.length) return;
-    setShapeBusy(true);
-    void (async () => {
-      await waitForSave().catch(() => undefined);
-      const now = latest.current;
-      await Promise.all(list.map(async ({ roleId, changes }) => {
-        const item = findGraded(now, roleId)?.item;
-        if (!item) return;
-        const result = await checkChanges({ roleId, fingerprint: fingerprint(item, now.locale), changes, hold: false })
-          .then((a) => a.result).catch(() => undefined);
-        dispatch({ type: "applyRoleChanges", roleId, changes });
-        if (result) onScore?.(result);
-      }));
-      setShapeBusy(false);
-    })();
-  };
-  // The tools are done but Shape's check is not: the questions start in the render that has its scores.
-  const waitingForShape = stage.kind === "shaping" && !shapeBusy;
-  useEffect(() => {
-    if (waitingForShape) void waitForSave().catch(() => undefined).then(toBudget);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waitingForShape]);
 
   /**
    * A held line one fact away (score/12): the answer is saved as a role note like any other, then placed on that line
@@ -360,11 +361,11 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
     if (enriched) dispatch({ type: "markEnriched", at: new Date().toISOString() });
   }, [enriched, dispatch]);
 
-  /** Leaves the start: the scores of this round's "before", then Shape if any role needs it, else the tools. */
+  /** Leaves the start: the scores of this round's "before", then the tools. */
   const begin = () => {
     markBefore();
     got.current = new Map();
-    setStage({ kind: hasShapeWork(cv, scores) ? "shape" : "tools" });
+    setStage({ kind: "tools" });
   };
   const starting = autoStart && stage.kind === "start" && settled;
   useEffect(() => {
@@ -400,17 +401,6 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
       </div>,
     );
   }
-  if (stage.kind === "shape") {
-    return screen(<ShapeStep cv={cv} scores={scores} onDone={shaped} />);
-  }
-  if (stage.kind === "shaping") {
-    return screen(
-      <div className="fm-working" role="status">
-        <span className="fm-dots" aria-hidden="true"><i /><i /><i /></span>
-        <h2 className="fm-q" id="fm-step-title" tabIndex={-1}>{t("enrich.path.shape.saving")}</h2>
-      </div>,
-    );
-  }
   if (stage.kind === "tools") {
     return screen(
       <ToolsStep cv={cv} prepared={prepared?.tools} onDone={(notes) => {
@@ -418,8 +408,7 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
           dispatch({ type: "setNote", roleId, note });
           gotFor(roleId, note.question);
         }
-        if (shapeBusy) setStage({ kind: "shaping" });
-        else void waitForSave().catch(() => undefined).then(toBudget);
+        void waitForSave().catch(() => undefined).then(toBudget);
       }} />,
     );
   }
@@ -439,6 +428,21 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
         }}
         onRoleDone={(roleId) => void prepareRole(roleId)}
         onDone={() => void finishRound()} />,
+    );
+  }
+  if (stage.kind === "review") {
+    const { items, held, failed } = stage;
+    return screen(
+      <OrderStep cv={cv} items={items} onDone={(declined) => {
+        // "Looks good": each role not set aside gets its changes, and the score predicted for them is put in place.
+        for (const item of items) {
+          if (declined.has(item.roleId)) continue;
+          dispatch({ type: "applyRoleChanges", roleId: item.roleId, changes: item.changes });
+          if (item.result) onScore?.(item.result);
+        }
+        // A role that stays as it was is not asked about its held lines either.
+        afterReview(held.filter((h) => !declined.has(h.roleId)), failed);
+      }} />,
     );
   }
   if (stage.kind === "facts") {

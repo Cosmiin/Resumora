@@ -361,6 +361,13 @@
 .od-note { max-width: 60ch; margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-field); background: var(--color-paper-veil); }
 .rr-sheet.od-was { margin-top: calc(-1 * var(--space-2)); background: var(--color-paper-veil); box-shadow: none; color: var(--color-muted); }
 .od-was-title { font-size: var(--text-small); font-weight: var(--weight-bold); }
+/* The path's approval screen: one card per changed role; its lines open on request, and a role can stay as it was. */
+.od-card .od-score { margin: var(--space-1) 0 var(--space-2); }
+.od-card .od-sum { margin-top: 0; }
+.od-card.is-out { background: var(--color-paper-veil); box-shadow: none; }
+.od-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.od-compare { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.od-compare .rr-sheet { margin: 0; padding: var(--space-4); border: 1px solid var(--color-line); box-shadow: none; }
 @media (max-width: 600px) {
   .rr-card { padding: var(--space-5); }
   .rr-card .rr-actions { justify-self: stretch; }
