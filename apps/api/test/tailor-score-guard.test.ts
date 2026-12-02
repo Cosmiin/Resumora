@@ -100,7 +100,8 @@ describe("the tailored match is steady", () => {
   });
 
   it("takes the model's level only when the Base score holds none (a score stored before levels were kept)", async () => {
-    const { cvSeniority: _dropped, ...old } = scoreOf(baseLabels);
+    const old: Partial<MatchScore> = { ...scoreOf(baseLabels) };
+    delete old.cvSeniority;
     const { runId } = await start(old as MatchScore);
     replies = [{ labels: baseLabels, cvSeniority: "junior" }];
     expect((await finish(runId)).score.cvSeniority).toBe("junior");

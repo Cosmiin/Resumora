@@ -35,7 +35,11 @@ export function Insights({ base, final, job, cv }: Props) {
     return keyword.state === "partly" ? t("tailor.learn.partly", { where: at ?? t("tailor.learn.onCv") }) : at ?? t("tailor.learn.onCv");
   };
   const need = (step: RaiseStep) => t(step.need === "must" ? "tailor.learn.must" : step.need === "nice" ? "tailor.learn.nice" : "tailor.learn.keyword");
-  const todo = (step: RaiseStep) => t(step.state === "missing" ? "tailor.learn.doMissing" : step.state === "guess" ? "tailor.learn.doGuess" : "tailor.learn.doPartly");
+  // What to do names the place on the CV: a language goes under Languages, a diploma or certificate under Education.
+  const todo = (step: RaiseStep) => t(step.state === "guess" ? "tailor.learn.doGuess"
+    : step.category === "language" ? "tailor.learn.doLanguage"
+    : step.category === "education" || step.category === "certification" ? "tailor.learn.doEducation"
+    : step.state === "missing" ? "tailor.learn.doMissing" : "tailor.learn.doPartly");
 
   return <div className="ui-sheet ui-stack tailor-learn">
     {(musts || nices || job.seniority !== "unknown") && <section aria-labelledby={`${id}-asks`} className="ui-stack ui-stack--s">

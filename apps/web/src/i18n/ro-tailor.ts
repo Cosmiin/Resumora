@@ -157,6 +157,8 @@ export const tailorRo: Record<FlowKey, string> = {
   "tailor.learn.keyword": "Cuvânt-cheie",
   "tailor.learn.doMissing": "Nu apare în CV. Dacă e adevărat pentru tine, spune-o în răspunsuri sau scrie-o în rolul în care ai făcut asta. Dacă nu e, las-o deoparte.",
   "tailor.learn.doPartly": "Apare doar parțial. Spune-o limpede în rolul în care ai făcut asta, cu vorbele din anunț.",
+  "tailor.learn.doLanguage": "CV-ul nu arată limba aceasta la nivelul cerut. Dacă e adevărat pentru tine, adaugă limba și nivelul tău la Limbi străine. Dacă nu e, las-o deoparte.",
+  "tailor.learn.doEducation": "CV-ul nu arată asta pe deplin. Dacă o ai, scrie-o la Studii sau Certificări așa cum o numește anunțul. Dacă nu, las-o deoparte.",
   "tailor.learn.doGuess": "CV-ul doar lasă să se înțeleagă asta. Dacă e adevărat, confirmă la verificare sau scrie-o direct.",
   "tailor.changes.why": "Acum cu vorbele din anunț: {list}",
   "tailor.changes.whySkill": "Cuvânt-cheie din anunț",

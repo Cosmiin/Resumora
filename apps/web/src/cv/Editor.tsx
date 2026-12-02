@@ -429,7 +429,7 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
       )}
       {pathOpen && !focusTarget && !historyOpen && !isTailored && (
         <EnrichPath cv={content} dispatch={dispatch} scores={roleScores.scores} waitForSave={waitForSave} onClose={closePath} onScore={roleScores.put} prepared={prepared} autoStart={pathFromImport}
-          onDownload={() => void waitForSave().then(() => { closePath(); void navigate("/cv/export"); })} />
+          onDownload={() => void waitForSave().then(() => { closePath(); void navigate("/cv/export"); }).catch(() => undefined)} />
       )}
       {/* A whole role to improve gets the run of questions; one bullet (✨) and "Make it stand out" keep the short flow. */}
       {/* A project gets its own short flow instead of the role run. */}

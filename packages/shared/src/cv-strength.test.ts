@@ -34,7 +34,8 @@ describe("criteriaOf", () => {
   it("has nothing to say without graded lines, and reads an older result without a length grade as short enough", () => {
     expect(criteriaOf([])).toBeNull();
     expect(criteriaOf([result("r1", null, [])])).toBeNull();
-    const { concise: _, ...graded } = line("a", 60, ["specific", "specific", "partial", "missing", "specific"]);
+    const graded: RoleResult["bullets"][number] = line("a", 60, ["specific", "specific", "partial", "missing", "specific"]);
+    delete graded.concise;
     const old = result("r1", 60, [graded]);
     expect(criteriaOf([old])!.concise).toBe(100);
   });

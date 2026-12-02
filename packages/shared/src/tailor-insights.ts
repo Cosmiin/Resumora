@@ -58,6 +58,8 @@ export type RaiseStep = {
   need: "must" | "nice" | "keyword";
   /** The ad's own words. */
   text: string;
+  /** A requirement's kind of thing (a language, a diploma, a skill…), which says where on the CV it belongs. */
+  category?: JobExtraction["requirements"][number]["category"];
   /** missing: not on the CV. partly: shown only in part. guess: rests on a guess the person has not confirmed. */
   state: "missing" | "partly" | "guess";
   /** What the match gains once the CV fully shows this one thing, by the score's own formula. */
@@ -84,6 +86,7 @@ export function raiseSteps(score: MatchScore, job: JobExtraction): RaiseStep[] {
     const shown = score.labels.map((item) => (item === label ? { ...item, status: "met" as const, inferred: false } : item));
     return [{
       ref: label.ref, need: requirement ? (requirement.kind === "must" ? "must" : "nice") : "keyword", text,
+      ...(requirement ? { category: requirement.category } : {}),
       state: label.status === "missing" ? "missing" : label.inferred ? "guess" : "partly", points: total(shown) - now,
     }];
   });

@@ -150,6 +150,8 @@ export const tailorEn = {
   "tailor.learn.keyword": "Keyword",
   "tailor.learn.doMissing": "Not on your CV. If it is true for you, say so in your answers or write it into the role where you did it. If it is not, leave it out.",
   "tailor.learn.doPartly": "Shown only in part. Say it plainly in the role where you did it, in the ad's words.",
+  "tailor.learn.doLanguage": "Your CV does not show this language at the level asked. If it is true for you, add the language and your level under Languages. If it is not, leave it out.",
+  "tailor.learn.doEducation": "Your CV does not fully show this. If you have it, write it under Education or Certifications the way the ad names it. If you do not, leave it out.",
   "tailor.learn.doGuess": "Your CV hints at it but does not say it. If it is true, confirm it in the review or write it in.",
   "tailor.changes.why": "Now in the ad's words: {list}",
   "tailor.changes.whySkill": "A keyword from the ad",

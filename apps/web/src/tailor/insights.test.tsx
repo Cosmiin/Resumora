@@ -59,10 +59,12 @@ describe("what the person learns after a tailoring", () => {
     // The must-have that is not shown at all caps the match, so it leads.
     expect(steps[0]).toHaveTextContent("English at B2 level.");
     expect(steps[0]).toHaveTextContent("Must-have");
-    expect(steps[0]).toHaveTextContent("Not on your CV. If it is true for you, say so in your answers");
+    // What to do names the place on the CV: a language goes under Languages, a certificate under Education or Certifications.
+    expect(steps[0]).toHaveTextContent("If it is true for you, add the language and your level under Languages.");
     expect(steps[0]!.textContent).toMatch(/^\+\d+/);
     const texts = steps.map((step) => step.textContent ?? "");
-    expect(texts.some((text) => text.includes("ISTQB certificate") && text.includes("Shown only in part"))).toBe(true);
+    expect(texts.some((text) => text.includes("ISTQB certificate") && text.includes("write it under Education or Certifications"))).toBe(true);
+    expect(texts.some((text) => text.includes("SQL") && text.includes("Not on your CV. If it is true for you, say so in your answers"))).toBe(true);
     expect(texts.some((text) => text.includes("Cypress") && text.includes("Keyword") && text.includes("Your CV hints at it"))).toBe(true);
     // Five at most; the rest are counted.
     expect(steps).toHaveLength(5);

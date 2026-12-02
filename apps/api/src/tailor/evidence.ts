@@ -72,14 +72,25 @@ const LEVEL_WORDS: [string[], number][] = [
   [["a2", "elementary", "elementar", "elementara", "basic", "de baza"], 1],
   [["a1", "beginner", "incepator", "incepatoare"], 0],
 ];
-/** Every level a text names, as ranks. */
-function levelsIn(text: string): number[] {
+/**
+ * Level words that are ordinary words in an ad's sentence ("pentru un mediu internațional", "a medium-sized team").
+ * In a sentence they name a level only next to the word for level ("nivel mediu", "medium level").
+ */
+const LOOSE_WORDS = new Set(["mediu", "medie", "medium"]);
+const LEVEL_BEFORE = /(nivel|nivelul|level)\s*:?\s*$/;
+const LEVEL_AFTER = /^\s*(nivel|level)/;
+/**
+ * Every level a text names, as ranks. `sentence` is for an ad's requirement, where a loose word counts only next to
+ * the word for level; a CV's level field is read whole.
+ */
+function levelsIn(text: string, sentence = false): number[] {
   let rest = fold(text);
   const found: number[] = [];
   for (const [words, rank] of LEVEL_WORDS) {
     for (const word of words) {
       const at = wordAt(rest, word);
       if (at < 0) continue;
+      if (sentence && LOOSE_WORDS.has(word) && !LEVEL_BEFORE.test(rest.slice(0, at)) && !LEVEL_AFTER.test(rest.slice(at + word.length))) continue;
       found.push(rank);
       rest = `${rest.slice(0, at)}${" ".repeat(word.length)}${rest.slice(at + word.length)}`;
     }
@@ -111,7 +122,7 @@ const namesOf = (language: string): string[] => LANGUAGES.find((names) => names.
  * for, partial when it is below. Null otherwise: the model's label stands.
  */
 export function languageLevel(requirement: string, languages: CvContent["languages"]): { status: "met" | "partial"; evidence: string } | null {
-  const asked = levelsIn(requirement);
+  const asked = levelsIn(requirement, true);
   if (asked.length === 0) return null;
   const text = fold(requirement);
   const named = LANGUAGES.filter((names) => names.some((name) => wordAt(text, name) >= 0));

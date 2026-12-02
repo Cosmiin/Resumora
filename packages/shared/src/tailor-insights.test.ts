@@ -67,7 +67,9 @@ describe("raiseSteps", () => {
     expect(steps.map((step) => [step.ref, step.need, step.state])).toEqual([
       ["r1", "must", "missing"], ["r0", "must", "partly"], ["k:Postman", "keyword", "missing"], ["k:Cypress", "keyword", "guess"],
     ]);
-    expect(steps[0]).toMatchObject({ text: "Postman" });
+    expect(steps[0]).toMatchObject({ text: "Postman", category: "skill" });
+    // A keyword is not a requirement: it has no category.
+    expect(steps[2]!.category).toBeUndefined();
     // Each step's points are what the total gains when that one label alone becomes fully shown.
     for (const step of steps) {
       const with_ = score(labels.map((item) => (item.ref === step.ref ? { ...item, status: "met" as const, inferred: false, evidence: "x" } : item)));
