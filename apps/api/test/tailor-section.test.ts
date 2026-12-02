@@ -234,9 +234,16 @@ describe("section pass", () => {
     expect(body.proposals[0]).toMatchObject({ itemId: "new-skill", reason: "Shown in: Payroll Officer · Acme" });
     expect(body.proposals[1]).not.toHaveProperty("reason");
     const system = JSON.stringify(model.requests[0]);
-    expect(system).toContain("at most 3 words");
+    expect(system).toContain("a noun of 1 to 3 words");
     expect(system).toContain("reason");
     expect(system).not.toContain("\"default\"");
+  });
+
+  it("keeps a new skill's group as its field, and sends a field that names no group to technical", async () => {
+    replies = [proposals({ itemId: "new-skill", field: "professionalSkills", text: "Payroll", inferred: true, reason: "Shown in: Payroll Officer · Acme" } as ModelProposal,
+      { itemId: "new-skill", field: "skill", text: "Payroll runs", inferred: true, reason: "Shown in: Payroll Officer · Acme" } as ModelProposal)];
+    const body = await (await runSection("skills")).res.json() as { proposals: Proposal[] };
+    expect(body.proposals.map((p) => [p.text, p.field])).toEqual([["Payroll", "professionalSkills"], ["Payroll runs", "technicalSkills"]]);
   });
 
   it("refuses a section that isn't the current step, and a finished run, without calling the model", async () => {

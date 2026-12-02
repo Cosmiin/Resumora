@@ -142,6 +142,13 @@ describe("/v1/enrich", () => {
     });
   });
 
+  it("POST /skills drops a suggestion the CV lists under another spelling", async () => {
+    await savedCv.save({ ...emptyCv("en"), experience: [role], professionalSkills: [{ id: "s1", name: "Employment-Contracts" }] }, 1);
+    model = fakeModel(() => ({ suggestions: [{ name: "employment contracts", group: "professionalSkills", evidence: ["employment contracts"] }], sort: [] }));
+    const res = await app.request("/v1/enrich/skills", { method: "POST", headers: auth });
+    expect(await res.json()).toEqual({ suggestions: [], sort: [] });
+  });
+
   it("413 content_too_large for a 20 KB body, before any repo or model call", async () => {
     const big = JSON.stringify({ roleId: role.id, fingerprint: fp, pad: "x".repeat(20 * 1024) });
     const declared = await app.request("/v1/enrich/score", {

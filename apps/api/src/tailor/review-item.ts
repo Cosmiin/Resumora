@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sameSkill } from "../skill-name.ts";
 import { applyGuesses, CvContentSchema, isLightTailorSection, MAX_TEXT, scoredItems, type CvContent, type LightTailorSection, type SectionKey, type TailoredCv, type TailorSection } from "@resumora/shared";
 import { ApiError } from "../errors.ts";
 import { withHeadline, type ItemReview } from "./accept.ts";
@@ -86,10 +87,10 @@ export async function reviewItem(tailor: TailorRepo, id: string, body: ReviewIte
   } else if (body.key.startsWith("new-skill:")) {
     const name = item.text.trim().toLowerCase();
     const lists = [content.technicalSkills, content.professionalSkills];
-    const skill = lists.flatMap((list) => list).find((s) => s.name.trim().toLowerCase() === name);
+    const skill = lists.flatMap((list) => list).find((s) => sameSkill(s.name) === sameSkill(name));
     if (body.action !== "keep" && !skill) throw changed();
     // A skill the Base CV already has isn't new: Remove leaves it in place.
-    const inBase = [...doc.baseSnapshot.technicalSkills, ...doc.baseSnapshot.professionalSkills].some((s) => s.name.trim().toLowerCase() === name);
+    const inBase = [...doc.baseSnapshot.technicalSkills, ...doc.baseSnapshot.professionalSkills].some((s) => sameSkill(s.name) === sameSkill(name));
     if (body.action === "remove" && !inBase) for (const list of lists) list.splice(0, list.length, ...list.filter((s) => s !== skill));
     if (body.action === "edit") skill!.name = text;
   } else if (body.key.startsWith(`${NEW_BULLET}:`)) {

@@ -247,6 +247,20 @@ describe("accept section", () => {
     expect(tailored().review).toMatchObject({ skills: { "new-skill:Payroll software": { kept: true, inferred: true, reason: "Shown in: Team Lead · Acme Payroll" } } });
   });
 
+  it("adds a new skill to the group its field names; an older \"name\" field goes to technical", async () => {
+    const runId = await start();
+    await accept(runId, "experience");
+    await run(runId, "skills",
+      { itemId: "new-skill", field: "professionalSkills", text: "Tax filing", inferred: true, reason: "Shown in: Team Lead · Acme Payroll" },
+      { itemId: "new-skill", field: "technicalSkills", text: "Payroll reports", inferred: true, reason: "Shown in: Team Lead · Acme Payroll" },
+      { itemId: "new-skill", field: "name", text: "Payroll software", inferred: true, reason: "Shown in: Team Lead · Acme Payroll" },
+      { itemId: "new-skill", field: "technicalSkills", text: "Ex-cel", inferred: true, reason: "Shown in: Team Lead · Acme Payroll" });
+    const keep = ["Tax filing", "Payroll reports", "Payroll software", "Ex-cel"].map((name) => ({ itemId: `new-skill:${name}`, keep: true }));
+    expect((await accept(runId, "skills", { inferred: keep })).status).toBe(200);
+    expect(tailored().content.professionalSkills.map((s) => s.name)).toContain("Tax filing");
+    expect(tailored().content.technicalSkills.map((s) => s.name)).toEqual(["Excel", "Payroll reports", "Payroll software"]);
+  });
+
   it("applies each summary guess on its own: removed, edited or left undecided (kept, unreviewed), one review item each", async () => {
     const runId = await start();
     for (const section of ["experience", "skills"]) await accept(runId, section);

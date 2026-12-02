@@ -1,4 +1,5 @@
 import { EnrichParseError, TOOLS_NOTE, type CvContent } from "@resumora/shared";
+import { sameSkill } from "../skill-name.ts";
 import { z } from "zod";
 import { AiInputRejectedError, AiOutputTooLongError, AiUnavailableError, callModel, type ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
@@ -56,8 +57,8 @@ export async function suggestSkills(deps: { cv: CvRepo; model: ModelDeps; userId
     .filter((f) => f.text !== "");
   if (fields.length === 0) return { suggestions: [], sort: [] };
 
-  const taken = new Set([...content.technicalSkills, ...content.professionalSkills, ...content.unclearSkills].map((s) => norm(s.name)));
-  const tools = confirmedTools(content).filter((t) => !taken.has(norm(t.name)));
+  const taken = new Set([...content.technicalSkills, ...content.professionalSkills, ...content.unclearSkills].map((s) => sameSkill(s.name)));
+  const tools = confirmedTools(content).filter((t) => !taken.has(sameSkill(t.name)));
 
   let answer: z.infer<typeof ModelSkillsSchema>;
   try {
@@ -77,13 +78,13 @@ export async function suggestSkills(deps: { cv: CvRepo; model: ModelDeps; userId
 
   const suggestions: SkillSuggestion[] = [];
   for (const t of tools) {
-    taken.add(norm(t.name));
+    taken.add(sameSkill(t.name));
     suggestions.push({ name: t.name, group: "technicalSkills", lines: t.lines, picked: true });
   }
   let found = 0;
   for (const s of answer.suggestions) {
     if (found === MAX_SUGGESTIONS) break;
-    const name = norm(s.name);
+    const name = sameSkill(s.name);
     if (!name || taken.has(name)) continue; // empty, already listed, or the same as an earlier suggestion
     const lines: SkillLine[] = [];
     let ok = s.evidence.length > 0;

@@ -1,5 +1,6 @@
 import { notePeriod, type CvContent, type Experience, type Locale } from "@resumora/shared";
 import { languageInstruction } from "./prompts.ts";
+import { SKILL_GROUP_RULE, skillNameRule } from "../skill-name.ts";
 
 // Prompts for the skills route (the Skills panel and the end of an Enrich round). The group definitions are the ones in
 // packages/shared/src/cv.ts. Skills may be deduced from what the lines say (owner's picks, 22 Nov 2026); the code checks
@@ -7,18 +8,21 @@ import { languageInstruction } from "./prompts.ts";
 
 const BODY = `SKILL GROUPS
 
-- technicalSkills: named software, apps, platforms, systems, programming languages, equipment and technologies.
-- professionalSkills: work capabilities, methods, domain expertise, interpersonal and self-management skills. An activity, method or practice is professional ("recruitment", "onboarding", "KPI reviews"), never technical.
+${SKILL_GROUP_RULE}
+
+SKILL NAMES
+
+${skillNameRule("in the CV's language")}
 
 TASK
 
 1. suggestions: skills this person's roles show that their skills lists do not yet contain.
    - Deduce a skill from what the lines say the person did, not only from words they name. A skill may rest on one line or on several lines together.
    - Only what the person did themselves: never from a goal, a team's or the company's work, and never a level ("advanced", "expert") or a number of years.
-   - "name": the shortest, most recognisable name for the skill, the one CVs, job ads and ATS filters use, in the CV's language. Not a sentence, not the line reworded.
+   - "name": named by the rule under SKILL NAMES. Not the line reworded.
    - "evidence": a list of short exact quotes (copy each character for character), one from each line the skill rests on: a role's title, bullet or note answer.
    - "group" is technicalSkills or professionalSkills.
-   - One entry per skill. Do not suggest a skill already in any list, also under another name ("Recruiting" is "Recruitment"), or one under "Confirmed tools".
+   - One entry per skill. Do not suggest a skill already in any list or one under "Confirmed tools".
    - Suggest at most 15, the clearest first.
 2. sort: for each item in "To sort" that clearly belongs in a group, return { skillId, group }. Leave an item out when you cannot tell.
 
