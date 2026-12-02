@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { en, type MessageKey } from "./en.ts";
+import { ro } from "./ro.ts";
 import { uiEn } from "./en-ui.ts";
 import { getLanguage, setLanguage } from "./language.ts";
 import { uiRo } from "./ro-ui.ts";
@@ -19,8 +21,20 @@ describe("interface language", () => {
     expect(document.documentElement.lang).toBe("ro");
   });
 
-  it("falls back to English for copy Romanian doesn't have yet", () => {
-    expect(translate("ro", "app.loading")).toBe("Loading…");
+  it("has every text in Romanian too, none empty", () => {
+    expect(Object.keys(ro).sort()).toEqual(Object.keys(en).sort());
+    expect(Object.entries(ro).filter(([, text]) => text.trim() === "").map(([key]) => key)).toEqual([]);
+    expect(translate("ro", "app.loading")).toBe("Se încarcă…");
+  });
+
+  it("keeps the same {placeholders} in both languages", () => {
+    const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((hole) => hole[1]).sort();
+    const different = (Object.keys(en) as MessageKey[]).filter((key) => holes(en[key]).join() !== holes(ro[key]).join());
+    expect(different).toEqual([]);
+  });
+
+  it("writes Romanian with comma-below letters, never the cedilla ones", () => {
+    expect(Object.entries(ro).filter(([, text]) => /[şţŞŢ]/.test(text)).map(([key]) => key)).toEqual([]);
   });
 
   it("fills placeholders in either language", () => {

@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { providersFromEnv, type AiCallLog, type ModelDeps } from "../../src/ai/call-model.ts";
+import { promptVersions } from "../../src/prompts/registry.ts";
 import { runPair } from "../tailor/run.ts";
 import { reviewPairs } from "./pairs.ts";
 import { readable } from "./readable.ts";
@@ -27,6 +28,7 @@ it.skipIf(!!process.env.EVAL_PROBE)("tailors the picked pairs with real provider
   for (const pair of picked) pages.push(readable(pair!, await runPair(pair!, realModel)));
   const dir = join(import.meta.dirname, "../../node_modules/.cache/eval");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "review-trial.md"), pages.join("\n---\n\n"));
+  const versions = Object.entries(promptVersions()).map(([file, version]) => `${file} v${version}`).join(", ");
+  writeFileSync(join(dir, "review-trial.md"), `Prompt versions: ${versions}\n\n---\n\n${pages.join("\n---\n\n")}`);
   process.stdout.write(`Written: ${join(dir, "review-trial.md")}\n`);
 }, 40 * 60_000);

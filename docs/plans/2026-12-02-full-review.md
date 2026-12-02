@@ -301,33 +301,67 @@ deps: none
 size: 500
 ```
 
-## Task 6: prompts in one list, language rule, evaluation
+## Task 6: every prompt in one list, with a version
 
-Goal: `apps/api/src/prompts/registry.ts` lists every AI call (task, version, tier, token limit, what it returns, how
-it is checked, where its text lives). One shared language rule (natural professional Romanian, comma-below
-diacritics, names and tools unchanged, keywords in the ad's form) joins the prompts that write CV text.
-`apps/api/eval/review/` runs the current flow on 8 pairs (the six, plus a Romanian technical ad with English terms and
-a cross-language pair), checks the hard rules, keyword cover, invented facts, language and diacritics, time and
-cost, asks a judge model for quality and Romanian fluency, and writes a JSON and a Markdown report that can be
-compared with an earlier one.
+Already built in part 1 (Task 6a): the shared language rule (`apps/api/src/prompts/language.ts`) and the review eval
+(`apps/api/eval/review/`: reading trial and score probe on the six pairs plus the mixed-language and cross-language
+ones, with pages, lines per role, match before and after, invented facts, cedilla letters, time and cost per kind of
+call).
 
-Acceptance: a test that every `task:` in the code is in the registry; the review eval runs with the fake model in
-`npm test`; real-AI results old vs. new are in the report.
+Goal: `apps/api/src/prompts/registry.ts` lists every AI call the API makes (the task it is logged under, its flow,
+what it is for, the model tier that answers it, the files that hold its prompt text, how its answer is checked in
+code) and every prompt file with a version and the hash of its text. The prompt text stays next to the code that
+uses it; the list is the one place to see all of it. A prompt cannot change unnoticed: the test fails until the
+file's version is raised and its new hash is written. The review eval's report names the prompt versions it ran.
+`apps/api/eval/tailor/README.md` describes the run as it is now (prepare, the steps, the 2-page fit, one score) and
+how to run the review eval and the score probe.
+
+Rulings:
+- No judge model. The brief asks for an LLM judge "where useful"; a judge is one more paid call per pair and its
+  verdicts would need checking against a person's reading before they could gate anything. The review eval writes
+  every line before and after for a person to read, and the hard rules are checked in code. Listed as a next step.
+- The report stays Markdown (no JSON twin): runs are compared by reading two reports side by side.
+- The registry records the tier, not a token limit or a return shape: both live in the call itself and would be a
+  second copy to keep true.
+
+Acceptance (`apps/api/test/prompt-registry.test.ts`): the tasks in the list are exactly the tasks the code makes
+(found by scanning `apps/api/src`); every prompt file a task names exists and every listed file is named by a task;
+every file's hash matches its text, and the failure says to raise the version and gives the new hash.
 
 ```scope
-files: apps/api/src/tailor/section-prompts.ts, apps/api/src/tailor/translate-prompts.ts, apps/api/src/tailor/letter-prompts.ts, apps/api/package.json, package.json
-new_files: apps/api/src/prompts/registry.ts, apps/api/src/prompts/language.ts, apps/api/test/prompt-registry.test.ts, apps/api/eval/review/*
-deps: Task 2
-size: 500
+files: apps/api/eval/review/trial.eval.ts, apps/api/eval/tailor/README.md
+new_files: apps/api/src/prompts/registry.ts, apps/api/test/prompt-registry.test.ts
+deps: Task 6a
+size: 300
 ```
 
 ## Task 7: the interface in Romanian, everywhere
 
-Goal: every text of a screen in use has its Romanian; a test keeps the two languages level.
+Goal: every text of the interface has its Romanian, and the two languages cannot drift apart again.
+
+- 296 texts had no Romanian (the Base CV editor: fields, helper panel, version history, score pills and cards,
+  summary and skills tools): they are in `ro-enrich.ts` (the keys of `en-enrich.ts`) and `ro-core.ts` (the keys
+  `en.ts` defines itself).
+- `ro` is a full `Record<MessageKey, string>`: a text added in English without its Romanian no longer compiles.
+  `translate` has no fallback to English any more, because nothing can be missing.
+- Seen in the browser with made-up data and fixed: the reason next to a missing section ("Add your highest degree or
+  school.") came from shared code in English only. The reasons are interface copy now (`cv.why.*`, read through
+  `apps/web/src/cv/section-why.ts`) and left `packages/shared/src/categories.ts`. The day in version history
+  ("1 December") is written in the interface language.
+- One wording: the advice after tailoring names the section "Educație", as the CV's own heading does.
+
+Acceptance: `apps/web/src/i18n/t.test.ts`: Romanian has every key English has, none empty; the same
+`{placeholders}` in both languages; no cedilla letters (ş, ţ). `apps/web/src/cv/section-why.test.ts`: every
+section that can be flagged has a reason in both languages, the others none. `apps/web/src/cv/historyFormat.test.ts`:
+the month is named in the interface language.
+
+Not in this task (listed for the owner): warnings written by code at import ("Only the first 30 … were kept.", a CV
+in a third language) and the reason a CV cannot be saved are English only; the import warnings the model writes
+follow the CV's language, not the interface's. All are rare.
 
 ```scope
-files: apps/web/src/i18n/*
-new_files: apps/web/src/i18n/ro-enrich.ts, apps/web/src/i18n/ro-en.ts, apps/web/src/i18n/parity.test.ts
+files: apps/web/src/i18n/en.ts, apps/web/src/i18n/ro.ts, apps/web/src/i18n/t.ts, apps/web/src/i18n/t.test.ts, apps/web/src/i18n/ro-tailor.ts, apps/web/src/cv/edit/MissingBox.tsx, apps/web/src/cv/panel/Overview.tsx, apps/web/src/imports/ImportSummary.tsx, apps/web/src/cv/historyFormat.ts, packages/shared/src/categories.ts
+new_files: apps/web/src/i18n/ro-enrich.ts, apps/web/src/i18n/ro-core.ts, apps/web/src/cv/section-why.ts, apps/web/src/cv/section-why.test.ts, apps/web/src/cv/historyFormat.test.ts
 deps: Tasks 3, 4, 5 (their texts)
 size: 450
 ```

@@ -1,5 +1,6 @@
 import { CATEGORY, missingCategories, type ImportResult, type MoveTarget } from "@resumora/shared";
 import { t } from "../i18n/t.ts";
+import { sectionWhy } from "../cv/section-why.ts";
 import { HeadingMap } from "./HeadingMap.tsx";
 
 /** The details of an import: what was found, where each heading went, and what needs a look. */
@@ -37,7 +38,7 @@ export function ImportSummary(props: {
       {flags.length > 0 && (
         <section className="import-note import-note-flags">
           <h3>{t("import.missing.title")}</h3>
-          <ul>{flags.map((f) => <li key={f.key}><strong>{CATEGORY[f.key].label[cv.locale]}</strong> {CATEGORY[f.key].why}</li>)}</ul>
+          <ul>{flags.map((f) => <li key={f.key}><strong>{CATEGORY[f.key].label[cv.locale]}</strong> {sectionWhy(f.key, t)}</li>)}</ul>
         </section>
       )}
 

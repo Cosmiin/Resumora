@@ -7,7 +7,7 @@ import { publicEn } from "./en-public.ts";
 import { accountEn } from "./en-account.ts";
 import { basecvEn } from "./en-basecv.ts";
 
-/** All UI copy. Romanian: ro.ts. */
+/** All UI copy. Romanian: ro.ts (the keys defined here are in ro-core.ts); a key added here needs its Romanian too. */
 export const en = {
   "app.name": "Resumora",
   "app.loading": "Loading…",
@@ -52,6 +52,14 @@ export const en = {
   "cv.photo.square": "Square",
   "cv.photo.round": "Round",
   "cv.photo.remove": "Remove photo",
+
+  "cv.why.header": "The CV needs your name and email at the top.",
+  "cv.why.summary": "Recruiters read this first. Two to four sentences is enough.",
+  "cv.why.achievements": "Three to five results you are proud of make a strong opening.",
+  "cv.why.experience": "Add your roles, newest first.",
+  "cv.why.skills": "Most job filters match on skills.",
+  "cv.why.education": "Add your highest degree or school.",
+  "cv.why.languages": "Worth adding if you speak more than one language.",
 
 
 

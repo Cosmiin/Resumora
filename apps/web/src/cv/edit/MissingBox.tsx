@@ -1,5 +1,6 @@
 import { CATEGORY, type FlagLevel, type Locale, type SectionKey } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
+import { sectionWhy } from "../section-why.ts";
 
 type Props = {
   sectionKey: SectionKey;
@@ -11,7 +12,7 @@ type Props = {
 /** A dashed box where a section is missing: what it is, why it helps, and one button to add it. */
 export function MissingBox({ sectionKey, level, locale, onAdd }: Props) {
   const label = CATEGORY[sectionKey].label[locale];
-  const why = CATEGORY[sectionKey].why;
+  const why = sectionWhy(sectionKey, t);
   return (
     <div className={level === "tip" ? "ghost tip" : "ghost"} role="group" aria-label={label} data-missing={sectionKey}>
       <b>{label}</b>
