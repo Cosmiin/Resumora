@@ -353,6 +353,14 @@
 .rr-was s { text-decoration-color: var(--color-strike); }
 .rr-edit { display: grid; gap: var(--space-2); }
 .rr-edit textarea { width: 100%; box-sizing: border-box; padding: var(--space-3) var(--space-4); border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-field); background: var(--color-paper); color: var(--color-ink); font: inherit; resize: vertical; }
+/* The whole role, approved once: why it changed, the lines counted, what was left out; the old lines on request. */
+.od-sum { display: grid; gap: var(--space-2); max-width: 60ch; margin-top: var(--space-3); overflow-wrap: anywhere; }
+.od-why { font: 500 var(--text-coach-sm) / var(--leading-coach) var(--font-coach); color: var(--color-coach); }
+.od-count { font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+.od-left { color: var(--color-muted); }
+.od-note { max-width: 60ch; margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-field); background: var(--color-paper-veil); }
+.rr-sheet.od-was { margin-top: calc(-1 * var(--space-2)); background: var(--color-paper-veil); box-shadow: none; color: var(--color-muted); }
+.od-was-title { font-size: var(--text-small); font-weight: var(--weight-bold); }
 @media (max-width: 600px) {
   .rr-card { padding: var(--space-5); }
   .rr-card .rr-actions { justify-self: stretch; }

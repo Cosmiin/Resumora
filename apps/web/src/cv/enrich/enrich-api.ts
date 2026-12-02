@@ -30,6 +30,9 @@ import {
   type AchievementsAnswer,
   type RoleFactsAnswer,
   type RoleResult,
+  WholeRoleAnswerSchema,
+  type WholeRoleAnswer,
+  type WholeRoleBody,
 } from "@resumora/shared";
 import { ApiClientError, apiFetch, authedFetch, errorOf } from "../../lib/api.ts";
 import { reportError } from "../../lib/report-error.ts";
@@ -222,6 +225,14 @@ export function checkChanges(body: CheckChangesBody): Promise<CheckChangesAnswer
 /** Places the facts from this round's answers still missing from a role's page (score/9). Not `use…`: React would read it as a hook. */
 export function placeAnswersOnCv(body: UseAnswersBody): Promise<UseAnswersAnswer> {
   return apiFetch("/v1/enrich/use-answers", { method: "POST", json: body, schema: UseAnswersAnswerSchema });
+}
+
+/**
+ * The whole-role step, at the end of a role's questions: the role written as a whole (each fact once, three lines when
+ * it can, four at most), scored before it is shown. `ok` brings the change set that replaces the prepared changes.
+ */
+export function orderRole(body: WholeRoleBody): Promise<WholeRoleAnswer> {
+  return apiFetch("/v1/enrich/whole-role", { method: "POST", json: body, schema: WholeRoleAnswerSchema });
 }
 
 /**
