@@ -133,14 +133,16 @@ size: ~280 lines
 
 ## Task 5: The Shape step's code leaves
 ```
-files: apps/api/src/enrich/routes.ts, apps/api/src/enrich/routes.test.ts, apps/api/src/prompts/registry.ts, packages/shared/src/enrich-shape.ts, packages/shared/src/enrich-shape.test.ts, apps/web/src/cv/enrich/enrich-api.ts, apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts, apps/web/src/styles/focus.css, apps/api/eval/enrich/RESULTS.md
+files: apps/api/src/enrich/routes.ts, apps/api/src/enrich/routes.test.ts, apps/api/src/prompts/registry.ts, packages/shared/src/enrich-shape.ts, packages/shared/src/enrich-shape.test.ts, apps/web/src/cv/enrich/enrich-api.ts, apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts, apps/web/src/styles/focus.css, apps/api/eval/enrich/RESULTS.md, apps/web/src/cv/enrich/enrich-path.test.tsx, apps/web/src/lib/report-error.ts, apps/web/src/cv/enrich/ToolsStep.tsx, apps/web/src/cv/enrich/BudgetStep.tsx, apps/web/src/cv/enrich/OrderStep.tsx, apps/web/src/cv/enrich/order-step.test.tsx, apps/web/src/cv/enrich/budget-step.test.tsx, apps/web/src/cv/enrich/budget-review.test.tsx, apps/web/src/cv/enrich/path-steps.test.tsx
 new_files: none (deleted: apps/api/src/enrich/shape.ts, apps/api/src/enrich/shape.test.ts, apps/api/eval/enrich/shape.eval.ts, apps/web/src/cv/enrich/ShapeStep.tsx, apps/web/src/cv/enrich/shape-step.test.tsx)
 deps: 4
-size: ~40 lines changed, the rest deletions
+size: ~60 lines changed, the rest deletions
 ```
-**Goal.** Nothing calls the Shape step any more: its route, its prompt and task, its shared schemas and helpers (`ShapeBodySchema`, `ShapeAnswerSchema`, `needsShape`, `SHAPE_TARGET`, and `strongestFirst` if nothing else uses it), its screen, its texts (`enrich.path.shape.*`), its styles and its eval go. `keepsNumbers` and `applyChanges` stay.
+**Goal.** Nothing calls the Shape step any more: its route, its prompt and task, its shared schemas and helpers (`ShapeBodySchema`, `ShapeAnswerSchema`, `needsShape`, `SHAPE_TARGET`, and `strongestFirst` if nothing else uses it), its screen, its texts (`enrich.path.shape.*`), its styles (and the `.sh-error` entry in `report-error.ts`) and its eval go; the path test's mock loses `proposeShape`. `keepsNumbers` and `applyChanges` stay.
 
-**Acceptance tests.** `POST /v1/enrich/shape` answers 404; the registry test passes without `enrich_shape`; no source file mentions the removed names (a grep in the task's check); the whole suite, typecheck and lint pass.
+The path now has three steps, so its step labels follow (added 2 Dec 2026 while building: with Shape gone the first screen would read "Step 3 of 4"): the tools read "Step 1 of 3", the questions "Step 2 of 3", the approval screen "Step 3 of 3".
+
+**Acceptance tests.** `POST /v1/enrich/shape` answers 404; the registry test passes without `enrich_shape`; the tools, the questions and the approval screen show steps 1, 2 and 3 of 3; no source file mentions the removed names (a grep in the task's check); the whole suite, typecheck and lint pass.
 
 ## Task 6: The trial, as a repeatable eval
 ```
