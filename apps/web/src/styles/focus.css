@@ -61,7 +61,7 @@
 .fm-q { margin: 0 0 var(--space-5); max-width: 28ch; font: var(--weight-semibold) clamp(1.5rem, 2.6vw, 2rem) / 1.25 var(--font-coach); color: var(--color-coach); text-wrap: balance; }
 .fm-q.is-big { max-width: 22ch; font: var(--weight-display) var(--text-title) / var(--leading-tight) var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-ink); }
 .fm-q:focus { outline: none; }
-.fm-right > .fm-eyebrow, .fm-dump > .fm-eyebrow, .fm-describe > .fm-eyebrow, .fm-path-start > .fm-eyebrow { margin-bottom: var(--space-2); }
+.fm-right > .fm-eyebrow, .fm-dump > .fm-eyebrow, .fm-path-start > .fm-eyebrow { margin-bottom: var(--space-2); }
 .fm-hint { margin: 0 0 var(--space-5); max-width: 60ch; }
 .fm-note { margin: 0 0 var(--space-4); padding: 14px 18px; border-radius: var(--radius-block); background: var(--color-warn-soft); font-weight: var(--weight-semibold); }
 .fm-fine { margin-top: var(--space-2); font-size: var(--text-small); color: var(--color-muted); }
@@ -172,10 +172,6 @@
 .stand-out-hint { margin: 0; font-size: var(--text-small); font-weight: var(--weight-bold); color: #14553a; }
 
 /* How should we introduce this role? */
-.fm-describe-card { margin: 0 0 var(--space-4); padding: var(--space-6); max-width: 60ch; background: var(--color-paper); border-radius: var(--radius-sheet); box-shadow: var(--shadow-sheet); }
-.fm-describe-edit { display: block; width: 100%; max-width: 60ch; box-sizing: border-box; margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-field); background: var(--color-paper); color: var(--color-ink); font: inherit; resize: vertical; }
-.fm-describe-ats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); font-size: var(--text-small); color: var(--color-muted); }
-.fm-describe-ats .fm-chip { padding: 2px 12px; border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-pill); background: var(--color-paper); color: var(--color-ink); font-weight: var(--weight-semibold); }
 
 /* ── Screens of the path that have no role beside them ────────────────── */
 .fm-path-start { max-width: var(--fw); margin: var(--space-7) auto 0; }
@@ -328,9 +324,6 @@
 .ep-group[aria-expanded="true"]::after { content: " ▾"; }
 .ep-changes { margin: var(--space-3) 0 0; padding-left: var(--space-4); display: grid; gap: var(--space-3); }
 .rr-tidied { display: inline-block; margin-left: var(--space-2); font-size: var(--text-small); color: var(--color-muted); }
-.rr-guess { margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border-left: 3px solid var(--color-highlight); background: var(--color-paper-veil); }
-.rr-guess-label { margin: 0 0 var(--space-1); font-size: var(--text-small); color: var(--color-muted); }
-.rr-guess-text { margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
 .rr-aboutline { margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-4); border-left: 3px solid var(--color-highlight); background: var(--color-paper-veil); font-size: var(--text-small); overflow-wrap: anywhere; }
 .rr-num { margin: 0; font: var(--weight-display) 3rem / 1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .rr-card .rr-line { margin-top: 0; }

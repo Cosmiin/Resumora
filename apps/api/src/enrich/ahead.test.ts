@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CompaniesAnswerSchema, RoleResultSchema, ToolsAnswerSchema, emptyCv, fingerprint, type Experience } from "@resumora/shared";
+import { RoleResultSchema, ToolsAnswerSchema, emptyCv, fingerprint, type Experience } from "@resumora/shared";
 import { createApp } from "../app.ts";
 import { memoryCvRepo } from "../cv/memory-repo.ts";
 import { memoryImports } from "../imports/memory-repo.ts";
@@ -107,17 +107,7 @@ describe("POST /v1/enrich/score with an importId", () => {
   });
 });
 
-describe("POST /v1/enrich/companies and /tools with an importId", () => {
-  it("companies reads the import's companies, not the saved CV's", async () => {
-    answer = () => ({ companies: [{ key: "robert half", proposal: "Staffing and recruitment firm." }] });
-    const res = await post("companies", { importId: IMPORT_ID });
-    expect(res.status).toBe(200);
-    expect(CompaniesAnswerSchema.parse(await res.json()).companies).toEqual([{ key: "robert half", proposal: "Staffing and recruitment firm." }]);
-    const sent = JSON.stringify(model.requests[0]?.messages);
-    expect(sent).toContain("Robert Half");
-    expect(sent).not.toContain("Acme Payroll");
-  });
-
+describe("POST /v1/enrich/tools with an importId", () => {
   it("tools reads the import's roles", async () => {
     answer = () => ({ roles: [{ roleId: found.id, tools: ["SAP"] }, { roleId: saved.id, tools: ["Excel"] }] });
     const res = await post("tools", { importId: IMPORT_ID });
@@ -125,11 +115,10 @@ describe("POST /v1/enrich/companies and /tools with an importId", () => {
     expect(ToolsAnswerSchema.parse(await res.json()).roles).toEqual([{ roleId: found.id, tools: ["SAP"] }]);
   });
 
-  it("409 not_saved for an import that cannot be read, 400 for a bad id, and the saved CV without one", async () => {
-    expect((await post("companies", { importId: IMPORT_ID }, "user-2")).status).toBe(409);
+  it("409 not_saved for an import that cannot be read, 400 for a bad id, and the companies route is gone", async () => {
+    expect((await post("tools", { importId: IMPORT_ID }, "user-2")).status).toBe(409);
+    expect((await post("companies", {})).status).toBe(404);
     expect((await post("tools", { importId: "nope" })).status).toBe(400);
     expect(model.requests).toHaveLength(0);
-    answer = () => ({ companies: [{ key: "acme payroll", proposal: null }] });
-    expect(CompaniesAnswerSchema.parse(await (await post("companies", {})).json()).companies).toEqual([{ key: "acme payroll", proposal: null }]);
   });
 });

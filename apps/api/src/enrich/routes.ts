@@ -16,12 +16,10 @@ import { scoreRole } from "./score.ts";
 import { improveBullet } from "./improve.ts";
 import { brainDump } from "./brain-dump.ts";
 import { roleFacts } from "./role-facts.ts";
-import { roleDescription } from "./role-description.ts";
 import { itemLines } from "./item-lines.ts";
 import { projectQuestions } from "./project-questions.ts";
 import { projectWrite } from "./project-write.ts";
 import { suggestAchievements } from "./achievements.ts";
-import { suggestCompanies } from "./companies.ts";
 import { suggestTools } from "./tools.ts";
 import { suggestSkills } from "./skills.ts";
 import { proposeShape } from "./shape.ts";
@@ -172,24 +170,22 @@ export function enrichRoutes(deps: {
     }
   });
 
-  // The short path's companies and tools screens: one call each for the whole CV.
-  for (const [path, run, name] of [["/companies", suggestCompanies, "companies"], ["/tools", suggestTools, "tools"]] as const) {
-    app.post(path, async (c) => {
-      const body = AheadBody.safeParse(await c.req.json().catch(() => ({})));
-      if (!body.success) throw new ApiError(400, "invalid_request", "Send nothing, or an importId.");
-      const user = c.get("user");
-      const { importId } = body.data;
-      const cv = importId ? importAsCv(deps.cvRepo(user), deps.importRepo(user), importId) : deps.cvRepo(user);
-      try {
-        return c.json(await run({ cv, insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") }));
-      } catch (err) {
-        if (err instanceof ApiError && err.status >= 500) {
-          console.error(JSON.stringify({ msg: `${name} failed`, code: err.code, requestId: c.get("requestId") }));
-        }
-        throw err;
+  // The short path's tools screen: one call for the whole CV.
+  app.post("/tools", async (c) => {
+    const body = AheadBody.safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) throw new ApiError(400, "invalid_request", "Send nothing, or an importId.");
+    const user = c.get("user");
+    const { importId } = body.data;
+    const cv = importId ? importAsCv(deps.cvRepo(user), deps.importRepo(user), importId) : deps.cvRepo(user);
+    try {
+      return c.json(await suggestTools({ cv, insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") }));
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 500) {
+        console.error(JSON.stringify({ msg: "tools failed", code: err.code, requestId: c.get("requestId") }));
       }
-    });
-  }
+      throw err;
+    }
+  });
 
   app.post("/achievements", async (c) => {
     const user = c.get("user");
@@ -198,23 +194,6 @@ export function enrichRoutes(deps: {
     } catch (err) {
       if (err instanceof ApiError && err.status >= 500) {
         console.error(JSON.stringify({ msg: "achievements failed", code: err.code, requestId: c.get("requestId") }));
-      }
-      throw err;
-    }
-  });
-
-  app.post("/role-description", async (c) => {
-    const body = ScoreBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
-    const user = c.get("user");
-    try {
-      return c.json(await roleDescription(
-        { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
-        body.data,
-      ));
-    } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
-        console.error(JSON.stringify({ msg: "role description failed", code: err.code, requestId: c.get("requestId") }));
       }
       throw err;
     }

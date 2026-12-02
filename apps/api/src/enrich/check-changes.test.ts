@@ -7,7 +7,7 @@ import { checkChanges } from "./check-changes.ts";
 import { allSpecific, fakeModel, roleWith } from "./fake-model.ts";
 import { memoryInsightsRepo } from "./memory-repo.ts";
 
-const marks: ModelCoverage = { company: "shown", purpose: "shown", tools: "shown", scale: "applies", leadership: "na", seniority: "na", people: "na", domain: "na" };
+const marks: ModelCoverage = { tools: "shown", scale: "applies", leadership: "na", seniority: "na", people: "na", domain: "na" };
 
 let role: Experience;
 let cv: ReturnType<typeof memoryCvRepo>;
@@ -216,10 +216,10 @@ describe("checkChanges", () => {
       const user = (model.requests.at(-1)!.messages as { content: string }[])[1]!.content;
       const ids = (/Grade only these bullets: (.*?)\. Return/.exec(user)?.[1] ?? "").split(", ").filter(Boolean);
       const bullets = allSpecific({ ...role, bullets: ids.map((id) => ({ id, text: "x" })) }).bullets;
-      return { bullets, nextStepId: null, roleQuestions: [], thin: false, coverage: { ...marks, company: "applies", tools: "applies", scale: "shown" } };
+      return { bullets, nextStepId: null, roleQuestions: [], thin: false, coverage: { ...marks, tools: "applies", scale: "shown" } };
     });
     const out = await run([{ id: "c1", kind: "bullet", bulletId: role.bullets[1]!.id, text: "Checked 30 contracts a week." }]);
-    expect(out.result.coverage?.marks).toMatchObject({ company: "shown", tools: "shown", scale: "shown" });
+    expect(out.result.coverage?.marks).toMatchObject({ tools: "shown", scale: "shown" });
   });
 
   it("409 when the role changed since the fingerprint", async () => {

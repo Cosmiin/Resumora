@@ -111,7 +111,9 @@ describe("section pass", () => {
     const sent = JSON.parse(String((model.requests[0]!.messages as { content: string }[])[1]!.content));
     const verified = JSON.parse(String((model.requests[1]!.messages as { content: string }[])[1]!.content));
     const ownAnswer = { question: "What checks?", answer: "Reconciled totals" };
-    expect(verified.sources).toEqual(expect.arrayContaining(["Contoso Labs", "Ran payroll", "Handled monthly payroll", "Checked tax codes", "Filed returns", ownAnswer.answer]));
+    expect(verified.sources).toEqual(expect.arrayContaining(["Contoso Labs", "Ran payroll", "Checked tax codes", "Filed returns", ownAnswer.answer]));
+    // A role's description is not on the CV, so it is no evidence either.
+    expect(verified.sources).not.toContain("Handled monthly payroll");
     expect(JSON.stringify(sent)).not.toContain("Invented outcome");
     expect(verified.sources).not.toContain("Invented outcome");
     if (section === "experience") {
@@ -301,7 +303,7 @@ describe("section pass", () => {
     await runSection();
     const system = JSON.stringify(model.requests[0]);
     expect(system).toContain("itemId = the bullet's id, field \\\"text\\\"");
-    expect(system).toContain("field \\\"description\\\"");
+    expect(system).toContain("A role has no description: never return one.");
   });
 
   it("drops a proposal adding a tool no source mentions", async () => {
@@ -320,10 +322,11 @@ describe("section pass", () => {
     ];
     for (const guess of guesses) {
       log.mockClear();
-      replies = [proposals(guess, { ...reword("Ran payroll runs for 40 staff"), itemId: role.id, field: "description" })];
+      await cv.save({ ...base, experience: [{ ...role, bullets: [bullet, { id: "b-plain", text: "Checked payroll runs" }] }] }, (await cv.get()).version);
+      replies = [proposals(guess, { ...reword("Checked payroll runs for 40 staff"), itemId: "b-plain" })];
       const body = await (await runSection()).res.json() as { proposals: Proposal[]; removed: number };
       // The line keeps its Base wording; the plain rewording beside it stays; a dropped guess is no failed check.
-      expect(body.proposals.map((p) => p.itemId)).toEqual([role.id]);
+      expect(body.proposals.map((p) => p.itemId)).toEqual(["b-plain"]);
       expect(body.removed).toBe(0);
       expect(log).toHaveBeenCalledWith({ msg: "tailor guesses dropped", section: "experience", count: 1, items: [bullet.id] });
       expect(JSON.stringify(log.mock.calls)).not.toContain("Led payroll");
@@ -454,7 +457,7 @@ describe("section pass", () => {
     const added = (text: string) => ({ itemId: "new-skill", field: "name", text, inferred: true, reason: "Shown in: Payroll Specialist · Acme Payroll" } as ModelProposal);
     const names = async () => ((await (await runSection("skills")).res.json()) as { proposals: Proposal[]; removed: number });
     // The names used below stand in the CV, so the tool check has nothing to say about them.
-    beforeEach(() => cv.save({ ...base, technicalSkills: skills, experience: [{ ...role, description: "Built workflow automation tools and Power BI reports" }] }, 1));
+    beforeEach(() => cv.save({ ...base, technicalSkills: skills, experience: [{ ...role, bullets: [...role.bullets, { id: "b-tools", text: "Built workflow automation tools and Power BI reports" }] }] }, 1));
 
     it("keeps the first of several renames to one name; the other skills keep their names", async () => {
       replies = [proposals(rename("s1", "Workflow Automation Tools"), rename("s2", "workflow automation tools"), rename("s3", "Workflow-Automation Tools"))];

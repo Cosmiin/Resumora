@@ -79,14 +79,12 @@ it("one answer lands once", async () => {
   }
 
   // Then what the answers say that no line took is placed once, by the step that sees the whole role.
-  let description = "";
   const added: string[] = [];
   if (PLACE) {
     const changes = out.flatMap((o) => (o.text ? [{ id: `c-${o.id}`, kind: "bullet" as const, bulletId: o.id, text: o.text }] : []));
     const placed = await placeAnswers(deps, { ...input, changes, questions: ROLE.notes.map((n) => n.question) });
     for (const c of placed.changes) {
-      if (c.kind === "description") description = c.text;
-      else if (c.kind === "new") added.push(c.text);
+      if (c.kind === "new") added.push(c.text);
       else if (c.kind === "bullet") out.find((o) => o.id === c.bulletId)!.text = c.text;
     }
   }
@@ -94,7 +92,6 @@ it("one answer lands once", async () => {
   const report: string[] = [];
   const say = (line: string) => { report.push(line); console.log(line); };
   say(`=== one answer lands once (${TAGGED ? "answers say what they are about" : "answers untagged"}, ${PLACE ? "with" : "without"} the placing step) ===`);
-  if (description) say(`description: ${description}`);
   for (const o of out) say(`${o.id}: ${o.text ?? "(kept as it is)"}${o.next ? `\n    follow-up: ${o.next}` : ""}`);
   for (const text of added) say(`new line: ${text}`);
   let strayed = 0;

@@ -87,7 +87,6 @@ export function CvDocument({ content: cv, showUnsorted, template = "classic", hi
               {(job.company || job.location) && (
                 <span className="cv-item-sub">{joinParts([job.company, job.location])}</span>
               )}
-              {job.description && <span className={mark(job.id, "cv-text")}>{job.description}</span>}
               {job.bullets.length > 0 && (
                 <ul className="cv-bullets">
                   {job.bullets.map((bullet) => (

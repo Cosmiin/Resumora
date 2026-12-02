@@ -44,7 +44,7 @@ vi.mock("./FocusMode.tsx", async (orig) => {
 });
 const api = vi.hoisted(() => ({ reportFailure: vi.fn(),
   suggestAchievements: vi.fn(), getSkillSuggestions: vi.fn(), getScores: vi.fn(), scoreRole: vi.fn(),
-  improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), roleDescription: vi.fn(), createVoiceSession: vi.fn(),
+  improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), createVoiceSession: vi.fn(),
   placeAnswersOnCv: vi.fn(() => Promise.resolve({ changes: [] })),
 }));
 vi.mock("./enrich-api.ts", () => api);
@@ -62,7 +62,6 @@ beforeEach(() => {
   api.getScores.mockResolvedValue([]);
   api.roleFacts.mockResolvedValue({ facts: [], fromNotes: "x" });
   api.scoreRole.mockRejectedValue(new Error("unavailable"));
-  api.roleDescription.mockResolvedValue({ text: "", keywords: [] });
 });
 
 const item = (id: string, title: string, company = `${title} Co`): Experience => ({

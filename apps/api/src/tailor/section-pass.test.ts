@@ -63,7 +63,7 @@ describe("a project's section pass", () => {
 
   it("a proposal that repeats the line's own wording is no change: it is not returned", async () => {
     const helper = roleWith(["Sorted parcels.", "Led a team."], { current: true, endDate: "" });
-    const cv = { ...emptyCv("en"), volunteering: [helper], technicalSkills: [{ id: "s1", name: "Excel" }] };
+    const cv = { ...emptyCv("en"), projects: [{ ...helper, url: "" }], technicalSkills: [{ id: "s1", name: "Excel" }] };
     const { tailor, run } = await setUp(cv, helper.id);
     // The model often sends a line back as it is (to say where it stands in the order): that is not a rewording.
     let replies: unknown[] = [{ proposals: [reword(helper.bullets[0]!.id, "text", "Sorted parcels."), reword(helper.bullets[1]!.id, "text", " Led a team. "),

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { brainDumpSystemPrompt, improveBulletSystemPrompt } from "./focus-prompts.ts";
-import { roleDescriptionSystemPrompt } from "./role-description.ts";
 import { rewriteSummarySystemPrompt } from "./rewrite-prompts.ts";
 import { ROMANIAN_TENSE } from "./prompts.ts";
 import { sectionSystemPrompt } from "../tailor/section-prompts.ts";
@@ -43,8 +42,7 @@ describe("rewrite rules", () => {
     expect(ROMANIAN_TENSE).toContain("\"Coordonez");
   });
 
-  it("the streamed rewrites and the role's description carry the same limits", () => {
+  it("the streamed rewrites carry the same limits", () => {
     expect(rewriteSummarySystemPrompt("en")).toContain("A known fact adds a few words to the bullet it belongs to, never a new line.");
-    expect(roleDescriptionSystemPrompt("en")).toContain("together they fit on two lines of a CV");
   });
 });

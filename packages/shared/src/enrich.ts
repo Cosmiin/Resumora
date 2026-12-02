@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { MAX_LONG_TEXT, RoleTopicSchema, type Experience, type Locale, type RoleTopic } from "./cv.ts";
-import { isSelfEmployed } from "./self-employed.ts";
 import { TOOLS_NOTE } from "./tools-note.ts";
 
 /** Names the weights and prompt behind a score. Bump it when either changes. */
-export const SCORE_POLICY = "score/12";
+export const SCORE_POLICY = "score/13";
 
 /** A bullet's five checks. A clear, short bullet with no result scores 80. */
 export const WEIGHTS = { contribution: 30, clarity: 20, specificity: 20, impact: 20, concise: 10 } as const;
@@ -19,24 +18,24 @@ export const CONCISE_CHARS = { partial: 440, missing: 440 } as const;
 export const CLEAR_AT = 80;
 
 export const MAX_QUESTIONS = 20;
-/** Company, purpose and tools, plus at most 5 more. */
+/** Tools, plus at most 5 more (older results also hold company and purpose). */
 export const MAX_ROLE_QUESTIONS = 8;
 
 /** The role topics that are conditional coverage parameters. */
 export const CONDITIONAL_TOPICS: readonly RoleTopic[] = ["leadership", "seniority", "people", "domain"];
 /** Role topics whose answers never move the score (score/10): the path asks them only when nothing else is left. */
-export const UNSCORED_TOPICS: readonly RoleTopic[] = ["purpose", ...CONDITIONAL_TOPICS];
+export const UNSCORED_TOPICS: readonly RoleTopic[] = CONDITIONAL_TOPICS;
+/** Asked until 2 Dec 2026 (what the company does, what the role was for): never asked any more, dropped from a model answer. */
+export const RETIRED_TOPICS: readonly RoleTopic[] = ["company", "purpose"];
 
 const TOOLS_QUESTIONS: ReadonlySet<string> = new Set(Object.values(TOOLS_NOTE).map((n) => n.question));
 /**
  * The topics a role's enrichment answers already cover: a question about one of them is not asked again, whatever its
  * wording (owner, 27 Nov 2026). "other" never counts: it is not one topic. A tools note saved before notes carried a
- * topic is known by its question. A self-employed or freelance role has no company to ask about: its company counts as
- * covered.
+ * topic is known by its question.
  */
-export function answeredTopics(role: Pick<Experience, "notes"> & { company?: string }): Set<RoleTopic> {
+export function answeredTopics(role: Pick<Experience, "notes">): Set<RoleTopic> {
   const topics = new Set<RoleTopic>();
-  if (role.company !== undefined && isSelfEmployed(role.company)) topics.add("company");
   for (const note of role.notes) {
     if (note.jobId !== undefined) continue;
     if (note.topic && note.topic !== "other") topics.add(note.topic);
@@ -52,37 +51,32 @@ export const IssueSchema = z.enum(["example", "duplicate", "contribution", "clar
 export type Issue = z.infer<typeof IssueSchema>;
 
 /**
- * What a recruiter looks for in a role. The core ones make the score (score/10). Company and purpose apply to every role
- * but are read from the description, which the AI judged differently from call to call: they are on the checklist only,
- * like the conditional ones, which apply to some roles.
+ * What a recruiter looks for in a role. The core ones make the score (score/10). The conditional ones apply to some
+ * roles and are on the checklist only.
  */
 export const CORE_PARAMETERS = ["actions", "tools", "results", "scale"] as const;
-export const CONTEXT_PARAMETERS = ["company", "purpose"] as const;
 export const CONDITIONAL_PARAMETERS = ["leadership", "seniority", "people", "domain"] as const;
 export type ConditionalParameter = (typeof CONDITIONAL_PARAMETERS)[number];
-export type ChecklistParameter = (typeof CONTEXT_PARAMETERS)[number] | ConditionalParameter;
+export type ChecklistParameter = ConditionalParameter;
 export type CoverageParameter = (typeof CORE_PARAMETERS)[number] | ChecklistParameter;
 /** shown: on the page. applies: the role involves it but the page does not say it. unknown: no clue either way. na: does not apply. */
 export const MarkSchema = z.enum(["shown", "applies", "unknown", "na"]);
 export type Mark = z.infer<typeof MarkSchema>;
 /** The marks the model gives. Actions and results are worked out from the bullet grades instead. */
 export const ModelCoverageSchema = z.object({
-  company: MarkSchema.default("unknown"),
-  purpose: MarkSchema.default("unknown"),
   tools: MarkSchema.default("unknown"),
   scale: MarkSchema.default("unknown"),
   leadership: MarkSchema.default("unknown"),
   seniority: MarkSchema.default("unknown"),
   people: MarkSchema.default("unknown"),
   domain: MarkSchema.default("unknown"),
-}).strict();
+  // Not strict: a model that still marks company or purpose (asked until score/12) is read, and the two are dropped.
+});
 export type ModelCoverage = z.infer<typeof ModelCoverageSchema>;
-const NO_COVERAGE: ModelCoverage = { company: "unknown", purpose: "unknown", tools: "unknown", scale: "unknown", leadership: "unknown", seniority: "unknown", people: "unknown", domain: "unknown" };
+const NO_COVERAGE: ModelCoverage = { tools: "unknown", scale: "unknown", leadership: "unknown", seniority: "unknown", people: "unknown", domain: "unknown" };
 export const CoverageSchema = z.object({
   score: z.number().int().min(0).max(100),
   marks: z.object({
-    company: MarkSchema,
-    purpose: MarkSchema,
     actions: MarkSchema,
     tools: MarkSchema,
     results: MarkSchema,
@@ -91,7 +85,8 @@ export const CoverageSchema = z.object({
     seniority: MarkSchema,
     people: MarkSchema,
     domain: MarkSchema,
-  }).strict(),
+    // Not strict: results stored before score/13 also hold company and purpose, which are dropped on reading.
+  }),
   /** amount: three to six bullets. repeats: no bullet repeats another. order: a bullet with a result comes first. */
   shape: z.object({ amount: z.boolean(), repeats: z.boolean(), order: z.boolean() }).strict(),
 }).strict();
@@ -128,9 +123,6 @@ export const ModelBulletSchema = z
   .strict();
 export type ModelBullet = z.infer<typeof ModelBulletSchema>;
 
-/** The longest company proposal, in characters. */
-export const MAX_PROPOSAL = 200;
-
 export const ModelScoreSchema = z
   .object({
     bullets: z.array(ModelBulletSchema),
@@ -139,11 +131,10 @@ export const ModelScoreSchema = z
       text: z.string().max(240),
       options: z.array(z.string().max(60)).max(4),
       topic: RoleTopicSchema.default("other"),
-      /** Topic company only: what the company does, when the model recognises it from its name and location. */
-      proposal: z.string().max(MAX_PROPOSAL).nullable().optional(),
       /** Ranges for the blank of an option that has one (score/12). */
       amounts: AmountsSchema.optional(),
-    }).strict()).max(MAX_ROLE_QUESTIONS).default([]),
+      // Not strict: a `proposal` (the company guess, until score/12) is read and dropped.
+    })).max(MAX_ROLE_QUESTIONS).default([]),
     /** Too little information to infer plausible skills or achievements. */
     thin: z.boolean().default(false),
     coverage: ModelCoverageSchema.optional(),
@@ -167,11 +158,8 @@ export type Question = z.infer<typeof QuestionSchema>;
 
 export const RoleQuestionSchema = z
   .object({ id, text: z.string(), options: z.array(z.string().max(60)).max(4), kind: z.literal("role"), topic: RoleTopicSchema.default("other"),
-    /** Topic company only: the AI's sentence on what the company does, for the person to confirm or edit. */
-    proposal: z.string().max(MAX_PROPOSAL).optional(),
     /** Ranges for the blank of an option that has one (score/12). Absent on older results. */
-    amounts: z.array(z.string()).optional() })
-  .strict();
+    amounts: z.array(z.string()).optional() });
 export type RoleQuestion = z.infer<typeof RoleQuestionSchema>;
 
 export const RoleResultSchema = z
@@ -330,8 +318,8 @@ type ResultBullet = RoleResult["bullets"][number];
 
 /**
  * What the role shows a recruiter. Actions and results come from the bullet grades; the rest from the model's marks.
- * `score` (0–100) counts only the four core items shown on the page (score/10): company, purpose, the four conditional
- * items and the shape are kept for the checklist, never for the number.
+ * `score` (0–100) counts only the four core items shown on the page (score/10): the four conditional items and the
+ * shape are kept for the checklist, never for the number.
  */
 export function buildCoverage(bullets: readonly ResultBullet[], model: ModelCoverage): Coverage {
   const real = bullets.filter((b) => b.issue !== "example" && b.issue !== "duplicate");
@@ -339,8 +327,6 @@ export function buildCoverage(bullets: readonly ResultBullet[], model: ModelCove
   const core = (mark: Mark): Mark => (mark === "shown" ? "shown" : "applies");
   const marks: Coverage["marks"] = {
     ...model,
-    company: core(model.company),
-    purpose: core(model.purpose),
     tools: core(model.tools),
     scale: core(model.scale),
     actions: real.length > 0 && real.filter((b) => b.contribution === "specific").length * 2 >= real.length ? "shown" : "applies",
@@ -356,11 +342,11 @@ export function buildCoverage(bullets: readonly ResultBullet[], model: ModelCove
 }
 
 /**
- * The "worth adding" checklist (no points): company and purpose, always, then the conditional items that apply to the
- * role (not `na`); each ticked when shown.
+ * The "worth adding" checklist (no points): the conditional items that apply to the role (not `na`), each ticked
+ * when shown.
  */
 export function worthAdding(coverage: Pick<Coverage, "marks">): { param: ChecklistParameter; shown: boolean }[] {
-  return [...CONTEXT_PARAMETERS, ...CONDITIONAL_PARAMETERS.filter((p) => coverage.marks[p] !== "na")]
+  return CONDITIONAL_PARAMETERS.filter((p) => coverage.marks[p] !== "na")
     .map((p) => ({ param: p, shown: coverage.marks[p] === "shown" }));
 }
 
@@ -430,9 +416,8 @@ export function buildRoleResult(role: Experience, model: z.input<typeof ModelSco
   const coverage = buildCoverage(bullets, { ...NO_COVERAGE, ...model.coverage });
   const score = lines === null ? null : Math.round(LINES_SHARE * lines + (1 - LINES_SHARE) * coverage.score);
 
-  const roleQuestions: RoleQuestion[] = (model.roleQuestions ?? []).slice(0, MAX_ROLE_QUESTIONS).map((q, i) => ({
-    id: `rq${i + 1}`, text: q.text, ...(q.topic === "company" ? { options: [] } : pickOptions(q.options, q.amounts ?? undefined)), kind: "role", topic: q.topic ?? "other",
-    ...(q.topic === "company" && q.proposal?.trim() ? { proposal: q.proposal.trim() } : {}),
+  const roleQuestions: RoleQuestion[] = (model.roleQuestions ?? []).filter((q) => !RETIRED_TOPICS.includes(q.topic ?? "other")).slice(0, MAX_ROLE_QUESTIONS).map((q, i) => ({
+    id: `rq${i + 1}`, text: q.text, ...pickOptions(q.options, q.amounts ?? undefined), kind: "role", topic: q.topic ?? "other",
   }));
   const thin = role.bullets.length <= 1 || model.thin === true;
   return { roleId: role.id, policy: SCORE_POLICY, fingerprint: fingerprintValue, score, bullets, nextStep, questions, roleQuestions, thin, lines, coverage };
@@ -458,8 +443,7 @@ export function hashText(text: string): string {
 
 /**
  * Changes when anything the score depends on changes: bullet ids and texts, title, company, location, description,
- * the role's period, locale or policy. The period counts because questions are written for the time the work happened;
- * the company and location because the company proposal is written from them.
+ * the role's period, locale or policy. The period counts because questions are written for the time the work happened.
  * Ids count because the result points at bullets by id: a bullet deleted and retyped gets a new id.
  */
 export function fingerprint(role: Experience, locale: Locale): string {
@@ -481,16 +465,6 @@ export function clearCount(result: Pick<RoleResult, "bullets">): { clear: number
 
 /** Voice answers: at most 60 s per recording, 20 sessions per user per day. */
 export const VOICE = { maxSeconds: 60, perDay: 20, model: "gpt-4o-mini-transcribe" } as const;
-
-/**
- * The role description proposed as the last step of a role (3B): at most two sentences, what the company
- * does and what the role was for, never a bullet. `keywords` are the ATS terms it uses. Empty text: skip the step.
- */
-export const RoleDescriptionAnswerSchema = z.object({
-  text: z.string().max(MAX_LONG_TEXT),
-  keywords: z.array(z.string().max(60)).max(8),
-}).strict();
-export type RoleDescriptionAnswer = z.infer<typeof RoleDescriptionAnswerSchema>;
 
 /** Key achievements suggestions (4A): 3–5 when the roles give enough, each from one role. */
 export const AchievementsAnswerSchema = z.object({
@@ -516,6 +490,6 @@ export type ItemLinesAnswer = z.infer<typeof ItemLinesAnswerSchema>;
 
 /** The model's part of stored marks. Actions and results are left out: they are worked out again from the bullets. */
 export function modelMarks(coverage: Coverage): ModelCoverage {
-  const { company, purpose, tools, scale, leadership, seniority, people, domain } = coverage.marks;
-  return { company, purpose, tools, scale, leadership, seniority, people, domain };
+  const { tools, scale, leadership, seniority, people, domain } = coverage.marks;
+  return { tools, scale, leadership, seniority, people, domain };
 }

@@ -25,7 +25,7 @@ const predict = (role: Experience, locale: Parameters<typeof fingerprint>[1], st
  * changed (and lines stored as repeats, whose original may be gone), and re-reads the role's marks. With `hold`, a line
  * change that doesn't raise its line's grade, or a new line below the role's line average, is held and left out of the
  * prediction. A role-wide mark stored as shown stays shown. The predicted result is stored as pending under the new
- * fingerprint, so the score after saving costs no model call. Removals, reorders and descriptions are never held.
+ * fingerprint, so the score after saving costs no model call. Removals and reorders are never held.
  */
 export async function checkChanges(deps: ScoreDeps, body: CheckChangesBody): Promise<CheckChangesAnswer> {
   const { content } = await deps.cv.get();
@@ -48,7 +48,7 @@ export async function checkChanges(deps: ScoreDeps, body: CheckChangesBody): Pro
   const asks: CheckChangesAnswer["asks"] = [];
   let better: CheckChangesAnswer["better"] = [];
   let ungradedKept = false;
-  if (toGrade.length === 0 && proposed.description === role.description) {
+  if (toGrade.length === 0) {
     result = predict(proposed, locale, stored, [], undefined);
   } else {
     const first = await gradeWithCoverage(deps, proposed, locale, toGrade);
@@ -91,7 +91,7 @@ export async function checkChanges(deps: ScoreDeps, body: CheckChangesBody): Pro
     } else {
       const final = applyChanges(role, kept);
       const keptGraded = first.bullets.filter((g) => final.bullets.some((b) => b.id === g.id && (saved.get(b.id) !== b.text || repeats.has(b.id))));
-      const changedPage = keptGraded.length > 0 || final.description !== role.description;
+      const changedPage = keptGraded.length > 0;
       // Without the held lines the page reads differently: re-read the marks only (no line graded twice).
       const marks = changedPage ? keepShown(stored, (await gradeWithCoverage(deps, final, locale, [])).coverage) : undefined;
       result = predict(final, locale, stored, keptGraded, marks);

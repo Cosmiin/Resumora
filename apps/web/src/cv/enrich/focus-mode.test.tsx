@@ -6,7 +6,7 @@ import { BRAIN_DUMP_QUESTION, emptyCv, fingerprint, type CvContent, type Experie
 import { en } from "../../i18n/en.ts";
 import { cvReducer, type CvAction } from "../edit/cvReducer.ts";
 
-const api = vi.hoisted(() => ({ improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), scoreRole: vi.fn(), roleDescription: vi.fn(), createVoiceSession: vi.fn() }));
+const api = vi.hoisted(() => ({ improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), scoreRole: vi.fn(), createVoiceSession: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
 
 import { BulletList } from "../edit/BulletList.tsx";
@@ -73,7 +73,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.roleFacts.mockResolvedValue({ facts: [], fromNotes: "x" });
   api.scoreRole.mockRejectedValue(new Error("unavailable"));
-  api.roleDescription.mockResolvedValue({ text: "", keywords: [] });
   reducedMotion(false);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -402,26 +401,6 @@ describe("no ✨ improve button on lines (the short path replaced it)", () => {
   });
 });
 
-describe("the role description step (3B) on screen", () => {
-  it("shows the card with ATS chips; Edit turns it into a text box and Save sets the description", async () => {
-    api.roleDescription.mockResolvedValue({ text: "TransLog moves freight for retailers. The role kept regional deliveries on time.", keywords: ["freight", "deliveries"] });
-    const actions: CvAction[] = [];
-    render(<Harness roleResult={{ ...result, questions: [], bullets: [grade("b1", 100), grade("b2", 100), grade("b3", 100)] }} onAction={(a) => actions.push(a)} />);
-    expect(await screen.findByRole("heading", { name: "How should we introduce this role?" })).toBeInTheDocument();
-    expect(screen.getByText("Last thing for this role")).toBeInTheDocument();
-    expect(screen.getByText("TransLog moves freight for retailers. The role kept regional deliveries on time.")).toBeInTheDocument();
-    expect(screen.getByText("Helps ATS with:")).toBeInTheDocument();
-    expect(screen.getByText("freight")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
-    const box = screen.getByLabelText("Role description");
-    await userEvent.clear(box);
-    await userEvent.type(box, "TransLog moves freight.");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(actions).toContainEqual({ type: "setItemField", list: "experience", itemId: "r1", field: "description", value: "TransLog moves freight." });
-    expect(await screen.findByRole("heading", { name: "That's this role done" })).toBeInTheDocument();
-  });
-});
-
 describe("focus mode inside the guided path", () => {
   it("shows the path bar, and at the end of the role the button moves on after saving the role's facts", async () => {
     const onNext = vi.fn();
@@ -480,8 +459,10 @@ describe("the question screen of the redesign", () => {
   });
 
   it("a question about the whole role gives the reason for its topic and points at no line", () => {
-    open(scored([{ id: "rq1", text: "What does the company do?", options: [], kind: "role", topic: "company" }]));
-    expect(screen.getByText("Why I ask: one line about the company helps a reader place your work.")).toBeInTheDocument();
+    open(scored([{ id: "rq0", text: "What does the company do?", options: [], kind: "role", topic: "company" }, { id: "rq1", text: "Which tools did you use?", options: [], kind: "role", topic: "tools" }]));
+    // A question an older score kept about the company is never asked.
+    expect(screen.getByRole("heading", { name: "Which tools did you use?" })).toBeInTheDocument();
+    expect(screen.getByText("Why I ask: recruiters, and the software they use, search for tools by name.")).toBeInTheDocument();
     expect(screen.queryByText("Your answer rewrites this line in your CV")).toBeNull();
   });
 

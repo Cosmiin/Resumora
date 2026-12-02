@@ -50,9 +50,9 @@ function confirmedTools(content: CvContent): { name: string; lines: SkillLine[] 
  */
 export async function suggestSkills(deps: { cv: CvRepo; model: ModelDeps; userId: string }): Promise<SkillsResult> {
   const { content } = await deps.cv.get();
-  // One entry per piece of text, so a quote has to sit inside a single title, description, bullet or note answer.
+  // One entry per piece of text, so a quote has to sit inside a single title, bullet or note answer.
   const fields = content.experience
-    .flatMap((r) => [r.title, r.description, ...r.bullets.map((b) => b.text), ...r.notes.map((n) => n.answer)].map((t) => ({ roleId: r.id, text: norm(t) })))
+    .flatMap((r) => [r.title, ...r.bullets.map((b) => b.text), ...r.notes.map((n) => n.answer)].map((t) => ({ roleId: r.id, text: norm(t) })))
     .filter((f) => f.text !== "");
   if (fields.length === 0) return { suggestions: [], sort: [] };
 

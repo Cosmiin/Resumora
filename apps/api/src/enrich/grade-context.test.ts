@@ -50,13 +50,13 @@ describe("GRADING_RULES", () => {
   });
 
   it("keeps the rest of the score prompt word for word (only the grading rules and the policy line change)", () => {
-    // Hashes of scoreSystemPrompt("en") and scoreSystemPrompt("ro", "en") with those two parts blanked, taken at score/12 (score/12 changed the option rules on purpose).
+    // Hashes of scoreSystemPrompt("en") and scoreSystemPrompt("ro", "en") with those two parts blanked, taken at score/13 (score/13 stopped asking about the company and the role's purpose on purpose).
     const rest = (prompt: string) => hashText(prompt.replace(GRADING_RULES, "GRADING").replace(`(policy ${SCORE_POLICY})`, "(policy)"));
     expect([rest(scoreSystemPrompt("en")), rest(scoreSystemPrompt("ro", "en"))]).toEqual(REST);
   });
 });
 
-const REST = ["zmg6fcxte2", "cnlcbz1v53"];
+const REST = ["27oawjtjfjx", "1gyfhm6apyx"];
 
 // score/11: the grading rules settle the cases the model read both ways between independent scores.
 describe("GRADING_RULES, sharpened", () => {

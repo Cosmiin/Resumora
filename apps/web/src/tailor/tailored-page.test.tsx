@@ -103,7 +103,8 @@ describe("TailoredCvPage", () => {
     expect(screen.getByRole("tab", { name: "Cover letter" })).toBeInTheDocument();
     expect(screen.getByText("Tailored summary.")).toHaveClass("cv-mark-changed");
     expect(screen.getByText("Led the payroll migration for 40 clients")).toHaveClass("cv-mark-inferred");
-    expect(screen.getByText("Built payroll reports for clients")).not.toHaveClass("cv-mark-changed");
+    // A role's description is not shown on the CV.
+    expect(screen.queryByText("Built payroll reports for clients")).toBeNull();
     expect(cvApi.getCv).not.toHaveBeenCalled();
   });
 

@@ -10,7 +10,7 @@ import type { RoleScoreState } from "./useRoleScores.ts";
 import { useFocusSession } from "./useFocusSession.ts";
 import { FocusMode } from "./FocusMode.tsx";
 
-const api = vi.hoisted(() => ({ improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), scoreRole: vi.fn(), roleDescription: vi.fn() }));
+const api = vi.hoisted(() => ({ improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), scoreRole: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
 
 function role(count = 3): Experience {
@@ -86,7 +86,6 @@ describe("useFocusSession", () => {
     });
     api.roleFacts.mockResolvedValue({ facts: ["Used Python"], fromNotes: notesHash([]) });
     api.scoreRole.mockRejectedValue(new Error("unavailable"));
-    api.roleDescription.mockResolvedValue({ text: "", keywords: [] });
   });
   afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 
@@ -806,7 +805,6 @@ describe("steps never disappear, thin roles and Back (E1)", () => {
     api.brainDump.mockResolvedValue({ proposals: [{ id: "p", text: "Built weekly reports", score: 80 }], roleBefore: 40, roleAfterAll: 70 });
     api.roleFacts.mockResolvedValue({ facts: [], fromNotes: notesHash([]) });
     api.scoreRole.mockRejectedValue(new Error("unavailable"));
-    api.roleDescription.mockResolvedValue({ text: "", keywords: [] });
   });
   afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 
@@ -918,7 +916,6 @@ describe("Back edge cases", () => {
     api.brainDump.mockResolvedValue({ proposals: [{ id: "p", text: "Built weekly reports", score: 80 }], roleBefore: 40, roleAfterAll: 70 });
     api.roleFacts.mockResolvedValue({ facts: [], fromNotes: notesHash([]) });
     api.scoreRole.mockRejectedValue(new Error("unavailable"));
-    api.roleDescription.mockResolvedValue({ text: "", keywords: [] });
   });
   afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
   it("a box first answered after Back still becomes bullets at the end of the role questions", async () => {
@@ -936,49 +933,17 @@ describe("Back edge cases", () => {
   });
 });
 
-describe("the role description step (3B)", () => {
-  const proposed = { text: "Company runs logistics for retailers. The role kept deliveries on time.", keywords: ["logistics"] };
-  beforeEach(() => {
-    vi.useFakeTimers();
-    api.scoreRole.mockRejectedValue(new Error("unavailable"));
-    api.roleDescription.mockResolvedValue(proposed);
-  });
+describe("the end of a role", () => {
+  beforeEach(() => { vi.useFakeTimers(); api.scoreRole.mockRejectedValue(new Error("unavailable")); });
   afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
-  async function toTheEnd() {
-    const r = role();
-    const h = mount({}, r);
+  it("ends the role after the last bullet step, with no description step and nothing put on the CV", async () => {
+    const h = mount({}, role());
     act(() => h.result.current.skip());
     expect(h.result.current.step.kind).toBe("question");
-    expect(api.roleDescription).not.toHaveBeenCalled();
     act(() => h.result.current.skip());
-    expect(h.result.current.step).toEqual({ kind: "describing" });
     await settle();
-    return h;
-  }
-  it("shows after the last bullet step, then Use it sets the description and ends the role", async () => {
-    const h = await toTheEnd();
-    expect(api.roleDescription).toHaveBeenCalledExactlyOnceWith({ roleId: "r", fingerprint: fingerprint(role(), "en") });
-    expect(h.result.current.step).toEqual({ kind: "description", ...proposed });
-    act(() => h.result.current.useDescription(proposed.text));
-    expect(h.opts().cv.experience[0]!.description).toBe(proposed.text);
     expect(h.result.current.step.kind).toBe("roleDone");
-  });
-  it("Use it with edited text saves the edit", async () => {
-    const h = await toTheEnd();
-    act(() => h.result.current.useDescription("  A logistics firm. The role planned routes.  "));
-    expect(h.opts().cv.experience[0]!.description).toBe("A logistics firm. The role planned routes.");
-  });
-  it("Skip leaves the description as it is", async () => {
-    const h = await toTheEnd();
-    act(() => h.result.current.skip());
     expect(h.dispatch).not.toHaveBeenCalled();
-    expect(h.result.current.step.kind).toBe("roleDone");
-  });
-  it.each(["empty", "failed"])("an %s answer skips the step", async (how) => {
-    if (how === "empty") api.roleDescription.mockResolvedValue({ text: "", keywords: [] });
-    else api.roleDescription.mockRejectedValue(new Error("down"));
-    const h = await toTheEnd();
-    expect(h.result.current.step.kind).toBe("roleDone");
   });
 });
 
@@ -986,7 +951,6 @@ describe("a role the AI called thin, after the box (review fix)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     api.brainDump.mockResolvedValue({ proposals: [{ id: "p", text: "Built weekly reports", score: 80 }], roleBefore: 40, roleAfterAll: 70 });
-    api.roleDescription.mockResolvedValue({ text: "", keywords: [] });
   });
   afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
   it("still turns the box into bullets when the re-score after it no longer says thin", async () => {

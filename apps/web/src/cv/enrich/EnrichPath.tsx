@@ -10,7 +10,6 @@ import { formatRange } from "../page/blocks.ts";
 import type { CvAction } from "../edit/cvReducer.ts";
 import type { Via } from "./AnswerBox.tsx";
 import { BudgetStep } from "./BudgetStep.tsx";
-import { CompaniesStep } from "./CompaniesStep.tsx";
 import { EndStep, type HeldChange } from "./EndStep.tsx";
 import { FactsStep } from "./FactsStep.tsx";
 import { PrepRing, type PrepRow } from "./PrepRing.tsx";
@@ -31,7 +30,7 @@ type Props = {
   onClose(): void;
   /** Puts a predicted score (after Shape, after preparing) in place at once, so no score call is needed after saving. */
   onScore?(result: RoleResult): void;
-  /** The companies and tools answers asked for while the import was on screen, when the path opens from one. */
+  /** The tools answer asked for while the import was on screen, when the path opens from one. */
   prepared?: Prepared | null;
   /**
    * Opened from an import, whose screen already showed the score and the way in (owner, 27 Nov 2026): no start screen.
@@ -78,29 +77,27 @@ export function roleMeta(item: { company: string; startDate: string; endDate: st
 const pending = (s: RoleScoreState | undefined) => !s || s.state === "scoring" || s.state === "previous";
 
 type Stage =
-  | { kind: "start" } | { kind: "shape" } | { kind: "shaping" } | { kind: "companies" } | { kind: "tools" } | { kind: "budget"; items: BudgetItem[] }
+  | { kind: "start" } | { kind: "shape" } | { kind: "shaping" } | { kind: "tools" } | { kind: "budget"; items: BudgetItem[] }
   | { kind: "preparing" } | { kind: "facts"; items: HeldChange[]; failed: boolean } | { kind: "placing" }
   | { kind: "end"; held: HeldChange[]; failed: boolean };
 
 /**
  * What a role got in this round of the path. lines: line questions answered; role: a budget question about the whole
- * role or "Rather just talk?" (its lines up to 100 may be rewritten); context: what the company does or the role was for
- * (a new description); facts: any note at all from this round (company, tools, answers); questions: the questions of
- * this round's notes, whose facts must end up on the page.
+ * role or "Rather just talk?" (its lines up to 100 may be rewritten); facts: any note at all from this round (tools,
+ * answers); questions: the questions of this round's notes, whose facts must end up on the page.
  */
-type Got = { lines: Set<string>; role: boolean; context: boolean; facts: boolean; questions: Set<string> };
+type Got = { lines: Set<string>; role: boolean; facts: boolean; questions: Set<string> };
 
 /**
  * A role's changes with the facts placed from its answers: a line change replaces the role's own change for that line
- * (or the text of a line it adds), a description replaces its description; the rest is added.
+ * (or the text of a line it adds); the rest is added.
  */
 function withPlaced(changes: readonly Change[], placed: readonly Change[]): Change[] {
   const out = [...changes];
   for (const c of placed) {
-    const i = c.kind === "bullet" ? out.findIndex((x) => (x.kind === "bullet" && x.bulletId === c.bulletId) || (x.kind === "new" && x.id === c.bulletId))
-      : c.kind === "description" ? out.findIndex((x) => x.kind === "description") : -1;
+    const i = c.kind === "bullet" ? out.findIndex((x) => (x.kind === "bullet" && x.bulletId === c.bulletId) || (x.kind === "new" && x.id === c.bulletId)) : -1;
     const own = out[i];
-    if (!own || (c.kind !== "bullet" && c.kind !== "description")) out.push(c);
+    if (!own || c.kind !== "bullet") out.push(c);
     else if (own.kind === "new") out[i] = { ...own, text: c.text };
     else out[i] = { ...c, id: own.id };
   }
@@ -112,7 +109,7 @@ const END_WAIT_MS = 20000;
 
 /**
  * The short enrichment path (owner, 17 Nov 2026; score/9 on 19 Nov): the CV's score, then Shape (merges the person
- * confirms), what each company does, the tools per role, the questions worth the most across the CV, each role
+ * confirms), the tools per role, the questions worth the most across the CV, each role
  * prepared as soon as it has its answers and put straight on the CV, and the end with the score again. A change that would lower a role's
  * score is held and shown at the end with Add anyway. Answers are saved as role notes as they are given.
  */
@@ -132,7 +129,7 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
   const latestScores = useRef(scores);
   const endShown = useRef(false);
   useEffect(() => { latest.current = cv; latestScores.current = scores; });
-  // Shape's merges are checked and put on the CV while the companies and tools are answered; the questions wait for it.
+  // Shape's merges are checked and put on the CV while the tools are answered; the questions wait for it.
   const [shapeBusy, setShapeBusy] = useState(false);
 
   const graded = gradedItems(cv);
@@ -141,7 +138,7 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
   const average = averageScore(new Map(graded.map(({ item }) => [item.id, scoreOf(scores.get(item.id))])), weights);
 
   const gotFor = (roleId: string, question: string) => {
-    const entry = got.current.get(roleId) ?? { lines: new Set<string>(), role: false, context: false, facts: false, questions: new Set<string>() };
+    const entry = got.current.get(roleId) ?? { lines: new Set<string>(), role: false, facts: false, questions: new Set<string>() };
     entry.facts = true;
     entry.questions.add(question);
     got.current.set(roleId, entry);
@@ -233,11 +230,10 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
       let roleFailed = false;
       if (item) {
         const result = scoreNow();
-        const describe = !!g && g.facts && (g.context || item.description.trim() !== "");
         const answeredRole = !!g && g.role;
         const out = await prepareRoleChanges({
           cv: now, roleId, result, answeredLines: g?.lines ?? new Set(), answeredRole,
-          thinWithAnswers: !!result?.thin && answeredRole, describe, limit: p.limit,
+          thinWithAnswers: !!result?.thin && answeredRole, limit: p.limit,
         });
         roleFailed = out.failed;
         const print = fingerprint(item, now.locale);
@@ -293,11 +289,11 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
   /**
    * Shape's merges and reorders, per role: checked first (only the merged lines graded, nothing held), then put on the
    * CV, then the predicted score put in place. A failed or outdated check still puts them on the CV; the normal score
-   * runs. The companies screen shows at once (owner, 27 Nov 2026): the check runs behind it, and only the questions,
+   * runs. The tools screen shows at once (owner, 27 Nov 2026): the check runs behind it, and only the questions,
    * which are picked from the new scores, wait for it.
    */
   const shaped = (list: ShapeDone) => {
-    setStage({ kind: "companies" });
+    setStage({ kind: "tools" });
     if (!list.length) return;
     setShapeBusy(true);
     void (async () => {
@@ -357,11 +353,11 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
     if (enriched) dispatch({ type: "markEnriched", at: new Date().toISOString() });
   }, [enriched, dispatch]);
 
-  /** Leaves the start: the scores of this round's "before", then Shape if any role needs it, else the companies. */
+  /** Leaves the start: the scores of this round's "before", then Shape if any role needs it, else the tools. */
   const begin = () => {
     markBefore();
     got.current = new Map();
-    setStage({ kind: hasShapeWork(cv, scores) ? "shape" : "companies" });
+    setStage({ kind: hasShapeWork(cv, scores) ? "shape" : "tools" });
   };
   const starting = autoStart && stage.kind === "start" && settled;
   useEffect(() => {
@@ -408,17 +404,6 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
       </div>,
     );
   }
-  if (stage.kind === "companies") {
-    return screen(
-      <CompaniesStep cv={cv} prepared={prepared?.companies} onDone={(notes) => {
-        for (const { roleId, note } of notes) {
-          dispatch({ type: "setNote", roleId, note });
-          gotFor(roleId, note.question).context = true;
-        }
-        setStage({ kind: "tools" });
-      }} />,
-    );
-  }
   if (stage.kind === "tools") {
     return screen(
       <ToolsStep cv={cv} prepared={prepared?.tools} onDone={(notes) => {
@@ -439,7 +424,6 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onScore
             item.kind === "line" ? { bulletId: item.question.bulletId } : { topic: item.question.topic });
           const g = gotFor(item.roleId, item.question.text);
           if (item.kind === "line") g.lines.add(item.question.bulletId);
-          else if (item.question.topic === "purpose") g.context = true;
           else g.role = true;
         }}
         onTalk={(roleId, text, via) => {

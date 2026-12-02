@@ -124,7 +124,7 @@ export function RoleRun({ target, cv, dispatch, scores, waitForSave, onClose, co
         {step.kind === "working" && <Working text={t("enrich.run.working")} />}
 
         {step.kind === "approve" && (
-          <Approve name={name} meta={meta} description={role.description} bullets={role.bullets} changes={step.changes} locale={cv.locale} busy={busy} onApply={run.apply} />
+          <Approve name={name} meta={meta} bullets={role.bullets} changes={step.changes} locale={cv.locale} busy={busy} onApply={run.apply} />
         )}
 
         {step.kind === "failed" && (
@@ -177,7 +177,7 @@ function doneLine(isRole: boolean, applied: number, answered: number, waiting: b
   if (waiting) return t("enrich.focus.scoring");
   if (applied === 0) return t(answered > 0 ? "enrich.run.done.saved" : "enrich.run.done.nothing");
   const marks = result?.coverage?.marks;
-  const says = marks ? (["company", "actions", "results"] as const).filter((p) => marks[p] === "shown").map((p) => t(`enrich.run.done.says.${p}`)) : [];
+  const says = marks ? (["actions", "results"] as const).filter((p) => marks[p] === "shown").map((p) => t(`enrich.run.done.says.${p}`)) : [];
   if (!result) return t("enrich.run.done.later");
   if (says.length === 0) return t("enrich.run.done.changed");
   const list = says.length === 1 ? says[0]! : `${says.slice(0, -1).join(", ")} ${t("enrich.run.done.and")} ${says[says.length - 1]}`;
@@ -253,10 +253,6 @@ export function RunQuestion({ item, line, why, initial, locale, busy, submitLabe
   const [value, setValue] = useState(initial);
   const [via, setVia] = useState<Via[]>([]);
   const [voiceBusy, setVoiceBusy] = useState(false);
-  // The AI's sentence on what the company does: confirmed in one tap, or edited in the answer box.
-  // Back to an answered question shows the answer itself.
-  const proposal = item.kind === "role" ? item.question.proposal?.trim() : undefined;
-  const [editing, setEditing] = useState(!proposal || initial.trim() !== "");
   const options = item.question.options.filter((o) => o.length <= 60 && isAllowedOption(o)).slice(0, 4);
   const asked: Question = {
     bulletId: item.kind === "line" ? item.question.bulletId : item.question.id, text: item.question.text,
@@ -270,31 +266,16 @@ export function RunQuestion({ item, line, why, initial, locale, busy, submitLabe
       {line && <p className="rr-aboutline"><span className="visually-hidden">{t("enrich.run.lineLabel")} </span>“{line}”</p>}
       {item.kind === "line" && item.followUp && <p className="fm-note">{t("enrich.focus.needsDetail")}</p>}
       <h2 className="fm-q" id="fm-step-title" tabIndex={-1}>{asked.text}</h2>
-      {editing ? (
-        <AnswerBox question={asked} value={value} via={via} locale={locale} onBusyChange={setVoiceBusy}
-          onChange={(v, how) => {
-            setValue(v);
-            setVia(how);
-          }} />
-      ) : (
-        <div className="rr-guess">
-          <p className="rr-guess-label">{t("enrich.run.guess.label")}</p>
-          <p className="rr-guess-text" lang={locale}>{proposal}</p>
-          <span className="rr-chips">
-            <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy} onClick={() => onSubmit(proposal!, ["pick"])}>{t("enrich.run.guess.yes")}</button>
-            <button type="button" className="ui-btn ui-btn--sm" disabled={busy} onClick={() => {
-              setValue(proposal!);
-              setVia(["type"]);
-              setEditing(true);
-            }}>{t("enrich.focus.describe.edit")}</button>
-          </span>
-        </div>
-      )}
+      <AnswerBox question={asked} value={value} via={via} locale={locale} onBusyChange={setVoiceBusy}
+        onChange={(v, how) => {
+          setValue(v);
+          setVia(how);
+        }} />
       {why && <p className="fm-why">{t("enrich.focus.why", { reason: why })}</p>}
       <div className="fm-foot">
         <BackButton onBack={onBack} busy={busy} />
         <button type="button" className="fm-ghost" onClick={onSkip} disabled={busy}>{t("enrich.focus.skip")}</button>
-        {editing && <button type="button" className="fm-btn" disabled={busy || voiceBusy || answer === ""} onClick={() => onSubmit(answer, via)}>{submitLabel ?? t("enrich.focus.improve")}</button>}
+        <button type="button" className="fm-btn" disabled={busy || voiceBusy || answer === ""} onClick={() => onSubmit(answer, via)}>{submitLabel ?? t("enrich.focus.improve")}</button>
       </div>
     </>
   );

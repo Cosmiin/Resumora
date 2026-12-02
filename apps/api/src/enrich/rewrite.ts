@@ -15,7 +15,7 @@ export function roleSources(role: Experience, bulletId?: string): string[] {
   const lines = new Set(role.bullets.map((b) => b.id));
   const notes = bulletId === undefined ? role.notes
     : role.notes.filter((n) => n.bulletId === undefined || n.bulletId === bulletId || !lines.has(n.bulletId));
-  return [role.title, role.description, ...role.bullets.map((b) => b.text), ...notes.flatMap((n) => [n.question, n.answer])];
+  return [role.title, ...role.bullets.map((b) => b.text), ...notes.flatMap((n) => [n.question, n.answer])];
 }
 
 /** The current summary and all of every role's text. */

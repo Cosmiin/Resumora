@@ -191,9 +191,11 @@ describe("buildCvPdf", () => {
         "Ștefan Ionescu", "Software Engineer", "Team Lead", "stefan@example.com", "+40 123 456",
         "București", "https://stefan.example.com", "linkedin.com/in/stefan",
         "Senior Engineer", "Acme", "Remote", "Junior Developer", "Example Co",
-        "Led the platform team.", "Jan 2022 – Present", "Reduced processing time by 40%.",
+        "Jan 2022 – Present", "Reduced processing time by 40%.",
         "Mentored five engineers.", "Shipped the customer portal.",
       ]) expect(text).toContain(value);
+      // A role's description is not part of the CV: only a project has one.
+      expect(text).not.toContain("Led the platform team.");
       expect(text).not.toContain("Private question");
       expect(text).not.toContain("Private answer");
     },

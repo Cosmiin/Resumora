@@ -11,23 +11,23 @@ const keys = (items: { key: string }[]) => items.map((i) => i.key);
 const none = new Set<string>();
 
 describe("the questions of a role, in the order a run asks them", () => {
-  it("asks what is missing from the page first, then up to two quick checks, then the lines, then the rest", () => {
+  it("asks the tools first, then up to two quick checks, then the lines, then the rest; never the company or the role's purpose", () => {
     const all = buildRun(result(
       [rq("o1", "other"), rq("t", "tools"), rq("l", "leadership"), rq("c", "company"), rq("s", "seniority"), rq("d", "domain"), rq("p", "purpose")],
       [lq("b2"), lq("b1")],
     ), { thin: false, answered: none });
-    expect(keys(all)).toEqual(["role:c", "role:p", "role:t", "role:l", "role:s", "line:b2", "line:b1", "role:o1", "role:d"]);
+    expect(keys(all)).toEqual(["role:t", "role:l", "role:s", "line:b2", "line:b1", "role:o1", "role:d"]);
   });
 
   it("a run is at most six questions; the others wait", () => {
     const all = buildRun(result(
-      [rq("c", "company"), rq("p", "purpose"), rq("t", "tools"), rq("l", "leadership"), rq("pe", "people")],
-      [lq("b1"), lq("b2"), lq("b3")],
+      [rq("t", "tools"), rq("l", "leadership"), rq("pe", "people")],
+      [lq("b1"), lq("b2"), lq("b3"), lq("b4"), lq("b5")],
     ), { thin: false, answered: none });
     const { items, rest } = splitRun(all);
     expect(RUN_MAX).toBe(6);
-    expect(keys(items)).toEqual(["role:c", "role:p", "role:t", "role:l", "role:pe", "line:b1"]);
-    expect(keys(rest)).toEqual(["line:b2", "line:b3"]);
+    expect(keys(items)).toEqual(["role:t", "role:l", "role:pe", "line:b1", "line:b2", "line:b3"]);
+    expect(keys(rest)).toEqual(["line:b4", "line:b5"]);
   });
 
   it("leaves out a question about the role on a topic the role's notes already cover, whatever its wording", () => {
@@ -39,18 +39,18 @@ describe("the questions of a role, in the order a run asks them", () => {
   });
 
   it("a thin role opens with its box, counted as the first question", () => {
-    const all = buildRun(result([rq("c", "company")], [lq("b1")], true), { thin: true, answered: none });
-    expect(keys(all)).toEqual(["box", "role:c", "line:b1"]);
+    const all = buildRun(result([rq("t", "tools")], [lq("b1")], true), { thin: true, answered: none });
+    expect(keys(all)).toEqual(["box", "role:t", "line:b1"]);
     // Once "Tell us about…" has an answer, it is not asked again.
-    expect(keys(buildRun(result([rq("c", "company")], [], true), { thin: true, answered: new Set([questionKey(BRAIN_DUMP_QUESTION)]) }))).toEqual(["role:c"]);
+    expect(keys(buildRun(result([rq("t", "tools")], [], true), { thin: true, answered: new Set([questionKey(BRAIN_DUMP_QUESTION)]) }))).toEqual(["role:t"]);
   });
 
   it("leaves out what was already answered, and a question asked twice", () => {
     const all = buildRun(result(
-      [rq("c", "company", "What does the company do?"), rq("o", "other", "what does the  company do?"), rq("t", "tools", "Which tools?")],
+      [rq("l", "leadership", "Did you lead people?"), rq("o", "other", "did you lead  people?"), rq("t", "tools", "Which tools?")],
       [lq("b1", "Which tools?"), lq("b2", "How many?")],
     ), { thin: false, answered: new Set([questionKey("How many?")]) });
-    expect(keys(all)).toEqual(["role:c", "role:t"]);
+    expect(keys(all)).toEqual(["role:t", "role:l"]);
   });
 
   it("no score yet means nothing to ask (a thin role still gets its box)", () => {
@@ -65,7 +65,7 @@ describe("the app's own questions for what the page still does not show", () => 
     id, score, contribution: "specific" as const, clarity: "specific" as const, specificity: "specific" as const, impact,
     issue: "none" as const, tip: null, question: null,
   });
-  const marks = { company: "shown", purpose: "shown", actions: "shown", tools: "applies", results: "applies", scale: "shown", leadership: "na", seniority: "na", people: "na", domain: "na" } as const;
+  const marks = { actions: "shown", tools: "applies", results: "applies", scale: "shown", leadership: "na", seniority: "na", people: "na", domain: "na" } as const;
   const scored: RoleResult = { ...result([], []), bullets: [g("b1", 80, "missing"), g("b2", 100, "specific"), g("b3", 80, "missing")], coverage: { score: 60, marks, shape: { amount: true, repeats: true, order: false } } };
   const bullets = [{ id: "b1", text: "One" }, { id: "b2", text: "Two" }, { id: "b3", text: "Three" }];
   const ask = { results: "Result?", tools: "Tool?", scale: "Size?" };

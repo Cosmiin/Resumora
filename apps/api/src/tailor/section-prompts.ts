@@ -25,7 +25,7 @@ Return the proposals with the most relevant bullet first.
 Use only this item's own bullets, notes, facts and answers.
 Keep each line in the past tense when the role has ended or the line is already in the past; every verb in the line uses that tense.
 Never remove a role, a bullet's facts, or change company, title or dates.
-Editable fields: each bullet is its own item, itemId = the bullet's id, field "text"; a role's own wording is itemId = the role's id, field "description". Never return a role's bullets as one field.
+Editable fields: each bullet is its own item, itemId = the bullet's id, field "text". A role has no description: never return one. Never return a role's bullets as one field.
 "confirmed" (when the message has it) lists gaps the person said yes to for this role, each with the question they answered. Reword a bullet that is already about the same activity so that it names the gap (a bullet about operating procedures can say they were documented and maintained). Never squeeze a confirmed gap into a bullet about other work as one more item in its list ("…wrote user stories, used prompt engineering, ran acceptance tests…" is forcing it). When no bullet is about that activity, change nothing for that gap. Never add a bullet: return only existing item ids.`,
   projects: `The item under "edit" is a project or a volunteering role (its "kind" says which).
 ${GAP_RULE}
@@ -41,7 +41,7 @@ A project: a short place on the CV that proves skills, not a job.
 - A job keyword the project doesn't support is left out.
 - An ended project's lines, and any line already in the past, stay in the past tense; every verb in the line uses that tense.
 - Never change its name (title), organisation (company), dates or link.
-Editable fields: each bullet is its own item, itemId = the bullet's id, field "text"; the item's own wording is itemId = its id, field "description". Never return its bullets as one field.`,
+Editable fields: each bullet is its own item, itemId = the bullet's id, field "text"; a project's own wording is itemId = its id, field "description". A volunteering role has no description: never return one. Never return its bullets as one field.`,
   skills: `Reword skill names toward the job's exact keywords, most relevant first (return proposals in that order).
 You may add job-relevant skills the CV, notes or answers support, as itemId "new-skill", field "name", with inferred true.
 A skill name is a short label of at most 3 words, never a phrase or sentence.

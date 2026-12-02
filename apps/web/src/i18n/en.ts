@@ -236,8 +236,6 @@ export const en = {
   "edit.role.datePlaceholder": "Mon YYYY",
   "edit.role.endPlaceholder": "Mon YYYY or present",
   "edit.role.present": "{present}, click to set an end date",
-  "edit.role.description": "Role description",
-  "edit.role.descriptionPlaceholder": "What the role covered",
   "enrich.band.needsWork": "Needs work",
   "enrich.band.goodStart": "A good start",
   "enrich.band.clear": "Clear",

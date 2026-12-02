@@ -14,7 +14,7 @@ const role: Experience = {
   ],
   notes: [],
 };
-const marks = { company: "shown", purpose: "shown", actions: "shown", tools: "shown", results: "shown", scale: "shown", leadership: "na", seniority: "na", people: "applies", domain: "na" } as const;
+const marks = { actions: "shown", tools: "shown", results: "shown", scale: "shown", leadership: "na", seniority: "na", people: "applies", domain: "na" } as const;
 const result: RoleResult = {
   roleId: "r1", policy: "score/7", fingerprint: fingerprint(role, "en"), score: 88, lines: 86,
   coverage: { score: 92, marks, shape: { amount: false, repeats: true, order: true } },
@@ -39,9 +39,7 @@ describe("Understand the score", () => {
       "Shown: What you did", "Shown: Tools", "Shown: Results", "Shown: Scale",
     ]);
     expect(texts(screen.getByRole("list", { name: "Shape" }))).toEqual(["○Missing: 3 to 6 lines", "✓Shown: No repeated lines", "✓Shown: Strongest line first"]);
-    expect(texts(screen.getByRole("list", { name: "Worth adding" }))).toEqual([
-      "✓Shown: What the company does", "✓Shown: What the role was for", "○Missing: People you worked with",
-    ]);
+    expect(texts(screen.getByRole("list", { name: "Worth adding" }))).toEqual(["○Missing: People you worked with"]);
   });
 
   it("takes the role's strongest bullet apart into its five checks", () => {

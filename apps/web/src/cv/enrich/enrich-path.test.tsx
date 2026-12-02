@@ -7,16 +7,11 @@ import { cvReducer, type CvAction } from "../edit/cvReducer.ts";
 import type { RoleScoreState } from "./useRoleScores.ts";
 import { ApiClientError } from "../../lib/api-error.ts";
 
-const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), roleDescription: vi.fn(), proposeShape: vi.fn(), checkChanges: vi.fn(), placeAnswersOnCv: vi.fn(), getSkillSuggestions: vi.fn() }));
+const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), proposeShape: vi.fn(), checkChanges: vi.fn(), placeAnswersOnCv: vi.fn(), getSkillSuggestions: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
 
 const note = (question: string, answer: string): Note => ({ id: `n-${question}`, question, answer, via: ["type"], askedAt: "2026-11-17T00:00:00Z" });
 // Each step is a stub: these tests are about the path around them.
-vi.mock("./CompaniesStep.tsx", () => ({
-  CompaniesStep: ({ onDone }: { onDone(n: { roleId: string; note: Note }[]): void }) => (
-    <div><p>Companies step</p><button type="button" onClick={() => onDone([{ roleId: "r1", note: note("What does Acme do?", "Makes anvils") }])}>Companies done</button></div>
-  ),
-}));
 vi.mock("./ToolsStep.tsx", () => ({
   ToolsStep: ({ onDone }: { onDone(n: { roleId: string; note: Note }[]): void }) => (
     <div><p>Tools step</p><button type="button" onClick={() => onDone([])}>Tools done</button></div>
@@ -84,7 +79,6 @@ function Harness({ initial, onAction, onClose = () => {}, extra, start = cv, onS
 beforeEach(() => {
   vi.resetAllMocks();
   api.improveBullet.mockImplementation(({ bulletId }: { bulletId: string }) => Promise.resolve({ proposal: { bulletId, text: `Better ${bulletId}.` }, bulletBefore: 60, bulletAfter: 90, roleBefore: 60, roleAfter: 70, cached: false }));
-  api.roleDescription.mockResolvedValue({ text: "Acme makes anvils. Ran reports.", keywords: [] });
   api.brainDump.mockResolvedValue({ proposals: [], roleBefore: null, roleAfterAll: null });
   api.placeAnswersOnCv.mockResolvedValue({ changes: [] });
   api.getSkillSuggestions.mockResolvedValue({ suggestions: [], sort: [] });
@@ -114,16 +108,14 @@ describe("the short path", () => {
     expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
   });
 
-  it("shows the CV's score at the start, then companies, tools, the questions and the end, with no review sheet", async () => {
+  it("shows the CV's score at the start, then tools, the questions and the end, with no review sheet", async () => {
     const actions: CvAction[] = [];
     render(<Harness initial={scores()} onAction={(a) => actions.push(a)} />);
     // Weighted: r1 counts 3, r2 counts 2 → (60*3 + 70*2) / 5 = 64.
     expect(screen.getByRole("heading", { name: "Your CV: 64" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    expect(screen.getByText("Companies step")).toBeInTheDocument();
+    expect(screen.getByText("Tools step")).toBeInTheDocument();
     expect(screen.queryByText(/Your CV:/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
-    expect(actions[0]).toMatchObject({ type: "setNote", roleId: "r1", note: { question: "What does Acme do?" } });
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     // The company question is never in the budget; the role's own question and the line question are.
     const budget = await screen.findByText(/^Budget:/);
@@ -136,7 +128,6 @@ describe("the short path", () => {
     expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply all" })).toBeNull();
     expect(appliedTo(actions, "r1")).toEqual([
-      { id: "description", kind: "description", text: "Acme makes anvils. Ran reports." },
       { id: "bullet:r1b1", kind: "bullet", bulletId: "r1b1", text: "Better r1b1." },
       // A question about the whole role was answered: lines below 100 are worked on too.
       { id: "bullet:r1b2", kind: "bullet", bulletId: "r1b2", text: "Better r1b2." },
@@ -146,7 +137,7 @@ describe("the short path", () => {
     // Every answer of this round is offered to be placed, on the role with its prepared changes.
     expect(api.placeAnswersOnCv).toHaveBeenCalledWith(expect.objectContaining({
       roleId: "r1", fingerprint: fingerprint(r1, "en"),
-      questions: expect.arrayContaining(["What does Acme do?", "What changed in r1?", "Did anyone report to you in r1?"]),
+      questions: expect.arrayContaining(["What changed in r1?", "Did anyone report to you in r1?"]),
     }));
     expect(api.checkChanges).toHaveBeenCalledWith(expect.objectContaining({ roleId: "r1", hold: true }));
     await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
@@ -160,7 +151,7 @@ describe("the short path", () => {
     render(<Harness initial={new Map([["r1", ready(told, 60)], ["r2", ready(r2, 70, { questions: [], roleQuestions: [] })]])}
       start={{ ...cv, experience: [told, r2] }} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Companies done" }));
+    await screen.findByText("Tools step");
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     expect(await screen.findByText("Budget: What changed in r1?")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
@@ -173,7 +164,7 @@ describe("the short path", () => {
     const actions: CvAction[] = [];
     render(<Harness initial={scores()} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Companies done" }));
+    await screen.findByText("Tools step");
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
     const saved = actions.flatMap((a) => (a.type === "setNote" ? [a.note] : [])).find((n) => n.question === "Did anyone report to you in r1?");
@@ -184,7 +175,6 @@ describe("the short path", () => {
   it("8 more questions starts another round without asking a question twice", async () => {
     render(<Harness initial={scores()} extra="Which teams did you work with in r1?" />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     const first = (await screen.findByText(/^Budget:/)).textContent ?? "";
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
@@ -204,7 +194,6 @@ describe("the short path", () => {
     ], sort: [] });
     render(<Harness initial={scores()} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await screen.findByText(/^Budget:/);
     expect(api.getSkillSuggestions).not.toHaveBeenCalled();
@@ -224,7 +213,6 @@ describe("the short path", () => {
     api.getSkillSuggestions.mockRejectedValue(new Error("down"));
     render(<Harness initial={scores()} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
     await screen.findByRole("button", { name: "Done" });
@@ -241,7 +229,6 @@ describe("the short path", () => {
       .mockImplementationOnce(() => new Promise(() => {}));
     render(<Harness initial={scores()} extra="Which teams did you work with in r1?" />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
     await screen.findByRole("button", { name: "Done" });
@@ -262,12 +249,11 @@ describe("the short path", () => {
     const quiet = new Map<string, RoleScoreState>([["r1", ready(r1, 60, { questions: [], roleQuestions: [] })], ["r2", ready(r2, 70, { questions: [], roleQuestions: [] })]]);
     render(<Harness initial={quiet} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await screen.findByRole("button", { name: "Done" });
     expect(screen.queryByText(/^Budget:/)).toBeNull();
-    // A company answer brings a description, but rewrites only the weak line (60), not the one at 90.
-    expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["description", "bullet:r1b1"]);
+    // Only the weak line (60) is rewritten, not the one at 90.
+    expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1"]);
     expect(appliedTo(actions, "r2").map((c) => c.id)).toEqual(["bullet:r2b1"]);
     expect(api.improveBullet.mock.calls.map(([b]) => b.bulletId)).toEqual(["r1b1", "r2b1"]);
   });
@@ -276,7 +262,6 @@ describe("the short path", () => {
     const actions: CvAction[] = [];
     render(<Harness initial={scores()} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer twice" }));
     const notes = actions.flatMap((a) => (a.type === "setNote" && a.note.answer.endsWith("answer") ? [a.note] : []));
@@ -288,7 +273,6 @@ describe("the short path", () => {
     const actions: CvAction[] = [];
     render(<Harness initial={scores()} onAction={(a) => actions.push(a)} extra="Which teams did you work with in r1?" />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Talk and finish" }));
     await screen.findByRole("button", { name: "Done" });
@@ -304,7 +288,6 @@ describe("the short path", () => {
     const actions: CvAction[] = [];
     render(<Harness initial={scores()} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Same wording, two lines" }));
     const notes = actions.flatMap((a) => (a.type === "setNote" && a.note.answer.startsWith("About line") ? [a.note] : []));
@@ -316,7 +299,6 @@ describe("the short path", () => {
     const toPrepared = async (onAction?: (a: CvAction) => void, onScore?: (r: RoleResult) => void) => {
       render(<Harness initial={scores()} onAction={onAction} onScore={onScore} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
     };
@@ -334,7 +316,6 @@ describe("the short path", () => {
         }));
       render(<Harness initial={scores()} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
       expect(await screen.findByRole("img", { name: "1 of 2 roles ready" })).toBeInTheDocument();
@@ -353,7 +334,6 @@ describe("the short path", () => {
       const onScore = vi.fn();
       await toEnd((a) => actions.push(a), onScore);
       expect(appliedTo(actions, "r1")).toEqual([
-        { id: "description", kind: "description", text: "Acme makes anvils. Ran reports." },
         { id: "bullet:r1b1", kind: "bullet", bulletId: "r1b1", text: "Better r1b1, for 3 teams." },
         { id: "bullet:r1b2", kind: "bullet", bulletId: "r1b2", text: "Better r1b2." },
         { id: "answer2", kind: "new", text: "Reported to the CFO." },
@@ -429,7 +409,7 @@ describe("the short path", () => {
       const actions: CvAction[] = [];
       await toPrepared((a) => actions.push(a));
       expect(await screen.findByText("Helped the team.")).toBeInTheDocument();
-      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["description", "bullet:r1b1", "bullet:r1b2"]);
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
       expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Add anyway" }));
       await screen.findByRole("button", { name: "Done" });
@@ -448,7 +428,7 @@ describe("the short path", () => {
       await toPrepared((a) => actions.push(a));
       await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
       await screen.findByRole("button", { name: "Done" });
-      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["description", "bullet:r1b1", "bullet:r1b2"]);
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
       expect(screen.queryByText("Helped the team.")).toBeNull();
     });
 
@@ -488,7 +468,7 @@ describe("the short path", () => {
       const actions: CvAction[] = [];
       const onScore = vi.fn();
       await toEnd((a) => actions.push(a), onScore);
-      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["description", "bullet:r1b1", "bullet:r1b2"]);
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
       expect(onScore.mock.calls.map(([r]) => r.roleId)).toEqual(["r2"]);
       expect(screen.queryByRole("alert")).toBeNull();
     });
@@ -498,7 +478,7 @@ describe("the short path", () => {
     const toBudget = async (initial: Map<string, RoleScoreState>) => {
       render(<Harness initial={initial} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Companies done" }));
+      await screen.findByText("Tools step");
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       await screen.findByText(/^Budget:/);
     };
@@ -521,7 +501,7 @@ describe("the short path", () => {
       const actions: CvAction[] = [];
       render(<Harness initial={new Map([["r1", ready(r1, 60)], ["r2", ready(r2, 70)]])} onAction={(a) => actions.push(a)} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Companies done" }));
+      await screen.findByText("Tools step");
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       await screen.findByText(/^Budget:/);
       expect(api.checkChanges).not.toHaveBeenCalled();
@@ -540,7 +520,7 @@ describe("the short path", () => {
 
   it("the start lists each role as one row: title, company and period, and its score, with no checklist", () => {
     render(<Harness initial={scores()} />);
-    expect(screen.getByText("About 5 minutes: tidy your lines, then your companies, your tools, and the 8 questions that will help most.")).toBeInTheDocument();
+    expect(screen.getByText("About 5 minutes: tidy your lines, then your tools and the 8 questions that will help most.")).toBeInTheDocument();
     const first = screen.getByRole("group", { name: /^Role r1/ });
     expect(within(first).getByText(/^Acme · /)).toBeInTheDocument();
     expect(within(first).getByText("60")).toBeInTheDocument();
@@ -550,10 +530,10 @@ describe("the short path", () => {
     expect(screen.queryByText("Shape and Worth adding don't change your score. They show what a recruiter notices.")).toBeNull();
   });
 
-  it("with no role needing Shape, Start goes straight to companies", async () => {
+  it("with no role needing Shape, Start goes straight to the tools", async () => {
     render(<Harness initial={scores()} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
-    expect(screen.getByText("Companies step")).toBeInTheDocument();
+    expect(screen.getByText("Tools step")).toBeInTheDocument();
     expect(api.proposeShape).not.toHaveBeenCalled();
   });
 
@@ -575,7 +555,7 @@ describe("the short path", () => {
       render(<Harness initial={shapeScores()} start={start} onAction={(a) => actions.push(a)} onScore={onScore} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
       await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
-      expect(await screen.findByText("Companies step")).toBeInTheDocument();
+      expect(await screen.findByText("Tools step")).toBeInTheDocument();
       await waitFor(() => expect(onScore).toHaveBeenCalled());
       const changes = [
         { id: "merge:r1b2", kind: "bullet", bulletId: "r1b2", text: mergedText },
@@ -598,12 +578,12 @@ describe("the short path", () => {
       render(<Harness initial={shapeScores()} start={start} onAction={(a) => actions.push(a)} onScore={onScore} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
       await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
-      expect(await screen.findByText("Companies step")).toBeInTheDocument();
+      expect(await screen.findByText("Tools step")).toBeInTheDocument();
       await waitFor(() => expect(actions.some((a) => a.type === "applyRoleChanges" && a.roleId === "r1")).toBe(true));
       expect(onScore).not.toHaveBeenCalled();
     });
 
-    it("the companies show at once while the merges are still being checked; the questions wait for the check", async () => {
+    it("the tools show at once while the merges are still being checked; the questions wait for the check", async () => {
       let finish!: (value: unknown) => void;
       api.checkChanges.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
       const actions: CvAction[] = [];
@@ -613,9 +593,8 @@ describe("the short path", () => {
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
       await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
       // No waiting screen: the next step is there before the check answers, and the CV is not changed yet.
-      expect(screen.getByText("Companies step")).toBeInTheDocument();
+      expect(screen.getByText("Tools step")).toBeInTheDocument();
       expect(actions.some((a) => a.type === "applyRoleChanges")).toBe(false);
-      await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       expect(await screen.findByRole("heading", { name: "Updating your scores…" })).toBeInTheDocument();
       expect(screen.queryByText(/^Budget:/)).toBeNull();
@@ -630,7 +609,6 @@ describe("the short path", () => {
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
       await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
       await waitFor(() => expect(api.checkChanges).toHaveBeenCalled());
-      await userEvent.click(screen.getByRole("button", { name: "Companies done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       expect(await screen.findByText(/^Budget:/)).toBeInTheDocument();
     });
@@ -639,7 +617,7 @@ describe("the short path", () => {
   describe("opened from an import", () => {
     it("shows the first step at once, with no start screen, when every role is scored", async () => {
       render(<Harness initial={scores()} autoStart />);
-      expect(await screen.findByText("Companies step")).toBeInTheDocument();
+      expect(await screen.findByText("Tools step")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     });
 
@@ -649,13 +627,13 @@ describe("the short path", () => {
       expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
       expect(screen.getByRole("button", { name: "Skip for now" })).toBeEnabled();
       await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
-      expect(await screen.findByText("Companies step")).toBeInTheDocument();
+      expect(await screen.findByText("Tools step")).toBeInTheDocument();
       expect(screen.queryByText(/Your CV:/)).toBeNull();
     });
 
     it("the end still shows the score before and after", async () => {
       render(<Harness initial={scores()} autoStart />);
-      await userEvent.click(await screen.findByRole("button", { name: "Companies done" }));
+      await screen.findByText("Tools step");
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
       await userEvent.click(await screen.findByRole("button", { name: "Rescore" }));

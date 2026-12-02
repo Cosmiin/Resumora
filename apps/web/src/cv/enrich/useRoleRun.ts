@@ -7,7 +7,7 @@ import { ApiClientError } from "../../lib/api-error.ts";
 import type { CvAction } from "../edit/cvReducer.ts";
 import { roleListOf } from "../edit/lists.ts";
 import type { Via } from "./AnswerBox.tsx";
-import { brainDump, improveBullet, placeAnswersOnCv, roleDescription, roleFacts, scoreRole } from "./enrich-api.ts";
+import { brainDump, improveBullet, placeAnswersOnCv, roleFacts, scoreRole } from "./enrich-api.ts";
 import { t } from "../../i18n/t.ts";
 import { RUN_MAX, buildRun, gapItems, itemQuestion, questionKey, splitRun, type RunItem } from "./run.ts";
 import type { RoleScoreState } from "./useRoleScores.ts";
@@ -93,7 +93,7 @@ export function useRoleRun(opts: Options) {
   const session = useRef({
     view, alive: true, closed: false, notesChanged: false, loadStarted: false,
     result: initial.result, asked: initial.asked, thin: initial.thin, printAtOpen: initial.print,
-    cursor: 0, finishing: 0, boxRescored: false, described: false, spent: initial.spent, roleAnswered: false,
+    cursor: 0, finishing: 0, boxRescored: false, spent: initial.spent, roleAnswered: false,
     held: new Map<string, Promise<Held>>(), tokens: new Map<string, number>(), changed: new Set<string>(),
   });
   useEffect(() => { current.current = opts; });
@@ -265,23 +265,16 @@ export function useRoleRun(opts: Options) {
       for (const b of role.bullets) if (b.text.trim() !== "" && !s.held.has(b.id) && (grades.get(b.id) ?? 0) < upTo) hold(b.id, false);
     }
     let added: { id: string; text: string }[] = [];
-    let description = "";
     let failed = false;
     const dump = s.thin && s.view.answered > 0
       ? saved((_, print) => brainDump({ roleId: o.roleId, fingerprint: print, source: "answers" })).then((a) => { added = a?.proposals ?? []; }).catch(() => { failed = true; })
       : null;
-    // A description the role already has is only written again when this run brought answers: no answers, no reason to reword it.
-    const marks = s.result?.coverage?.marks;
-    const contextMissing = fromEarlier && !!marks && (marks.company !== "shown" || marks.purpose !== "shown");
-    const describe = s.described || (role.description.trim() !== "" && s.view.answered === 0 && !contextMissing) ? null
-      : saved((_, print) => roleDescription({ roleId: o.roleId, fingerprint: print })).then((a) => { description = a?.text ?? ""; s.described = true; }).catch(() => { failed = true; });
-    await Promise.all([dump, describe, ...s.held.values()]);
+    await Promise.all([dump, ...s.held.values()]);
     if (stale()) return;
     if (s.cursor < s.view.items.length) { show(s.cursor); return; }
     const now = findScored(current.current.cv, o.roleId)?.item;
     if (!now) return;
     let changes: Change[] = [];
-    if (description && squash(description) !== squash(now.description)) changes.push({ id: "description", kind: "description", before: now.description, after: description });
     for (const b of now.bullets) {
       const held = await s.held.get(b.id);
       if (held === "error") failed = true;

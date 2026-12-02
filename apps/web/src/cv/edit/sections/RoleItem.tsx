@@ -37,8 +37,6 @@ const PROJECT_LABELS: Partial<Record<MessageKey, MessageKey>> = {
   "edit.role.title": "edit.project.title",
   "edit.role.titlePlaceholder": "edit.project.title",
   "edit.role.company": "edit.project.company",
-  "edit.role.description": "edit.project.description",
-  "edit.role.descriptionPlaceholder": "edit.project.descriptionPlaceholder",
 };
 
 /** What a role is called: its title, else its company, else "<Section> role". */
@@ -152,9 +150,12 @@ export const RoleItem = memo(function RoleItem({ role, list, locale, dispatch, s
         {field("location", "edit.role.location", "edit.role.locationPlaceholder", "cv-item-sub")}
       </div>
       {list === "projects" && <div className="cv-item-details">{field("url", "edit.project.url", "edit.project.urlPlaceholder", "cv-item-sub")}</div>}
-      <div className={role.description ? "cv-role-desc" : "cv-role-desc is-empty"}>
-        {field("description", "edit.role.description", "edit.role.descriptionPlaceholder", undefined, true)}
-      </div>
+      {/* Only a project has a description: a role or a volunteering role has none (owner, 2 Dec 2026). */}
+      {list === "projects" && (
+        <div className={role.description ? "cv-role-desc" : "cv-role-desc is-empty"}>
+          {field("description", "edit.project.description", "edit.project.descriptionPlaceholder", undefined, true)}
+        </div>
+      )}
       <BulletList owner={owner} bullets={role.bullets} dispatch={dispatch} ownerName={name} marks={marks} />
       <AddButton label={t("edit.add.bullet")} onClick={addBullet} />
     </div>

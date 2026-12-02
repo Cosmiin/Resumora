@@ -129,7 +129,7 @@ describe("/v1/enrich", () => {
     expect((await app.request("/v1/enrich/skills", { method: "POST" })).status).toBe(401);
     model = fakeModel(() => ({
       suggestions: [
-        { name: "payroll", group: "professionalSkills", evidence: ["Payroll for 40 staff"] },
+        { name: "contracts", group: "professionalSkills", evidence: ["employment contracts"] },
         { name: "Python", group: "technicalSkills", evidence: ["Wrote Python scripts"] },
       ],
       sort: [],
@@ -137,7 +137,7 @@ describe("/v1/enrich", () => {
     const res = await app.request("/v1/enrich/skills", { method: "POST", headers: auth });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      suggestions: [{ name: "payroll", group: "professionalSkills", lines: [{ roleId: expect.any(String), text: "Payroll for 40 staff" }], picked: false }],
+      suggestions: [{ name: "contracts", group: "professionalSkills", lines: [{ roleId: expect.any(String), text: "employment contracts" }], picked: false }],
       sort: [],
     });
   });

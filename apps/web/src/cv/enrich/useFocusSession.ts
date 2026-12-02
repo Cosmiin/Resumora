@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BRAIN_DUMP_QUESTION, CLEAR_AT, MAX_LONG_TEXT, findScored, fingerprint, newId, notesHash,
+  BRAIN_DUMP_QUESTION, CLEAR_AT, MAX_LONG_TEXT, RETIRED_TOPICS, findScored, fingerprint, newId, notesHash,
   type CvContent, type Experience, type Question, type RoleResult,
 } from "@resumora/shared";
 import { ApiClientError } from "../../lib/api-error.ts";
 import type { CvAction } from "../edit/cvReducer.ts";
-import { roleListOf } from "../edit/lists.ts";
 import type { Via } from "./AnswerBox.tsx";
-import { brainDump, improveBullet, roleDescription, roleFacts, scoreRole } from "./enrich-api.ts";
+import { brainDump, improveBullet, roleFacts, scoreRole } from "./enrich-api.ts";
 import type { RoleScoreState } from "./useRoleScores.ts";
 
 export type FocusMode = "improve" | "standOut";
@@ -26,9 +25,6 @@ export type FocusStep =
   | { kind: "needsDetail"; bulletId: string; question: Question; asked: number }
   | { kind: "failed"; bulletId: string | null; reason: "unavailable" | "saving" }
   | { kind: "celebrate"; from: number | null; to: number; next: "queue" | "done" }
-  /** 3B: the last thing for each role, a proposed two-sentence description (Use it / Edit / Skip). */
-  | { kind: "describing" }
-  | { kind: "description"; text: string; keywords: string[] }
   | { kind: "roleDone"; score: number | null };
 
 type Options = {
@@ -119,10 +115,10 @@ function questionText(step: TextStep, result: RoleResult | undefined): string {
   if (step.kind === "role") return result?.roleQuestions[step.index]?.text ?? "";
   return step.kind === "brainDump" ? BRAIN_DUMP_QUESTION : step.question.text;
 }
-/** Role questions with the ones already answered (or repeated) left out. */
+/** Role questions with the ones already answered (or repeated) left out, and those an older score kept about the company or the role's purpose. */
 function unasked(result: RoleResult, asked: Set<string>): RoleResult {
   return { ...result, roleQuestions: result.roleQuestions.filter((q, i, questions) =>
-    !asked.has(questionKey(q.text)) && questions.findIndex((other) => questionKey(other.text) === questionKey(q.text)) === i) };
+    !RETIRED_TOPICS.includes(q.topic) && !asked.has(questionKey(q.text)) && questions.findIndex((other) => questionKey(other.text) === questionKey(q.text)) === i) };
 }
 
 /** Owns one open focus session; every content change goes through the editor's reducer. */
@@ -138,8 +134,6 @@ export function useFocusSession(opts: Options): {
   boxFirst: boolean;
   submitAnswer(text: string, via: Via[]): void;
   skip(): void; useProposal(): void; keepMine(): void; back(): void;
-  /** 3B: set the role's description to this text (Use it, or Save after Edit), then "That's all". */
-  useDescription(text: string): void;
   addSelected(ids: string[]): void; next(): void; retry(): void; close(): void; freeTalk(): void;
 } {
   const [initial] = useState(() => {
@@ -154,16 +148,13 @@ export function useFocusSession(opts: Options): {
     const start: Pick<View, "step" | "position"> = fresh ? firstStep(role, result, queue, counts, asked, completed)
       : { position: 0, step: { kind: "scoring", source: "opening" } };
     const history: Entry[] = isText(start.step) ? [{ step: start.step, question: questionText(start.step, result) }] : [];
-    // Nothing to ask: the role's description is still the last step.
-    const describing = start.step.kind === "roleDone";
-    if (describing) start.step = { kind: "describing" };
-    return { counts, asked, completed, result, describing, view: { queue, busy: !fresh || describing, history, revisit: null, ...start } };
+    return { counts, asked, completed, result, view: { queue, busy: !fresh, history, revisit: null, ...start } };
   });
   const [view, setView] = useState<View>(initial.view);
   const current = useRef(opts);
   const session = useRef({
     view, alive: true, closed: false, notesChanged: false, lastCelebrated: null as number | null,
-    result: initial.result, openingStarted: false, roleAnswered: false, boxAnswered: false, thinFlow: false, described: initial.describing,
+    result: initial.result, openingStarted: false, roleAnswered: false, boxAnswered: false, thinFlow: false,
     counts: initial.counts, asked: initial.asked, completed: initial.completed,
     rerun: new Set<string>(), returnPosition: 0,
     returnStep: null as Extract<FocusStep, { kind: "role" | "question" | "needsDetail" }> | null,
@@ -179,11 +170,6 @@ export function useFocusSession(opts: Options): {
   const update = useCallback((patch: Partial<View>) => {
     const s = session.current;
     if (patch.step?.kind === "celebrate") s.lastCelebrated = patch.step.to;
-    // The role's description comes before "That's all for this role", once per session.
-    if (patch.step?.kind === "roleDone" && !s.described) {
-      s.described = true;
-      patch = { ...patch, busy: true, step: { kind: "describing" } };
-    }
     const step = patch.step;
     // A text step joins the history the first time it is shown (a paused step that comes back is the same object).
     const history = step && isText(step) && !(patch.history ?? s.view.history).some((e) => e.step === step)
@@ -272,26 +258,6 @@ export function useFocusSession(opts: Options): {
   useEffect(() => {
     if (view.step.kind === "working") void run(view.step.bulletId);
   }, [view.step, run]);
-
-  // 3B: ask for the role's description; nothing usable (or a failure) goes straight to "That's all".
-  useEffect(() => {
-    const s = session.current;
-    if (view.step.kind !== "describing") return;
-    const done = { kind: "roleDone", score: null } as const;
-    const describe = async () => {
-      let answer = { text: "", keywords: [] as string[] };
-      try {
-        await current.current.waitForSave();
-        if (!s.alive || s.closed) return;
-        const o = current.current;
-        const role = findScored(o.cv, o.roleId)?.item;
-        if (role) answer = await roleDescription({ roleId: o.roleId, fingerprint: fingerprint(role, o.cv.locale) });
-      } catch { /* No description this time: the step is skipped. */ }
-      if (!s.alive || s.closed || s.view.step.kind !== "describing") return;
-      update({ busy: false, step: answer.text ? { kind: "description", text: answer.text, keywords: answer.keywords } : done });
-    };
-    void describe();
-  }, [view.step, update]);
 
   useEffect(() => {
     const s = session.current;
@@ -413,7 +379,6 @@ export function useFocusSession(opts: Options): {
       } else finishRoleQuestions();
     } else if (step.kind === "celebrate") go(s.afterCelebrate);
     else if (step.kind === "brainDump" && !s.returnStep) afterBox();
-    else if (step.kind === "description") update({ step: { kind: "roleDone", score: null } });
     else if (step.kind === "brainDump" || step.kind === "dumpEmpty" || step.kind === "dumpPick"
       || (step.kind === "failed" && step.bulletId === null)) go(s.returnPosition);
     else if ("bulletId" in step) go(s.view.position + 1);
@@ -488,15 +453,6 @@ export function useFocusSession(opts: Options): {
     },
     skip: advance,
     keepMine() { if (session.current.view.step.kind === "proposal") advance(); },
-    useDescription(text) {
-      const s = session.current;
-      const value = text.trim().slice(0, MAX_LONG_TEXT);
-      if (!available() || s.view.step.kind !== "description" || !value) return;
-      const o = current.current;
-      const list = roleListOf(o.cv, o.roleId);
-      if (list) o.dispatch({ type: "setItemField", list, itemId: o.roleId, field: "description", value });
-      update({ step: { kind: "roleDone", score: null } });
-    },
     useProposal: () => {
       if (!available()) return;
       const s = session.current;

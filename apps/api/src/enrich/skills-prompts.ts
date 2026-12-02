@@ -16,7 +16,7 @@ TASK
    - Deduce a skill from what the lines say the person did, not only from words they name. A skill may rest on one line or on several lines together.
    - Only what the person did themselves: never from a goal, a team's or the company's work, and never a level ("advanced", "expert") or a number of years.
    - "name": the shortest, most recognisable name for the skill, the one CVs, job ads and ATS filters use, in the CV's language. Not a sentence, not the line reworded.
-   - "evidence": a list of short exact quotes (copy each character for character), one from each line the skill rests on: a role's title, description, bullet or note answer.
+   - "evidence": a list of short exact quotes (copy each character for character), one from each line the skill rests on: a role's title, bullet or note answer.
    - "group" is technicalSkills or professionalSkills.
    - One entry per skill. Do not suggest a skill already in any list, also under another name ("Recruiting" is "Recruitment"), or one under "Confirmed tools".
    - Suggest at most 15, the clearest first.
@@ -39,7 +39,6 @@ function roleBlock(r: Experience): string {
   return [
     "<experience>",
     `Role title: ${JSON.stringify(r.title)}`,
-    `Role description: ${JSON.stringify(r.description)}`,
     "Bullets:",
     ...r.bullets.map((b) => `- ${JSON.stringify(b.text)}`),
     ...r.notes.map((n) => `${period ? `Note (${period})` : "Note answer"}: ${JSON.stringify(n.answer)}`),

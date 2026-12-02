@@ -67,8 +67,8 @@ function mb(id: string, over: Partial<ModelBullet> = {}): ModelBullet {
 const model = (bullets: ModelBullet[], nextStepId: string | null = null): ModelScore => ({ bullets, nextStepId, roleQuestions: [], thin: false });
 
 describe("bulletScore", () => {
-  it("uses policy score/12", () => {
-    expect(SCORE_POLICY).toBe("score/12");
+  it("uses policy score/13", () => {
+    expect(SCORE_POLICY).toBe("score/13");
   });
 
   it("asks for a result only when impact is the remaining gap", () => {
@@ -132,14 +132,12 @@ describe("buildRoleResult", () => {
   });
 
   it("keeps up to eight role questions with their topics, ids and allowed options, and rejects nine", () => {
-    const topics = ["company", "purpose", "tools", "other", "other", "other", "other", "other"] as const;
+    const topics = ["tools", "other", "other", "other", "other", "other", "other", "other"] as const;
     const roleQuestions = topics.map((topic, i) => ({ text: `Question ${i + 1}?`, options: ["No", "Managed 37 people", "20+"], topic }));
     expect(MAX_ROLE_QUESTIONS).toBe(8);
     const result = buildRoleResult(role([]), { ...model([]), roleQuestions }, "fp");
     expect(result.roleQuestions).toHaveLength(8);
-    // The company question carries no options: the model is not told the employer, so its guesses would be noise.
-    expect(result.roleQuestions[0]).toEqual({ id: "rq1", text: "Question 1?", options: [], kind: "role", topic: "company" });
-    expect(result.roleQuestions[1]).toEqual({ id: "rq2", text: "Question 2?", options: ["No", "20+"], kind: "role", topic: "purpose" });
+    expect(result.roleQuestions[1]).toEqual({ id: "rq2", text: "Question 2?", options: ["No", "20+"], kind: "role", topic: "other" });
     expect(result.roleQuestions.map((q) => q.topic)).toEqual(topics);
     expect(RoleResultSchema.parse(result)).toEqual(result);
     expect(ModelScoreSchema.safeParse({ ...model([]), roleQuestions }).success).toBe(true);
@@ -148,21 +146,26 @@ describe("buildRoleResult", () => {
     expect(RoleResultSchema.safeParse({ ...result, roleQuestions: [...result.roleQuestions, { ...result.roleQuestions[0]!, id: "rq9" }] }).success).toBe(false);
   });
 
-  it("keeps a proposal only on the company question, trimmed and non-empty, and the company question still has no options", () => {
-    const roleQuestions = [
-      { text: "What does the company do?", options: ["Tobacco"], topic: "company" as const, proposal: "  Makes tobacco and smoke-free products.  " },
-      { text: "What was the role for?", options: ["Ops", "Sales"], topic: "purpose" as const, proposal: "Should be dropped." },
-      { text: "Which tools?", options: ["Excel", "SAP"], topic: "tools" as const, proposal: null },
+  it("drops a question about the company or the role's purpose, and a company guess, when a model still sends them", () => {
+    const roleQuestions: unknown[] = [
+      { text: "What does the company do?", options: ["Tobacco"], topic: "company", proposal: "Makes tobacco and smoke-free products." },
+      { text: "What was the role for?", options: ["Ops", "Sales"], topic: "purpose", proposal: null },
+      { text: "Which tools?", options: ["Excel", "SAP"], topic: "tools", proposal: null },
     ];
-    const result = buildRoleResult(role([]), { ...model([]), roleQuestions }, "fp");
-    expect(result.roleQuestions[0]).toEqual({ id: "rq1", text: "What does the company do?", options: [], kind: "role", topic: "company", proposal: "Makes tobacco and smoke-free products." });
-    expect(result.roleQuestions[1]).not.toHaveProperty("proposal");
-    expect(result.roleQuestions[2]).not.toHaveProperty("proposal");
+    const parsed = ModelScoreSchema.parse({ ...model([]), roleQuestions });
+    const result = buildRoleResult(role([]), parsed, "fp");
+    expect(result.roleQuestions).toEqual([{ id: "rq1", text: "Which tools?", options: ["Excel", "SAP"], kind: "role", topic: "tools" }]);
     expect(RoleResultSchema.parse(result)).toEqual(result);
-    expect(ModelScoreSchema.safeParse({ ...model([]), roleQuestions }).success).toBe(true);
-    const blank = buildRoleResult(role([]), { ...model([]), roleQuestions: [{ ...roleQuestions[0]!, proposal: "   " }] }, "fp");
-    expect(blank.roleQuestions[0]).not.toHaveProperty("proposal");
-    expect(ModelScoreSchema.safeParse({ ...model([]), roleQuestions: [{ ...roleQuestions[0]!, proposal: "x".repeat(201) }] }).success).toBe(false);
+  });
+
+  it("reads a result stored before score/13, with its company guess and its company and purpose marks", () => {
+    const stored = { roleId: "r1", policy: "score/12", fingerprint: "old", score: 50, bullets: [], nextStep: null, questions: [],
+      roleQuestions: [{ id: "rq1", text: "What does Acme do?", options: [], kind: "role", topic: "company", proposal: "Makes anvils." }],
+      coverage: { score: 50, shape: { amount: true, repeats: true, order: false },
+        marks: { company: "shown", purpose: "applies", actions: "shown", tools: "shown", results: "applies", scale: "applies", leadership: "na", seniority: "na", people: "na", domain: "na" } } };
+    const read = RoleResultSchema.parse(stored);
+    expect(read.roleQuestions[0]).not.toHaveProperty("proposal");
+    expect(read.coverage?.marks).not.toHaveProperty("company");
   });
 
   it("reads a stored role question without a topic as other", () => {
@@ -370,12 +373,6 @@ describe("answeredTopics", () => {
     expect(answeredTopics({ notes: [note({ question: "Which tools did you use?" })] }).has("tools")).toBe(true);
     expect(answeredTopics({ notes: [note({ question: "Ce instrumente ai folosit?" })] }).has("tools")).toBe(true);
   });
-  it("counts the company as covered for a self-employed or freelance role: there is none to ask about", () => {
-    expect(answeredTopics({ notes: [], company: "Self-Employed" }).has("company")).toBe(true);
-    expect(answeredTopics({ notes: [], company: "Freelancing" }).has("company")).toBe(true);
-    expect(answeredTopics({ notes: [], company: "Carbon Global" }).has("company")).toBe(false);
-    expect(answeredTopics({ notes: [] }).has("company")).toBe(false);
-  });
 
   it("leaves out \"other\" and the notes given for a job", () => {
     const topics = answeredTopics({ notes: [note({ topic: "other" }), note({ topic: "tools", jobId: "7d9f3c1e-1b1a-4c58-9f0e-0d2c7c1a2b3c" })] });
@@ -453,7 +450,7 @@ describe("blank tip and question", () => {
 });
 
 // score/10: a role's score is 60% its bullets (Lines) and 40% the four core items shown on the page (Coverage).
-// Company, purpose, the four conditional items and the shape are a checklist only: they never move the number.
+// The four conditional items and the shape are a checklist only: they never move the number.
 describe("coverage and the role score", () => {
   const texts = ["Planned routes for 14 depots in Excel", "Built the weekly delivery report", "Trained colleagues"];
   const bullets = [
@@ -461,31 +458,23 @@ describe("coverage and the role score", () => {
     mb("b2", g("specific", "specific", "specific", "missing")),
     mb("b3", g("specific", "specific", "missing", "missing")),
   ];
-  const marks = { company: "applies", purpose: "applies", tools: "shown", scale: "shown", leadership: "shown", seniority: "na", people: "na", domain: "na" } as const;
-  const allCore = { company: "shown", purpose: "shown", tools: "shown", scale: "shown", leadership: "na", seniority: "na", people: "na", domain: "na" } as const;
+  const marks = { tools: "shown", scale: "shown", leadership: "shown", seniority: "na", people: "na", domain: "na" } as const;
+  const allCore = { tools: "shown", scale: "shown", leadership: "na", seniority: "na", people: "na", domain: "na" } as const;
   const withResult = [mb("b1"), bullets[1]!, bullets[2]!];
 
   it("adds up lines 73 and coverage 75 (3 of 4 core items shown) to 74", () => {
     const r = buildRoleResult(role(texts), { ...model(bullets), coverage: marks }, "fp");
     expect(r.bullets.map((b) => b.score)).toEqual([80, 80, 60]);
     expect(r.lines).toBe(73);
-    // Core shown: actions (from the grades), tools, scale. Results is not; company and purpose don't count.
+    // Core shown: actions (from the grades), tools, scale. Results is not.
     expect(r.coverage).toMatchObject({ score: 75, marks: { actions: "shown", results: "applies" }, shape: { amount: true, repeats: true, order: false } });
     expect(r.score).toBe(74);
   });
 
-  it("gives full coverage when all four core items are shown, whatever company and purpose say", () => {
-    const r = buildRoleResult(role(texts), { ...model(withResult), coverage: { ...allCore, company: "applies", purpose: "applies" } }, "fp");
+  it("gives full coverage when all four core items are shown", () => {
+    const r = buildRoleResult(role(texts), { ...model(withResult), coverage: allCore }, "fp");
     expect(r.coverage?.score).toBe(100);
     expect(r.score).toBe(Math.round(0.6 * r.lines! + 40));
-  });
-
-  it("never moves the number for company and purpose", () => {
-    const base = buildRoleResult(role(texts), { ...model(withResult), coverage: allCore }, "fp").score;
-    for (const mark of ["shown", "applies", "unknown", "na"] as const) {
-      const r = buildRoleResult(role(texts), { ...model(withResult), coverage: { ...allCore, company: mark, purpose: mark } }, "fp");
-      expect(r.score).toBe(base);
-    }
   });
 
   it("never moves the number for the four conditional items", () => {
@@ -513,18 +502,15 @@ describe("coverage and the role score", () => {
   });
 
   it("counts a result first, and a core parameter the model calls not applicable as not shown", () => {
-    const r = buildRoleResult(role(texts), { ...model(withResult), coverage: { ...marks, company: "na" } }, "fp");
-    expect(r.coverage).toMatchObject({ marks: { company: "applies", results: "shown" }, shape: { order: true } });
-    // actions, tools, scale, results: 4 of 4 (company no longer counts).
-    expect(r.coverage?.score).toBe(100);
+    const r = buildRoleResult(role(texts), { ...model(withResult), coverage: { ...marks, scale: "na" } }, "fp");
+    expect(r.coverage).toMatchObject({ marks: { scale: "applies", results: "shown" }, shape: { order: true } });
+    // actions, tools, results: 3 of 4.
+    expect(r.coverage?.score).toBe(75);
   });
 
-  it("lists company and purpose first, then the conditional items worth adding, leaving out those that don't apply", () => {
-    const r = buildRoleResult(role(texts), { ...model(bullets), coverage: { ...marks, company: "shown", purpose: "na", leadership: "na", seniority: "applies", people: "shown", domain: "unknown" } }, "fp");
+  it("lists the conditional items worth adding, leaving out those that don't apply", () => {
+    const r = buildRoleResult(role(texts), { ...model(bullets), coverage: { ...marks, leadership: "na", seniority: "applies", people: "shown", domain: "unknown" } }, "fp");
     expect(worthAdding(r.coverage!)).toEqual([
-      { param: "company", shown: true },
-      // Always listed: "na" reads as not on the page.
-      { param: "purpose", shown: false },
       { param: "seniority", shown: false },
       { param: "people", shown: true },
       { param: "domain", shown: false },
@@ -542,7 +528,7 @@ describe("coverage and the role score", () => {
   it("keeps the role-wide marks when one bullet is graded again", () => {
     const stored = buildRoleResult(role(texts), { ...model(bullets), coverage: marks }, "old");
     const again = mergeGrades(role(texts), stored, [mb("b3")], "new");
-    expect(again.coverage?.marks).toMatchObject({ tools: "shown", company: "applies", leadership: "shown", results: "shown" });
+    expect(again.coverage?.marks).toMatchObject({ tools: "shown", scale: "shown", leadership: "shown", results: "shown" });
   });
 });
 
@@ -584,7 +570,7 @@ describe("options with a blank and its amounts (score/12)", () => {
 
   it("passes amounts through on role questions", () => {
     const r = buildRoleResult(role(["Ran the store."]), { ...model([mb("b1")]), roleQuestions: [
-      { text: "How big was the work?", options: ["About … stores"], topic: "other", proposal: null, amounts: ["Under 10", "10–50", "50+"] },
+      { text: "How big was the work?", options: ["About … stores"], topic: "other", amounts: ["Under 10", "10–50", "50+"] },
     ] }, "fp");
     expect(r.roleQuestions[0]).toMatchObject({ options: ["About … stores"], amounts: ["Under 10", "10–50", "50+"] });
   });

@@ -59,7 +59,9 @@ export function sectionItems(cv: CvContent, section: TailorSection, roleId: stri
   if (isRoleSection(section)) {
     for (const role of stepItems(cv, section).filter((r) => !roleId || r.id === roleId)) {
       const { company, title, startDate, endDate, description } = role;
-      items.set(role.id, { fields: { description, company, title, startDate, endDate }, roleId: role.id });
+      // Only a project has a description to reword: a role or a volunteering role has none on the CV.
+      const project = cv.projects.some((p) => p.id === role.id);
+      items.set(role.id, { fields: { ...(project ? { description } : {}), company, title, startDate, endDate }, roleId: role.id });
       for (const bullet of role.bullets) items.set(bullet.id, { fields: { text: bullet.text }, roleId: role.id });
     }
   } else if (section === "skills") {
@@ -249,7 +251,7 @@ export async function passProposals(
   const affirmed = (answer: string) => !NEGATIVE.test(answer);
   const confirmed = [
     ...answers.filter((a) => affirmed(a.answer)).map((a) => `${a.question} ${a.answer}`),
-    ...ownItems.flatMap((item) => [item.description, ...item.bullets.map((b) => b.text),
+    ...ownItems.flatMap((item) => [...(cv.projects.some((p) => p.id === item.id) ? [item.description] : []), ...item.bullets.map((b) => b.text),
       ...item.notes.filter((n) => affirmed(n.answer)).map((n) => `${n.question} ${n.answer}`)]),
   ];
   // A confirmed skill names the roles it was used in: "Used in: Title · Company, Title · Company".

@@ -1,18 +1,17 @@
 import { z } from "zod";
-import { MAX_LONG_TEXT, MAX_TEXT, type Experience } from "./cv.ts";
+import { MAX_TEXT, type Experience } from "./cv.ts";
 import { CONCISE_CHARS, RoleResultSchema, type RoleResult } from "./enrich.ts";
 import { numbersIn } from "./enrich-checks.ts";
 
 const id = z.string().min(1).max(64);
 
 /**
- * One change to a role (score/9): a line's new text, a new line, the description, a line removed, or a new line order.
+ * One change to a role (score/9): a line's new text, a new line, a line removed, or a new line order.
  * The browser and the server apply the same list with `applyChanges`, so both reach the same fingerprint.
  */
 export const ChangeSchema = z.discriminatedUnion("kind", [
   z.object({ id, kind: z.literal("bullet"), bulletId: id, text: z.string().min(1).max(MAX_TEXT) }).strict(),
   z.object({ id, kind: z.literal("new"), text: z.string().min(1).max(MAX_TEXT) }).strict(),
-  z.object({ id, kind: z.literal("description"), text: z.string().max(MAX_LONG_TEXT) }).strict(),
   z.object({ id, kind: z.literal("remove"), bulletId: id }).strict(),
   z.object({ id, kind: z.literal("order"), ids: z.array(id).max(40) }).strict(),
 ]);
@@ -25,20 +24,18 @@ export type Change = z.infer<typeof ChangeSchema>;
  */
 export function applyChanges(role: Experience, changes: readonly Change[]): Experience {
   let bullets = role.bullets.map((b) => ({ ...b }));
-  let description = role.description;
   for (const change of changes) {
     if (change.kind === "bullet") bullets = bullets.map((b) => (b.id === change.bulletId ? { ...b, text: change.text } : b));
     else if (change.kind === "new") {
       if (!bullets.some((b) => b.id === change.id)) bullets.push({ id: change.id, text: change.text });
     } else if (change.kind === "remove") bullets = bullets.filter((b) => b.id !== change.bulletId);
-    else if (change.kind === "description") description = change.text;
     else {
       const named = [...new Set(change.ids)].flatMap((wanted) => bullets.filter((b) => b.id === wanted));
       const namedIds = new Set(named.map((b) => b.id));
       bullets = [...named, ...bullets.filter((b) => !namedIds.has(b.id))];
     }
   }
-  return { ...role, description, bullets };
+  return { ...role, bullets };
 }
 
 /** Every number of the original lines is still in the new text (read with `numbersIn`, so 10–20% equals 10-20%). */
@@ -105,8 +102,8 @@ export const UseAnswersBodySchema = z.object({
   questions: z.array(z.string().min(1).max(MAX_TEXT)).max(20),
 }).strict();
 export type UseAnswersBody = z.infer<typeof UseAnswersBodySchema>;
-/** Only line rewrites, new lines and the description; a `bullet` change holds the line's whole new text. */
+/** Only line rewrites and new lines; a `bullet` change holds the line's whole new text. */
 export const UseAnswersAnswerSchema = z.object({
-  changes: z.array(ChangeSchema.refine((c) => c.kind === "bullet" || c.kind === "new" || c.kind === "description")),
+  changes: z.array(ChangeSchema.refine((c) => c.kind === "bullet" || c.kind === "new")),
 }).strict();
 export type UseAnswersAnswer = z.infer<typeof UseAnswersAnswerSchema>;

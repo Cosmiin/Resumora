@@ -16,7 +16,6 @@ const enrichApi = vi.hoisted(() => ({
   getScores: vi.fn(async () => []),
   scoreRole: vi.fn(() => new Promise(() => {})),
   scoreAhead: vi.fn(() => new Promise(() => {})),
-  suggestCompanies: vi.fn(() => new Promise(() => {})),
   suggestTools: vi.fn(() => new Promise(() => {})),
   createVoiceSession: vi.fn(),
   streamRewrite: vi.fn(),
@@ -450,14 +449,13 @@ describe("the start of the base CV flow", () => {
     expect(screen.getByRole("button", { name: "Skip for now" })).toBeEnabled();
   });
 
-  it("prepares the questions while the found CV is on screen: the score, the companies and the tools are asked for once", async () => {
+  it("prepares the questions while the found CV is on screen: the score and the tools are asked for once", async () => {
     const role = imported.experience[0]!;
     const print = fingerprint(role, imported.locale);
     cvApi.getCv.mockResolvedValue(blank);
     importsApi.getImport.mockResolvedValue(ready);
     importsApi.applyImport.mockResolvedValue({ version: 2, updatedAt: "2026-11-04T10:05:00Z" });
     enrichApi.scoreAhead.mockResolvedValue({ roleId: "e1", policy: "score/8", fingerprint: print, score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false } as never);
-    enrichApi.suggestCompanies.mockResolvedValue({ companies: [{ key: "acme", proposal: "Makes anvils." }] } as never);
     enrichApi.suggestTools.mockResolvedValue({ roles: [{ roleId: "e1", tools: ["Jira"] }] } as never);
     renderPage();
     await chooseFile(pdf());
@@ -465,18 +463,16 @@ describe("the start of the base CV flow", () => {
     await within(dialog).findByRole("heading", { name: "We found 1 role" });
     await waitFor(() => expect(enrichApi.suggestTools).toHaveBeenCalledWith("imp-1"));
     expect(enrichApi.scoreAhead).toHaveBeenCalledWith("imp-1", "e1", print);
-    expect(enrichApi.suggestCompanies).toHaveBeenCalledWith("imp-1");
     // The score shows on the import screen itself, next to what was found.
     expect(await within(dialog).findByText("Your CV: 80")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Start with the questions" }));
     const path = await screen.findByRole("dialog", { name: "Enrich your CV" });
     // The score is there already: no second start screen, straight into the steps.
     expect(within(path).queryByRole("button", { name: "Start" })).toBeNull();
-    // The one company is known, so the companies step saves it and moves on to the tools, which are there too.
+    // The tools are there already.
     expect(await within(path).findByRole("button", { name: "Jira" })).toBeInTheDocument();
     expect(enrichApi.scoreRole).not.toHaveBeenCalled();
     expect(enrichApi.scoreAhead).toHaveBeenCalledTimes(1);
-    expect(enrichApi.suggestCompanies).toHaveBeenCalledTimes(1);
     expect(enrichApi.suggestTools).toHaveBeenCalledTimes(1);
   });
 

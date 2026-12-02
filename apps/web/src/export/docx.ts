@@ -121,11 +121,11 @@ export function buildCvDocx(
   const lines = (items: { text: string }[] = []) => items.filter((line) => line.text.trim()).map((line) => bullet(line.text));
   const heading = (text: string) => paragraph(text, { heading: HeadingLevel.HEADING_1 });
   const date = (value: string) => formatYearMonth(value, content.locale);
-  // A project is a role with a link, shown after the organisation.
-  const roles = (items: (CvContent["experience"][number] & { url?: string })[]) => items.flatMap((job) => [
+  // A project is a role with a link, shown after the organisation, and the only one of the three with a description.
+  const roles = (items: (CvContent["experience"][number] & { url?: string })[], described = false) => items.flatMap((job) => [
     ...entry(
       job.title, join([job.company, job.location, job.url ?? ""]),
-      formatRange(job.startDate, job.endDate, job.current, content.locale), job.description,
+      formatRange(job.startDate, job.endDate, job.current, content.locale), described ? job.description : "",
     ),
     ...job.bullets.map((item) => bullet(item.text)),
   ]);
@@ -146,7 +146,7 @@ export function buildCvDocx(
     // One line: "Romanian (Native) · English (C1)".
     languages: content.languages.length ? [paragraph(join(content.languages.map(languageLabel)))] : [],
     certifications: content.certifications.flatMap((item) => entry(item.name, date(item.date), item.issuer)),
-    projects: roles(content.projects),
+    projects: roles(content.projects, true),
     volunteering: roles(content.volunteering),
     awards: content.awards.flatMap((item) => [...entry(item.name, date(item.date), item.issuer, item.description), ...lines(item.bullets)]),
     courses: content.courses.flatMap((item) => [...entry(item.name, date(item.date), item.provider), ...lines(item.bullets)]),
