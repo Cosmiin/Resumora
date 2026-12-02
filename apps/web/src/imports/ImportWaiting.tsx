@@ -29,7 +29,7 @@ export function ImportWaiting({ stage }: { stage: WaitStage }) {
   }, [stage]);
   const percent = waitPercent(stage, now - started.current);
   const current = stage === "reading" ? 1 : 2;
-  const steps = [t("import.wait.upload"), t("import.wait.read"), t("import.wait.score")];
+  const steps = (["upload", "read", "score"] as const).map((k) => ({ label: t(`import.wait.${k}`), line: t(`import.wait.${k}Line`) }));
 
   return (
     <div className="import-wait" aria-busy="true">
@@ -44,12 +44,15 @@ export function ImportWaiting({ stage }: { stage: WaitStage }) {
           <div className="import-wait-fill" style={{ width: `${percent}%` }} />
         </div>
         <ol className="import-wait-steps" aria-live="polite">
-          {steps.map((label, i) => {
+          {steps.map(({ label, line }, i) => {
             const state = i < current ? "done" : i === current ? "active" : "todo";
             return (
               <li key={label} className={`import-wait-step is-${state}`} aria-current={state === "active" ? "step" : undefined}>
                 <span className="import-wait-mark" aria-hidden="true">{state === "done" ? "✓" : ""}</span>
-                <span>{label}</span>
+                <span className="import-wait-text">
+                  <span className="import-wait-label">{label}</span>
+                  <span className="import-wait-line">{line}</span>
+                </span>
                 <span className="visually-hidden">{t(`import.wait.${state}`)}</span>
               </li>
             );
