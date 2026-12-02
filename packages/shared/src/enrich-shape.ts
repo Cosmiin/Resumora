@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_TEXT, type Experience } from "./cv.ts";
-import { CONCISE_CHARS, ROLE_LINES_MAX, RoleResultSchema, type RoleResult } from "./enrich.ts";
+import { ROLE_LINES_MAX, RoleResultSchema, type RoleResult } from "./enrich.ts";
 import { numbersIn } from "./enrich-checks.ts";
 
 const id = z.string().min(1).max(64);
@@ -44,39 +44,11 @@ export function keepsNumbers(originals: readonly string[], text: string): boolea
   return originals.every((o) => numbersIn(o).every((n) => kept.has(n)));
 }
 
-const real = (result: RoleResult) => result.bullets.filter((b) => b.issue !== "example" && b.issue !== "duplicate");
-
-/**
- * The line to move to the top: the real line with a clear result and the highest grade. Null when the first real line
- * already has a clear result, or no line has one.
- */
-export function strongestFirst(role: Experience, result: RoleResult): string | null {
-  const lines = real(result).filter((b) => role.bullets.some((x) => x.id === b.id && x.text.trim() !== ""));
-  if (lines.length === 0 || lines[0]!.impact === "specific") return null;
-  const best = lines.filter((b) => b.impact === "specific").sort((a, b) => b.score - a.score)[0];
-  return best?.id ?? null;
-}
-
-/** Shape aims at 6 lines: a role needs it above 6 lines, or when a line repeats another. */
-export const SHAPE_TARGET = 6;
-export function needsShape(role: Experience, result: RoleResult | undefined): boolean {
-  if (role.bullets.filter((b) => b.text.trim() !== "").length > SHAPE_TARGET) return true;
-  return !!result?.bullets.some((b) => b.issue === "duplicate");
-}
-
 /** The whole-role step has work even with no prepared change: more than four lines, or a line the score reads as a repeat. */
 export function needsOrder(role: Experience, result: RoleResult | undefined): boolean {
   if (role.bullets.filter((b) => b.text.trim() !== "").length > ROLE_LINES_MAX) return true;
   return !!result?.bullets.some((b) => b.issue === "duplicate");
 }
-
-/** POST /v1/enrich/shape. */
-export const ShapeBodySchema = z.object({ roleId: id, fingerprint: z.string().min(1).max(64) }).strict();
-export type ShapeBody = z.infer<typeof ShapeBodySchema>;
-export const ShapeAnswerSchema = z.object({
-  merges: z.array(z.object({ ids: z.array(id).min(2).max(6), text: z.string().min(1).max(CONCISE_CHARS.partial) }).strict()).max(4),
-}).strict();
-export type ShapeAnswer = z.infer<typeof ShapeAnswerSchema>;
 
 /**
  * POST /v1/enrich/check-changes: grade only the lines a change touches, hold a change that would lower the score

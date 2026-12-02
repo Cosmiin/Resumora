@@ -56,6 +56,7 @@ export function OrderStep({ cv, items, onDone }: Props) {
   const [sent, setSent] = useState(false);
   return (
     <>
+      <p className="fm-eyebrow">{t("enrich.path.step", { n: 3, total: 3 })}</p>
       <h2 className="rr-big" id="fm-step-title" tabIndex={-1}>{t("enrich.path.order.title")}</h2>
       <p className="rr-lead">{t("enrich.path.order.lead")}</p>
       <div className="ep-rows">

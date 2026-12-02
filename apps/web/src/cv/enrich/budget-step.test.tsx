@@ -36,7 +36,7 @@ describe("BudgetStep", () => {
 
   it("keeps the role on screen and shows one question at a time: an answered one folds into a line above the next", async () => {
     open();
-    expect(screen.getByText("Step 4 of 4 · Role 1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 3 · Role 1 of 2")).toBeInTheDocument();
     expect(screen.getByTestId("ep-rolecard")).toHaveTextContent("Analyst · Acme");
     expect(screen.getByText("Question 1 of 2")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "How many reports a week?" })).toBeInTheDocument();
@@ -59,7 +59,7 @@ describe("BudgetStep", () => {
     await answer("Five", "Next");
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     await answer("Sales doubled", "Next role");
-    expect(screen.getByText("Step 4 of 4 · Role 2 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 3 · Role 2 of 2")).toBeInTheDocument();
     expect(screen.getByTestId("ep-rolecard")).toHaveTextContent("Planner · Beta");
     expect(screen.queryByRole("list", { name: "Answered so far in this role" })).toBeNull();
     // A role with one question does not count it.

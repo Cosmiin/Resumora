@@ -7,7 +7,7 @@ import { cvReducer, type CvAction } from "../edit/cvReducer.ts";
 import type { RoleScoreState } from "./useRoleScores.ts";
 import { ApiClientError } from "../../lib/api-error.ts";
 
-const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), proposeShape: vi.fn(), orderRole: vi.fn(), checkChanges: vi.fn(), placeAnswersOnCv: vi.fn(), getSkillSuggestions: vi.fn() }));
+const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), orderRole: vi.fn(), checkChanges: vi.fn(), placeAnswersOnCv: vi.fn(), getSkillSuggestions: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
 
 const note = (question: string, answer: string): Note => ({ id: `n-${question}`, question, answer, via: ["type"], askedAt: "2026-11-17T00:00:00Z" });
@@ -559,13 +559,12 @@ describe("the short path", () => {
     expect(screen.queryByText("Shape and Worth adding don't change your score. They show what a recruiter notices.")).toBeNull();
   });
 
-  it("a role with eight lines still goes straight from Start to the tools: no Shape step and no Shape request", async () => {
+  it("a role with eight lines still goes straight from Start to the tools, with nothing to merge first", async () => {
     const long = role("r1", { bullets: Array.from({ length: 8 }, (_, i) => ({ id: `r1b${i + 1}`, text: `Did task ${i + 1} for 5 clients.` })) });
     render(<Harness initial={new Map([["r1", ready(long, 60)], ["r2", ready(r2, 70, { questions: [], roleQuestions: [] })]])} start={{ ...emptyCv("en"), experience: [long, r2] }} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(screen.getByText("Tools step")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Merge all and continue" })).toBeNull();
-    expect(api.proposeShape).not.toHaveBeenCalled();
   });
 
   describe("every changed role is approved once", () => {

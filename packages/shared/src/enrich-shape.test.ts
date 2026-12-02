@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Experience } from "./cv.ts";
 import { ROLE_LINES_MAX, buildRoleResult, fingerprint, type ModelBullet } from "./enrich.ts";
 import {
-  ShapeAnswerSchema, WholeRoleAnswerSchema, WholeRoleBodySchema, applyChanges, keepsNumbers, needsOrder, needsShape, strongestFirst,
+  WholeRoleAnswerSchema, WholeRoleBodySchema, applyChanges, keepsNumbers, needsOrder,
   type Change,
 } from "./enrich-shape.ts";
 
@@ -77,45 +77,6 @@ describe("numbers", () => {
   it("knows when a merge loses a number", () => {
     expect(keepsNumbers(["for 5-10 client accounts"], "for several clients")).toBe(false);
     expect(keepsNumbers(["for 5-10 client accounts", "via Asana"], "via Asana for 5–10 client accounts")).toBe(true);
-  });
-});
-
-describe("strongestFirst", () => {
-  it("moves the line with the clearest result to the top", () => {
-    const r = role(vevol);
-    const graded = vevol.map((_, i) => mb(`b${i + 1}`, i === 5 ? { impact: "specific", issue: "none" } : {}));
-    expect(strongestFirst(r, buildRoleResult(r, model(graded), "fp"))).toBe("b6");
-  });
-
-  it("leaves the order alone when the first line already has a result, or no line has one", () => {
-    const r = role(vevol);
-    const first = vevol.map((_, i) => mb(`b${i + 1}`, i === 0 || i === 5 ? { impact: "specific", issue: "none" } : {}));
-    expect(strongestFirst(r, buildRoleResult(r, model(first), "fp"))).toBeNull();
-    const none = vevol.map((_, i) => mb(`b${i + 1}`));
-    expect(strongestFirst(r, buildRoleResult(r, model(none), "fp"))).toBeNull();
-  });
-});
-
-describe("needsShape", () => {
-  const clean = (n: number) => role(vevol.slice(0, n));
-  const graded = (r: Experience, dup = false) => buildRoleResult(r, model(r.bullets.map((b, i) => mb(b.id, dup && i === 1 ? { duplicateOf: "b1" } : {}))), "fp");
-
-  it("is true above 6 lines, or with a repeated line", () => {
-    expect(needsShape(clean(8), graded(clean(8)))).toBe(true);
-    expect(needsShape(clean(5), graded(clean(5), true))).toBe(true);
-  });
-
-  it("is false for 6 or fewer clean lines", () => {
-    expect(needsShape(clean(5), graded(clean(5)))).toBe(false);
-    expect(needsShape(clean(6), undefined)).toBe(false);
-  });
-});
-
-describe("ShapeAnswerSchema", () => {
-  it("caps a merged line at 440 characters and needs at least two lines per merge", () => {
-    expect(ShapeAnswerSchema.safeParse({ merges: [{ ids: ["b1", "b2"], text: "x".repeat(441) }] }).success).toBe(false);
-    expect(ShapeAnswerSchema.safeParse({ merges: [{ ids: ["b1"], text: "ok" }] }).success).toBe(false);
-    expect(ShapeAnswerSchema.safeParse({ merges: [{ ids: ["b1", "b2"], text: "ok" }] }).success).toBe(true);
   });
 });
 

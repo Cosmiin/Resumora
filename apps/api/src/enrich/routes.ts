@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { ItemLinesBodySchema, ProjectQuestionsBodySchema, ProjectWriteBodySchema, RewriteEventSchemas, ShapeBodySchema, CheckChangesBodySchema, UseAnswersBodySchema, WholeRoleBodySchema, VOICE, type Locale, type RewriteEvent } from "@resumora/shared";
+import { ItemLinesBodySchema, ProjectQuestionsBodySchema, ProjectWriteBodySchema, RewriteEventSchemas, CheckChangesBodySchema, UseAnswersBodySchema, WholeRoleBodySchema, VOICE, type Locale, type RewriteEvent } from "@resumora/shared";
 import { z } from "zod";
 import type { AppEnv } from "../app.ts";
 import type { ModelDeps } from "../ai/call-model.ts";
@@ -22,7 +22,6 @@ import { projectWrite } from "./project-write.ts";
 import { suggestAchievements } from "./achievements.ts";
 import { suggestTools } from "./tools.ts";
 import { suggestSkills } from "./skills.ts";
-import { proposeShape } from "./shape.ts";
 import { checkChanges } from "./check-changes.ts";
 import { placeAnswers } from "./use-answers.ts";
 import { wholeRole } from "./whole-role.ts";
@@ -111,24 +110,6 @@ export function enrichRoutes(deps: {
     } catch (err) {
       if (err instanceof ApiError && err.status >= 500) {
         console.error(JSON.stringify({ msg: "brain dump failed", code: err.code, requestId: c.get("requestId") }));
-      }
-      throw err;
-    }
-  });
-
-  // The short path's Shape step: merges of lines that describe the same work, before any question (score/9).
-  app.post("/shape", async (c) => {
-    const body = ShapeBodySchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
-    const user = c.get("user");
-    try {
-      return c.json(await proposeShape(
-        { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
-        body.data,
-      ));
-    } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
-        console.error(JSON.stringify({ msg: "shape failed", code: err.code, requestId: c.get("requestId") }));
       }
       throw err;
     }

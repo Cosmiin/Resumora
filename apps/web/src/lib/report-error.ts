@@ -28,7 +28,7 @@ export async function reportError(record: ErrorRecord): Promise<void> {
 }
 
 /** A field's own check while typing (too long, required) is not an error of the app; neither is a plain notice. */
-const NOT_AN_ERROR = ".ui-field-error, .sh-error, .ui-notice:not(.ui-notice--bad)";
+const NOT_AN_ERROR = ".ui-field-error, .ui-notice:not(.ui-notice--bad)";
 
 /** A red message: an alert, an error toast (e.g. in Tailoring), or a red form message shown as a status. */
 const RED = '[role="alert"], .ui-toast--error, .form-error';

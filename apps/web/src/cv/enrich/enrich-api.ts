@@ -6,9 +6,6 @@ import {
   type UseAnswersBody,
   type CheckChangesAnswer,
   type CheckChangesBody,
-  ShapeAnswerSchema,
-  type ShapeAnswer,
-  type ShapeBody,
   ToolsAnswerSchema,
   type ToolsAnswer,
   BrainDumpAnswerSchema,
@@ -210,11 +207,6 @@ export function projectQuestions(projectId: string): Promise<ProjectQuestionsAns
 /** One description sentence, at most two bullets and the extra tools for one saved project, from its own text and answers. */
 export function projectWrite(projectId: string): Promise<ProjectWriteAnswer> {
   return apiFetch("/v1/enrich/project-write", { method: "POST", json: { projectId }, schema: ProjectWriteAnswerSchema });
-}
-
-/** The path's Shape step: merges of lines that describe the same work in one saved role (score/9). */
-export function proposeShape(input: ShapeBody): Promise<ShapeAnswer> {
-  return apiFetch("/v1/enrich/shape", { method: "POST", json: input, schema: ShapeAnswerSchema });
 }
 
 /** Checks a role's change set before it is applied: what would lower the score is held, the new score predicted (score/9). */

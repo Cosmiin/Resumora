@@ -36,6 +36,7 @@ afterEach(() => setLanguage("en"));
 describe("OrderStep", () => {
   it("shows one card per changed role, in the order given: what changed and why, the lines counted, the score before and after", () => {
     render(<OrderStep cv={cv} items={[whole, lines]} onDone={() => {}} />);
+    expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Your roles, put in order" })).toBeInTheDocument();
     expect(screen.getByText("Here is what this round changed, role by role. Nothing goes into your CV until you press “Looks good”.")).toBeInTheDocument();
     expect(screen.getAllByRole("group").map((g) => within(g).getByRole("heading").textContent)).toEqual(["Budget Analyst", "Clerk"]);
@@ -119,6 +120,7 @@ describe("OrderStep", () => {
       { roleId: "r2", whole: false, linesOnly: true, why: "", leftOut: [], before: 60, result: predicted(ro2, 60),
         changes: [{ id: "c1", kind: "bullet", bulletId: "r2b1", text: "Am scris rapoartele săptămânale." }, { id: "c2", kind: "new", text: "Am răspuns la apeluri." }, { id: "c3", kind: "new", text: "Am ținut dosarele." }] },
     ]} />);
+    expect(screen.getByText("Pasul 3 din 3")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Rolurile tale, puse în ordine" })).toBeInTheDocument();
     expect(screen.getByText("Iată ce a schimbat runda aceasta, rol cu rol. Nimic nu intră în CV până nu apeși „Arată bine”.")).toBeInTheDocument();
     expect(screen.getByText("2 rânduri → 1 · nicio cifră pierdută")).toBeInTheDocument();
