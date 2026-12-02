@@ -6,6 +6,7 @@ import { mergeStep, scoreTailored, type AcceptBody, type ItemReview } from "./ac
 import { layoutProposals } from "./layout-pass.ts";
 import type { TailorRepo } from "./repo.ts";
 import { passProposals } from "./section-pass.ts";
+import { evidenceFor, settle } from "./fit.ts";
 import { jobNotFound } from "./start.ts";
 
 /** How many times a step saves when other steps keep saving the tailored CV first. */
@@ -71,7 +72,8 @@ export async function writeStep(
 }
 
 /**
- * Ends a run whose steps were written straight into the tailored CV: scores the CV once as it stands, saves the score
+ * Ends a run whose steps were written straight into the tailored CV: settles the CV (at most four lines a role, the
+ * most relevant kept), scores it once as it then stands, saves the score
  * (the CV is up to date with it again) and marks the run done. Asked again for a run already done, it answers with
  * the score the CV has, without scoring a second time.
  */
@@ -80,9 +82,16 @@ export async function finishRun(
   input: { userId: string; run: TailorRun; job: JobExtraction },
 ): Promise<{ run: TailorRun; score: MatchScore }> {
   const { run } = input;
-  const doc = run.tailoredCvId ? await deps.tailor.readTailoredCv(run.tailoredCvId) : null;
+  let doc = run.tailoredCvId ? await deps.tailor.readTailoredCv(run.tailoredCvId) : null;
   if (!doc) throw jobNotFound();
   if (run.status === "done" && doc.score) return { run, score: doc.score };
+  // The hard rules first (four lines a role, Romanian letters), so the score is of the CV that goes out.
+  const settled = settle(doc.content, input.job, await evidenceFor(deps.tailor, doc));
+  if (settled !== doc.content) {
+    const saved = await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: settled, review: doc.review ?? {}, score: doc.score, scoreStale: true });
+    doc = saved === "ok" ? await deps.tailor.readTailoredCv(doc.id) : null;
+    if (!doc) throw new ApiError(409, "version_conflict", "This tailored CV was saved somewhere else first.");
+  }
   const score = await scoreTailored(deps, { userId: input.userId, cv: doc, job: input.job });
   // A step saved while the score was being worked out is not in it: the run stays open and the caller finishes again.
   if ((await deps.tailor.readTailoredCv(doc.id))?.version !== doc.version) {

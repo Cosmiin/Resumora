@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Bullet, CvContent, Experience } from "./cv.ts";
 import type { JobExtraction } from "./jobs.ts";
 import type { MatchLabel } from "./tailor.ts";
@@ -167,13 +168,16 @@ export function capBullets(cv: CvContent, rank: ReadonlyMap<string, number>, max
 }
 
 /** A lighter section whose items the fit can leave out, as a last resort. */
-type ItemSection = "interests" | "publications" | "courses" | "awards" | "volunteering" | "projects";
+const ITEM_SECTIONS = ["interests", "publications", "courses", "awards", "volunteering", "projects"] as const;
+type ItemSection = (typeof ITEM_SECTIONS)[number];
 /** One thing left out so the CV fits two pages. */
-export type ShortenStep =
-  | { kind: "line"; list: RoleList; roleId: string; bulletId: string }
-  | { kind: "role"; roleId: string }
-  | { kind: "summary"; text: string }
-  | { kind: "item"; section: ItemSection; id: string };
+export const ShortenStepSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("line"), list: z.enum(["experience", "volunteering"]), roleId: z.string(), bulletId: z.string() }),
+  z.object({ kind: z.literal("role"), roleId: z.string() }),
+  z.object({ kind: z.literal("summary"), text: z.string() }),
+  z.object({ kind: z.literal("item"), section: z.enum(ITEM_SECTIONS), id: z.string() }),
+]);
+export type ShortenStep = z.infer<typeof ShortenStepSchema>;
 
 /** Current role first, then by the latest end (or start) date. */
 function newestFirst(roles: readonly Experience[]): Experience[] {

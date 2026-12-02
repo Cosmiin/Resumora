@@ -13,9 +13,11 @@ import { TranslateBodySchema, translateTailored } from "./translate.ts";
 import { editCoverLetter, LetterBodySchema, LetterEditSchema, writeCoverLetter } from "./letter.ts";
 import type { ModelDeps } from "../ai/call-model.ts";
 import { jobNotFound } from "./start.ts";
+import { fitTailored, growsPastLimit } from "./fit.ts";
 import { reviewItem, ReviewItemBodySchema } from "./review-item.ts";
 
 const SaveBody = z.object({ content: CvContentSchema, expectedVersion: z.number().int().min(1) });
+const FitBody = z.object({ version: z.number().int().min(1), apply: z.number().int().min(0).max(1000).optional() });
 const TemplateBody = z.object({ template: TailoredCvSchema.shape.template });
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
 const notFound = () => new ApiError(404, "not_found", "This tailored CV no longer exists.");
@@ -50,9 +52,27 @@ export function tailoredRoutes(deps: {
   app.put("/tailored/:id", async (c) => {
     const tailoredId = id(c);
     const { content, expectedVersion } = SaveBody.parse(await readJson(c));
-    const result = await deps.tailorFor(c).saveTailoredContent(tailoredId, expectedVersion, content);
+    const tailor = deps.tailorFor(c);
+    const before = await tailor.getTailoredCv(tailoredId);
+    if (!before) throw notFound();
+    // A role shows one to four lines: a save never adds a fifth (an older CV keeps the lines it already has).
+    if (growsPastLimit(before.content, content)) throw new ApiError(400, "too_many_lines", "A role can show at most four lines.");
+    const result = await tailor.saveTailoredContent(tailoredId, expectedVersion, content);
     if (!result) throw notFound();
     return saveResponse(c, result);
+  });
+
+  /**
+   * The hard rules and the 2-page fit: settles the CV (four lines a role, Romanian letters) and returns, in order, what
+   * may still be left out to fit two pages. The browser, which is where pages can be counted, tries the steps on its
+   * own copy and asks again with `apply`: how many of them to leave out.
+   */
+  app.post("/tailored/:id/fit", async (c) => {
+    const tailoredId = id(c);
+    const body = FitBody.parse(await c.req.json().catch(() => ({})));
+    const result = await fitTailored({ tailor: deps.tailorFor(c), jobs: deps.jobsFor(c) }, tailoredId, body);
+    if (!result) throw notFound();
+    return c.json(result);
   });
 
   /** Re-check: scores the copy as it stands now. Nothing else re-scores a copy edited by hand. */

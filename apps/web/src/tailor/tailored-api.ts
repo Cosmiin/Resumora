@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  CoverLetterSchema, FlagSchema, SaveResponseSchema, TailoredCvSchema, TailorLanguageSchema, TailorRunSchema,
+  CoverLetterSchema, FlagSchema, SaveResponseSchema, ShortenStepSchema, TailoredCvSchema, TailorLanguageSchema, TailorRunSchema,
   type CoverLetter, type CvContent, type SaveResponse, type TailoredCv, type TailorLanguage, type TailorRun, type TailorSection,
 } from "@resumora/shared";
 import { apiFetch } from "../lib/api.ts";
@@ -25,7 +25,18 @@ export function saveTailored(id: string, content: CvContent, version: number): P
   return apiFetch(tailored(id), { method: "PUT", json: { content, expectedVersion: version }, schema: SaveResponseSchema });
 }
 
-export type ReviewDecision = { section: string; key: string; action: "keep" | "remove" | "edit"; text?: string; version: number };
+const FitSchema = z.object({ cv: TailoredCvSchema, steps: z.array(ShortenStepSchema) });
+export type FitResult = z.infer<typeof FitSchema>;
+
+/**
+ * Settles the tailored CV (at most four lines a role, Romanian letters) and returns, in order, what the 2-page fit may
+ * still leave out. With `apply`, the first `apply` of those steps are left out too. 409 version_conflict when stale.
+ */
+export function fitTailored(id: string, version: number, apply?: number): Promise<FitResult> {
+  return apiFetch(`${tailored(id)}/fit`, { method: "POST", json: { version, ...(apply === undefined ? {} : { apply }) }, schema: FitSchema });
+}
+
+export type ReviewDecision ={ section: string; key: string; action: "keep" | "remove" | "edit"; text?: string; version: number };
 
 /** The guided review's decision on one AI guess; returns the saved row (409 version_conflict when stale). */
 export function reviewItem(id: string, body: ReviewDecision): Promise<TailoredCv> {
