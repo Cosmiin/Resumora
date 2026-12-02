@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { emptyCv, type Answer, type MatchScore, type TailoredCv, type TailorQuestion, type TailorRun, type TailorSection } from "@resumora/shared";
 
 vi.mock("./tailor-api.ts", () => ({
-  startTailoring: vi.fn(), getRun: vi.fn(), getScores: vi.fn(), askGaps: vi.fn(), sendAnswers: vi.fn(), writeStep: vi.fn(), finishRun: vi.fn(),
+  startTailoring: vi.fn(), getRun: vi.fn(), getScores: vi.fn(), askGaps: vi.fn(), sendAnswers: vi.fn(), prepareRun: vi.fn(), writeStep: vi.fn(), finishRun: vi.fn(),
   getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(),
 }));
 vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(), scoreJob: vi.fn() }));
@@ -16,7 +16,7 @@ import { getCv } from "../cv/cv-api.ts";
 import { useVoice } from "../cv/enrich/useVoice.ts";
 import { getJob, scoreJob } from "../jobs/jobs-api.ts";
 import { ApiClientError } from "../lib/api.ts";
-import { askGaps, changeSteering, finishRun, getRun, getScores, getSteering, getToneExamples, sendAnswers, startTailoring, writeStep } from "./tailor-api.ts";
+import { askGaps, changeSteering, finishRun, getRun, getScores, getSteering, getToneExamples, prepareRun, sendAnswers, startTailoring, writeStep } from "./tailor-api.ts";
 import { getTailored } from "./tailored-api.ts";
 import { TailorFlow } from "./TailorFlow.tsx";
 
@@ -69,6 +69,7 @@ beforeEach(() => {
   vi.mocked(getToneExamples).mockRejectedValue(new Error("offline"));
   vi.mocked(askGaps).mockResolvedValue([kissflow, zendesk]);
   vi.mocked(sendAnswers).mockResolvedValue(undefined);
+  vi.mocked(prepareRun).mockResolvedValue({ translated: false, flagged: 0 });
   vi.mocked(writeStep).mockResolvedValue({ changed: 1, removed: 0 });
   vi.mocked(finishRun).mockImplementation(async (id) => ({ run: done({ id }), score: score(81) }));
 });

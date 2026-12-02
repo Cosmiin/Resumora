@@ -4,6 +4,7 @@ import type { CvRepo } from "../cv/repo.ts";
 import { ApiError, type LogFn } from "../errors.ts";
 import { mergeStep, scoreTailored, type AcceptBody, type ItemReview } from "./accept.ts";
 import { layoutProposals } from "./layout-pass.ts";
+import { runSource } from "./prepare.ts";
 import type { TailorRepo } from "./repo.ts";
 import { passProposals } from "./section-pass.ts";
 import { evidenceFor, settle } from "./fit.ts";
@@ -35,7 +36,7 @@ function withoutWithdrawn(cv: CvContent, run: TailorRun): CvContent {
 }
 
 /**
- * One step made and written straight into the tailored CV: its proposals as the step-by-step routes make them, the
+ * One step made and written straight into the tailored CV (`input.cv`: the Base CV): its proposals as the step-by-step routes make them, the
  * ones that pass the checks applied as an accept with no choices would apply them. Any step of the run, in any order,
  * and several at once: the save carries the CV's version, and a step that finds another saved first reads the CV
  * again and applies its changes to that. Nothing is scored (the CV is marked as edited since its last score) and the
@@ -49,19 +50,23 @@ export async function writeStep(
   if (run.status === "done" || !run.sections.includes(section)) {
     throw new ApiError(409, "section_not_current", "This step isn't part of this run.");
   }
+  const first = run.tailoredCvId ? await deps.tailor.readTailoredCv(run.tailoredCvId) : null;
+  if (!first) throw jobNotFound();
+  // What the step reads and rebuilds from: the Base CV, or its translation for a copy in another language.
+  const source = runSource(input.cv, first);
   // A role step names its item: any item of the run, whatever step the run stands on.
   const roleId = isRoleSection(section) ? input.roleId ?? null : null;
-  if (isRoleSection(section) && (!roleId || !(run.roleOrder ?? []).includes(roleId) || !stepItems(input.cv, section).some((item) => item.id === roleId))) {
+  if (isRoleSection(section) && (!roleId || !(run.roleOrder ?? []).includes(roleId) || !stepItems(source, section).some((item) => item.id === roleId))) {
     throw new ApiError(409, "role_not_current", "This role isn't part of this run.");
   }
   const made = section === "layout" ? { proposals: await layoutProposals(deps, { ...input, fromBase: true }), removed: 0 }
-    : await passProposals(deps, { userId: input.userId, run, job: input.job, cv: withoutWithdrawn(input.cv, run), section, roleId });
+    : await passProposals(deps, { userId: input.userId, run, job: input.job, cv: withoutWithdrawn(source, run), section, roleId });
 
   for (let save = 0; save < MAX_SAVES; save++) {
     const doc = run.tailoredCvId ? await deps.tailor.readTailoredCv(run.tailoredCvId) : null;
     if (!doc) throw jobNotFound();
     // A role written again starts from its Base wording, so writing a step twice gives the same CV as writing it once.
-    const merged = await mergeStep(deps, { run, job: input.job, section, roleId, body: section === "layout" ? HEADLINE_WAITS : NO_CHOICES, doc, proposals: made.proposals, fromBase: true });
+    const merged = await mergeStep(deps, { run, job: input.job, section, roleId, body: section === "layout" ? HEADLINE_WAITS : NO_CHOICES, doc, proposals: made.proposals, fromBase: true, source });
     // The headline is the person's own choice on the final page: proposed here, not applied and not yet decided.
     const headline = section === "layout" ? (merged.review.layout as Record<string, ItemReview> | undefined)?.headline : undefined;
     if (headline) headline.reviewed = false;

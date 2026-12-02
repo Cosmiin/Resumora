@@ -132,9 +132,11 @@ export function supabaseTailorRepo(env: SupabaseEnv, user: AuthUser): TailorRepo
       return data ? { id: data.id, jobId: data.job_id, content: storedCv(data.content), review: data.review, version: data.version } : null;
     },
     async saveTailoredCv(id, expectedVersion, changes) {
+      const now = new Date().toISOString();
       const { data, error } = await db.from("tailored_cvs").update({
         content: changes.content, review: changes.review, score: changes.score,
-        version: expectedVersion + 1, updated_at: new Date().toISOString(), ...(changes.scoreStale ? { score_stale: true } : {}),
+        version: expectedVersion + 1, updated_at: now, ...(changes.scoreStale ? { score_stale: true } : {}),
+        ...(changes.baseSnapshot ? { base_snapshot: changes.baseSnapshot, base_snapshot_at: now } : {}),
       }).eq("id", id).eq("version", expectedVersion).select("id");
       if (error) throw new Error(`tailored_cvs update failed: ${error.message}`);
       return data.length > 0 ? "ok" : "conflict";

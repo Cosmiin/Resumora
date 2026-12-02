@@ -69,6 +69,8 @@ export function TailorFlow() {
   function enter(next: TailorRun) {
     track(next);
     if (next.status === "done") return setPhase({ kind: "done", failed: [] });
+    // A CV in another language than the job's copy is translated while the questions are answered; the wait joins it.
+    api.prepareRun(next.id).catch(() => {});
     void ask(next);
   }
   /** Every question at once. None to ask, or all of them answered before: straight to the wait. */

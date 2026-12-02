@@ -79,6 +79,29 @@ deps: Task 1
 size: 300
 ```
 
+## Task 2b: a copy in another language is translated first
+
+Found while building: when the tailored CV's language differs from the Base CV's (an English CV for a Romanian ad, or
+the reverse), only the lines tailoring rewords come out in that language; every other line, the headings and the dates
+stay in the Base CV's language. Goal: the whole copy is in its language. Before the steps are written,
+`POST /v1/tailor-runs/:id/prepare` translates the Base CV once (the existing translation call, told the ad's keywords
+so a term the CV already names takes the ad's form) and stores it as the copy's content and as its "own wording"
+snapshot, with the copy's language as its locale. The steps then read and rebuild from that translation (with the Base
+CV's notes), not from the Base CV. Starting again (new tone or answers, a replaced CV) puts the copy and its snapshot
+back to the Base CV, and prepare translates again. A copy in the Base CV's own language: prepare does nothing.
+
+Acceptance: API tests: prepare translates content and snapshot and sets the locale; asked twice it translates once; a
+same-language copy is untouched and costs no call; a role step after prepare is written from the translated role and
+leaves the other roles translated; a restart resets the snapshot; a failed translation changes nothing. Web test: the
+wait prepares the run before its first step.
+
+```scope
+files: apps/api/src/tailor/translate.ts, apps/api/src/tailor/translate-prompts.ts, apps/api/src/tailor/write-step.ts, apps/api/src/tailor/accept.ts, apps/api/src/tailor/routes.ts, apps/api/src/tailor/retailor.ts, apps/api/src/tailor/base-changed.ts, apps/api/src/tailor/repo.ts, apps/api/src/tailor/memory-repo.ts, apps/api/src/tailor/supabase-repo.ts, apps/web/src/tailor/tailor-api.ts, apps/web/src/tailor/run-all.ts, apps/web/src/tailor/run-all.test.ts, apps/web/src/tailor/TailorFlow.tsx
+new_files: apps/api/src/tailor/prepare.ts, apps/api/test/tailor-prepare.test.ts
+deps: Task 2
+size: 350
+```
+
 ## Task 3: a real 2-page fit (web)
 
 Goal: `fitCvPdf` renders, counts pages, and when the tightest layout is still too long leaves content out in the

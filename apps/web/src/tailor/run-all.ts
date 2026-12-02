@@ -6,6 +6,7 @@ export type Step = { section: TailorSection; roleId?: string };
 export type Progress = { done: number; total: number };
 
 type Api = {
+  prepareRun(id: string): Promise<unknown>;
   writeStep(id: string, section: TailorSection, roleId?: string): Promise<unknown>;
   finishRun(id: string): Promise<{ run: TailorRun; score: MatchScore }>;
 };
@@ -20,13 +21,20 @@ export function stepsOf(run: TailorRun, cv: CvContent): Step[] {
 const fatal = (cause: unknown) => cause instanceof ApiClientError && (cause.code === "job_not_found" || cause.code === "base_cv_changed");
 
 /**
- * The one wait of a tailoring: every step is written at the same time (a few requests at once), then the layout step,
- * then the run is finished with a single score. A step that fails is tried once more; one that fails again stays as
+ * The one wait of a tailoring: the run is prepared (a CV in another language is translated first, so every step reads
+ * that), every step is written at the same time (a few requests at once), then the layout step, then the run is
+ * finished with a single score. A step that fails is tried once more; one that fails again stays as
  * it was on the CV and is named in `failed`, and the run still finishes.
  */
 export async function runAll(
   api: Api, run: TailorRun, cv: CvContent, onProgress: (progress: Progress) => void, atOnce = 6,
 ): Promise<{ run: TailorRun; score: MatchScore; failed: Step[] }> {
+  try {
+    await api.prepareRun(run.id);
+  } catch (first) {
+    if (fatal(first)) throw first;
+    await api.prepareRun(run.id);
+  }
   const steps = stepsOf(run, cv);
   const layout = run.sections.includes("layout");
   const total = steps.length + (layout ? 1 : 0);

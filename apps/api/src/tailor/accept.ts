@@ -200,16 +200,18 @@ export async function acceptSection(
  * One step's proposals written into a copy of the tailored CV, with the step's review state: kept unless flagged (or
  * as the person chose), a change that drops met evidence left out. Saves nothing: the caller scores and saves.
  * `fromBase`: a role, project or volunteering role starts again from its Base wording (a redo, or a step written again).
+ * `source`: the CV that wording is read from when it is not the Base CV itself (a copy in another language: its translation).
  */
 export async function mergeStep(
   deps: { tailor: TailorRepo; cv: CvRepo; now(): Date },
-  input: { run: TailorRun; job: JobExtraction; section: TailorSection; roleId: string | null; body: AcceptBody; doc: TailoredCv; proposals: Proposal[]; fromBase: boolean },
+  input: { run: TailorRun; job: JobExtraction; section: TailorSection; roleId: string | null; body: AcceptBody; doc: TailoredCv; proposals: Proposal[]; fromBase: boolean; source?: CvContent },
 ): Promise<{ content: CvContent; review: Review; notes: { roleId: string | null; note: Note }[]; changed: number }> {
   const { run, section, roleId, body, doc } = input;
   const content = structuredClone(doc.content);
+  const source = async () => input.source ?? (await deps.cv.get()).content;
   if (input.fromBase && roleId) {
     // The redone proposals replace the role's earlier ones: start again from its Base wording.
-    const baseRole = findScored((await deps.cv.get()).content, roleId)?.item;
+    const baseRole = findScored(await source(), roleId)?.item;
     for (const list of [content.experience, content.projects, content.volunteering] as CvContent["experience"][]) {
       const at = list.findIndex((role) => role.id === roleId);
       if (baseRole && at >= 0) list[at] = structuredClone(baseRole);
@@ -224,7 +226,7 @@ export async function mergeStep(
     // The pass proposed changes on the Base items, so each accept of a lighter section starts again from them: items
     // added to the Base CV since the first tailoring appear, and "Keep the original" restores wording, order and hiding.
     const list = lightList(content, section);
-    list.splice(0, list.length, ...structuredClone(lightList((await deps.cv.get()).content, section)));
+    list.splice(0, list.length, ...structuredClone(lightList(await source(), section)));
   }
   const ids = new Set(section === "layout" ? LAYOUT_ITEMS : sectionItems(content, section, roleId).keys());
   // Lines added to this role on 27 Nov (`new-bullet:<roleId>:<n>`) are gone with its Base wording: so is their review state.

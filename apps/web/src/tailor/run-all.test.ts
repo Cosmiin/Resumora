@@ -43,7 +43,14 @@ describe("running every step at once", () => {
       return { changed: 1, removed: 0 };
     });
     const finishRun = vi.fn(async () => { order.push("finish"); return { run: run({ status: "done", currentSection: null }), score }; });
-    return { writeStep, finishRun, order, most: () => most };
+    let prepared = 0;
+    const prepareRun = vi.fn(async () => {
+      order.push("prepare");
+      const error = fail("prepare", ++prepared);
+      if (error) throw error;
+      return { translated: false, flagged: 0 };
+    });
+    return { prepareRun, writeStep, finishRun, order, most: () => most };
   }
 
   it("writes the steps a few at a time, the layout step after them, then finishes with one score", async () => {
@@ -51,8 +58,10 @@ describe("running every step at once", () => {
     const seen: string[] = [];
     const result = await runAll(calls, run(), cv, (progress) => seen.push(`${progress.done}/${progress.total}`), 3);
     expect(calls.most()).toBe(3);
-    expect(calls.order.slice(0, 7).sort()).toEqual(["languages", "p1", "r1", "r2", "r3", "skills", "summary"]);
-    expect(calls.order.slice(7)).toEqual(["layout", "finish"]);
+    // The run is prepared before anything is written: a CV in another language is translated first.
+    expect(calls.order[0]).toBe("prepare");
+    expect(calls.order.slice(1, 8).sort()).toEqual(["languages", "p1", "r1", "r2", "r3", "skills", "summary"]);
+    expect(calls.order.slice(8)).toEqual(["layout", "finish"]);
     expect(seen).toEqual(["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]);
     expect(result).toMatchObject({ run: { status: "done" }, score: { total: 93 }, failed: [] });
     expect(calls.finishRun).toHaveBeenCalledTimes(1);
@@ -75,14 +84,26 @@ describe("running every step at once", () => {
     expect(calls.order.filter((step) => step === "r1")).toHaveLength(1);
     // The step that was in flight beside it ends; no further step is started.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(calls.order).toEqual(["r1", "r2"]);
+    expect(calls.order).toEqual(["prepare", "r1", "r2"]);
+  });
+
+  it("asks once more when preparing fails, and writes nothing when it fails again", async () => {
+    const once = api((step, attempt) => (step === "prepare" && attempt === 1 ? new Error("ai") : null));
+    await runAll(once, run({ sections: ["skills"] }), cv, () => {});
+    expect(once.order).toEqual(["prepare", "prepare", "skills", "finish"]);
+
+    const failure = new Error("ai");
+    const twice = api((step) => (step === "prepare" ? failure : null));
+    await expect(runAll(twice, run(), cv, () => {})).rejects.toBe(failure);
+    expect(twice.order).toEqual(["prepare", "prepare"]);
+    expect(twice.finishRun).not.toHaveBeenCalled();
   });
 
   it("a run with no layout step goes straight to the finish", async () => {
     const calls = api();
     const seen: string[] = [];
     await runAll(calls, run({ sections: ["skills"] }), cv, (progress) => seen.push(`${progress.done}/${progress.total}`));
-    expect(calls.order).toEqual(["skills", "finish"]);
+    expect(calls.order).toEqual(["prepare", "skills", "finish"]);
     expect(seen).toEqual(["1/1"]);
   });
 });

@@ -58,6 +58,23 @@ export async function askGaps(id: string): Promise<TailorQuestion[]> {
   return body.questions;
 }
 
+const PrepareSchema = z.object({ translated: z.boolean(), flagged: z.number().int().min(0) });
+const preparing = new Map<string, Promise<z.infer<typeof PrepareSchema>>>();
+/**
+ * Before a run's steps: a tailored CV in another language than the person's CV is translated whole (nothing happens
+ * otherwise). One request per run: the flow asks early, while the questions are open, and the wait joins that same
+ * request. A failed one is forgotten, so asking again tries again.
+ */
+export function prepareRun(id: string): Promise<z.infer<typeof PrepareSchema>> {
+  let pending = preparing.get(id);
+  if (!pending) {
+    pending = apiFetch(`${run(id)}/prepare`, { method: "POST", json: {}, schema: PrepareSchema });
+    preparing.set(id, pending);
+    pending.catch(() => preparing.delete(id));
+  }
+  return pending;
+}
+
 /** Makes one step and writes it straight into the tailored CV: any step of the run, several at the same time. */
 export function writeStep(id: string, section: TailorSection, roleId?: string): Promise<{ changed: number; removed: number }> {
   return apiFetch(`${run(id)}/steps/write`, {
