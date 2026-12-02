@@ -46,6 +46,15 @@ describe("the list of prompts", () => {
     for (const entry of PROMPTS) expect(entry.tier === "speech" || entry.files.length > 0, `${entry.task} names no prompt file`).toBe(true);
   });
 
+  it("has a version for every file that writes a system prompt, also when the prompt sits next to its call", () => {
+    const known = new Set(PROMPT_FILES.map((file) => file.path));
+    const writers = sources()
+      .filter((path) => /\b(?:const|function) \w*Prompt\b/.test(readFileSync(path, "utf8")))
+      .map((path) => path.slice(SRC.length + 1).replace(/\\/g, "/"));
+    expect(writers.length).toBeGreaterThan(10);
+    expect(writers.filter((path) => !known.has(path))).toEqual([]);
+  });
+
   it("holds each prompt file's version: a change of text asks for a new version", () => {
     for (const file of PROMPT_FILES) {
       expect(hashOf(file.path), `${file.path} changed: raise its version in src/prompts/registry.ts and set its hash to "${hashOf(file.path)}"`).toBe(file.hash);

@@ -5,8 +5,11 @@
  *
  * Versions. Each prompt file has a version and the hash of its text. `test/prompt-registry.test.ts` fails when
  * - a prompt file's text changed and its version here was not raised (the failure prints the new hash to put here);
- * - the code makes an AI call whose task is not in this list, or the list names a task the code no longer makes.
+ * - the code makes an AI call whose task is not in this list, or the list names a task the code no longer makes;
+ * - a file writes a system prompt (a `…Prompt` constant or function) and has no version here.
  * So a prompt never changes unnoticed, and an eval report can name the versions it ran (`promptVersions`).
+ * A file that holds its prompt next to the call (`enrich/tools.ts`, `tailor/layout-pass.ts`) is hashed whole: a
+ * change of its code asks for the new hash too; raise the version only when the prompt's text changed.
  *
  * Tiers. "base" is the provider's everyday model (calls that ask for the cheap tier or for none), "strong" is the
  * provider's strong model when one is configured, "speech" is the speech-to-text session (no prompt of ours).
@@ -39,6 +42,11 @@ export const PROMPT_FILES: PromptFile[] = [
   { path: "imports/prompts.ts", version: 1, hash: "84df0c878d22" },
   { path: "jobs/prompts.ts", version: 1, hash: "da96203de96b" },
   { path: "enrich/prompts.ts", version: 1, hash: "905e6af321b4" },
+  { path: "enrich/tools.ts", version: 1, hash: "86db50c89e39" },
+  { path: "enrich/use-answers.ts", version: 1, hash: "2b7593cbd475" },
+  { path: "enrich/shape.ts", version: 1, hash: "5a2d049990e0" },
+  { path: "enrich/item-lines.ts", version: 1, hash: "57adc7ef6c19" },
+  { path: "enrich/achievements.ts", version: 1, hash: "cc8d0843cc42" },
   { path: "enrich/focus-prompts.ts", version: 1, hash: "ff870d9da1a0" },
   { path: "enrich/rewrite-prompts.ts", version: 1, hash: "e43d2bf5d853" },
   { path: "enrich/skills-prompts.ts", version: 1, hash: "e946874dec08" },
@@ -70,16 +78,16 @@ export const PROMPTS: PromptEntry[] = [
   { task: "enrich_score", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
     purpose: "Grades each line of a role on five checks, marks what the role shows, and writes the questions that would raise it.",
     checks: "Schema; the line ids must be the ones sent; the score is computed in code from the grades, never taken from the model." },
-  { task: "enrich_tools", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
+  { task: "enrich_tools", flow: "enrich", tier: "base", files: ["enrich/tools.ts", "enrich/prompts.ts"],
     purpose: "Suggests the tools each role likely used, for the person to tick.",
     checks: "Schema; unknown roles dropped, repeats removed, at most 8 a role; nothing is added until ticked." },
   { task: "enrich_role_facts", flow: "enrich", tier: "base", files: ["enrich/focus-prompts.ts", "enrich/prompts.ts"],
     purpose: "Turns the person's answers about a role into facts the writer may use.",
     checks: "Schema; a fact must rest on an answer or on the role's own text." },
-  { task: "enrich_use_answers", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
+  { task: "enrich_use_answers", flow: "enrich", tier: "base", files: ["enrich/use-answers.ts", "enrich/prompts.ts"],
     purpose: "Writes a role's lines again with the person's answers placed in them.",
     checks: "Schema; a line with a number or a name no answer or source gives is dropped; each change is graded before it is offered." },
-  { task: "enrich_shape", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
+  { task: "enrich_shape", flow: "enrich", tier: "base", files: ["enrich/shape.ts", "enrich/prompts.ts"],
     purpose: "Shapes a role: merges lines that say the same thing, orders them, keeps to four.",
     checks: "Schema; a merge that only joins lines with \"and\" is refused; no new facts." },
   { task: "enrich_better_line", flow: "enrich", tier: "base", files: ["enrich/focus-prompts.ts", "enrich/prompts.ts"],
@@ -91,10 +99,10 @@ export const PROMPTS: PromptEntry[] = [
   { task: "enrich_brain_dump", flow: "enrich", tier: "base", files: ["enrich/focus-prompts.ts", "enrich/prompts.ts"],
     purpose: "Turns free text the person typed or dictated about a role into lines.",
     checks: "Schema; the facts check against what the person said." },
-  { task: "enrich_item_lines", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
+  { task: "enrich_item_lines", flow: "enrich", tier: "base", files: ["enrich/item-lines.ts", "enrich/prompts.ts"],
     purpose: "Suggests lines for a lighter item (a course, a certificate, volunteering) from the item and one answer.",
     checks: "Schema; a line that brings a fact from elsewhere is dropped." },
-  { task: "enrich_achievements", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
+  { task: "enrich_achievements", flow: "enrich", tier: "base", files: ["enrich/achievements.ts", "enrich/prompts.ts"],
     purpose: "Suggests key achievements from the saved roles.",
     checks: "Schema; each names a real role, uses no number that role lacks, repeats nothing listed; five at most." },
   { task: "enrich_skills", flow: "enrich", tier: "base", files: ["enrich/skills-prompts.ts", "enrich/prompts.ts", "skill-name.ts"],
