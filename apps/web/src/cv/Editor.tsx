@@ -12,6 +12,7 @@ import { whenLabel } from "./historyFormat.ts";
 import { AppShell } from "../layout/AppShell.tsx";
 import { ImportButton, UploadDrop } from "../imports/ImportButton.tsx";
 import { ImportScreen } from "../imports/ImportScreen.tsx";
+import { scoreLifts } from "../imports/score-lifts.ts";
 import { CvDocument } from "./page/CvDocument.tsx";
 import { EditablePage } from "./edit/EditablePage.tsx";
 import { cvReducer, type CvAction } from "./edit/cvReducer.ts";
@@ -292,6 +293,7 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
         setPrepared(null);
       }}
       score={(ahead && roleScores.aheadScores && averageScore(roleScores.aheadScores, strengthWeights(ahead.cv))) ?? undefined}
+      lifts={(ahead && roleScores.aheadResults && scoreLifts(roleScores.aheadResults, strengthWeights(ahead.cv))) ?? undefined}
       scoreSettled={ahead?.importId === importId && !!roleScores.aheadSettled}
       onFound={(cv) => {
         if (gradedItems(cv).length === 0) return;

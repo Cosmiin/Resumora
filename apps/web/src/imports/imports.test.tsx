@@ -125,6 +125,31 @@ describe("CV import", () => {
     expect(within(dialog).queryByRole("progressbar")).toBeNull();
   });
 
+  it("explains the score: what holds it back, what each is worth and the step that works on it", async () => {
+    const print = fingerprint(imported.experience[0]!, imported.locale);
+    const coverage = {
+      score: 50,
+      marks: { company: "shown", purpose: "shown", actions: "shown", tools: "applies", results: "applies", scale: "shown", leadership: "na", seniority: "na", people: "na", domain: "na" },
+      shape: { amount: false, repeats: true, order: false },
+    };
+    enrichApi.scoreAhead.mockResolvedValue({
+      roleId: "e1", policy: "score/12", fingerprint: print, score: 58, lines: 80, coverage, nextStep: null, questions: [], roleQuestions: [], thin: true,
+      bullets: [{ id: "b1", score: 80, contribution: "specific", clarity: "specific", specificity: "specific", impact: "missing", concise: "specific", issue: "impact", tip: null, question: null }],
+    } as never);
+    importsApi.getImport.mockResolvedValue(ready);
+    renderPage();
+    await chooseFile(pdf());
+    const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
+    expect(await within(dialog).findByText("Your CV: 58")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "What will raise your score" })).toBeInTheDocument();
+    const rows = within(dialog).getAllByRole("listitem").filter((li) => li.closest(".import-lifts"));
+    // No result: 20 × 0.6 on the line, and 10 for Results not on the page. No tools named: 10.
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "No line shows a result, like a number or what changed.+22 pointsStep: Questions",
+      "No role names the tools you used.+10 pointsStep: Lines & tools",
+    ]);
+  });
+
   it("shows the result without a score when scoring the roles fails", async () => {
     importsApi.getImport.mockResolvedValue(ready);
     renderPage();
@@ -144,10 +169,12 @@ describe("CV import", () => {
     await advance(2000);
     await advance(2000);
     expect(await within(dialog).findByRole("heading", { name: "We found 1 role" })).toBeInTheDocument();
-    // The name shows on the summary sheet and on the full page under "Something is wrong or missing".
-    expect(within(dialog).getAllByText("Ana Popescu")).toHaveLength(2);
-    expect(within(dialog).getByText("2019 – Mar 2024, 1 bullet")).toBeInTheDocument();
-    expect(within(dialog).getByText("Your CV is in English.")).toBeInTheDocument();
+    // No list of the roles found: the name shows only on the full page under "Something is wrong or missing".
+    expect(within(dialog).getAllByText("Ana Popescu")).toHaveLength(1);
+    expect(within(dialog).queryByText("2019 – Mar 2024, 1 bullet")).toBeNull();
+    // The next steps no longer mention the companies.
+    expect(within(dialog).getByText(/^Next: we tidy your lines and name your tools/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/companies/)).toBeNull();
     expect(within(dialog).getByText("Senior Product Manager")).toBeInTheDocument();
     expect(within(dialog).getByText("Check the dates of Acme SRL.")).toBeInTheDocument();
     expect(within(dialog).getByText("Led the redesign.")).toBeInTheDocument();

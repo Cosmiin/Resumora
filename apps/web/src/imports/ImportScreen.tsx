@@ -4,7 +4,6 @@ import { gradedItems, moveOtherTo, PATH_BUDGET, SCAN_WARNING, type CvResponse, t
 import { t } from "../i18n/t.ts";
 import { conflictFrom, isConflict, type Conflict } from "../cv/useAutosave.ts";
 import { CvDocument } from "../cv/page/CvDocument.tsx";
-import { formatRange } from "../cv/page/blocks.ts";
 import { saveCv } from "../cv/cv-api.ts";
 import { FocusBar } from "../cv/enrich/FocusBar.tsx";
 import { PathSteps } from "../cv/enrich/PathStart.tsx";
@@ -12,6 +11,7 @@ import { ImportWaiting } from "./ImportWaiting.tsx";
 import { applyImport, getImport } from "./imports-api.ts";
 import { ImportSummary } from "./ImportSummary.tsx";
 import { ConfirmList } from "./ConfirmList.tsx";
+import type { Lift } from "./score-lifts.ts";
 import type { CvContent } from "@resumora/shared";
 
 export const POLL_MS = 2000;
@@ -23,6 +23,29 @@ export const GIVE_UP_MS = 20 * 60_000;
 
 /** Where the person goes once the import is their CV: straight into the questions, or to the CV page. */
 export type AfterImport = "questions" | "cv";
+
+/** At most this many reasons are shown: the ones worth the most points. */
+const SHOWN_LIFTS = 3;
+const STEP_NAME = { lines: "enrich.steps.focus", questions: "enrich.steps.roles" } as const;
+
+/** What will raise the score: each reason in plain words, what it is worth and the step of the flow that works on it. */
+function ScoreLifts({ lifts }: { lifts: readonly Lift[] }) {
+  if (lifts.length === 0) return <p className="import-lift-none">{t("import.lift.none")}</p>;
+  return (
+    <>
+      <h3>{t("import.lift.title")}</h3>
+      <ul className="import-lifts">
+        {lifts.slice(0, SHOWN_LIFTS).map((l) => (
+          <li key={l.kind}>
+            <span>{t(l.count === l.of ? `import.lift.${l.kind}.all` : l.count === 1 ? `import.lift.${l.kind}.one` : `import.lift.${l.kind}`, { n: l.count, of: l.of })}</span>
+            <b className="import-lift-pts">{l.points === 1 ? t("import.lift.point") : t("import.lift.points", { n: l.points })}</b>
+            <span className="import-lift-step">{t("import.lift.step", { step: t(STEP_NAME[l.step]) })}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 /** The first step of the flow, full window: the CV is read, then shown as found, with the way into the questions. */
 export function ImportScreen(props: {
@@ -42,10 +65,12 @@ export function ImportScreen(props: {
    * coming), so the result shows complete. Left out, the result shows as soon as the CV is read.
    */
   scoreSettled?: boolean;
+  /** What pulls that score down, biggest first, once every role is scored. */
+  lifts?: readonly Lift[];
   onApplied(cv: CvResponse, next: AfterImport): void;
   onConflict(conflict: Conflict): void;
 }) {
-  const { importId, canApply, replaces, currentVersion, onClose, onFound, score, scoreSettled, onApplied, onConflict } = props;
+  const { importId, canApply, replaces, currentVersion, onClose, onFound, score, scoreSettled, lifts, onApplied, onConflict } = props;
   const [slow, setSlow] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applyFailed, setApplyFailed] = useState(false);
@@ -140,7 +165,6 @@ export function ImportScreen(props: {
 
   const cv = result?.content;
   const roles = cv?.experience ?? [];
-  const name = cv?.basics.fullName.trim() ?? "";
   const confirms = result?.warnings.filter((w) => w !== SCAN_WARNING) ?? [];
   // Lines we could not place open the details without being asked; things to confirm have their own list.
   const needsLook = !!result && (result.isScan || result.unsourcedLines.length > 0);
@@ -171,10 +195,6 @@ export function ImportScreen(props: {
               <div className="import-right">
                 {result.isScan && <p role="alert" className="ui-notice import-gap">{t("import.scan")}</p>}
                 <div inert={applying}><ConfirmList warnings={confirms} cv={cv} onChange={change} /></div>
-                {roles.length > 0 && (
-                  // The place is kept while the roles are scored, so nothing moves when the number arrives.
-                  <p className="import-score" aria-live="polite">{score !== undefined && t("enrich.path.v2.score", { n: score })}</p>
-                )}
                 {roles.length > 0 && <p className="ui-coach import-next">{t("import.found.next", { k: PATH_BUDGET })}</p>}
                 {replaces && <p className="fm-fine">{t("import.summary.kept")}</p>}
                 {applyFailed && <p role="alert" className="ui-notice ui-notice--bad">{t("import.applyError")}</p>}
@@ -192,23 +212,13 @@ export function ImportScreen(props: {
                 </div>
               </div>
               <div className="import-left">
-                <div className="import-found">
-                  {name && <p className="import-name" lang={cv.locale}>{name}</p>}
-                  {cv.basics.location.trim() && <p className="ui-muted" lang={cv.locale}>{cv.basics.location}</p>}
-                  {roles.length > 0 && (
-                    <ul className="import-roles" lang={cv.locale}>
-                      {roles.map((r) => (
-                        <li key={r.id}>
-                          <span><b>{r.title.trim() || t("import.found.untitled")}</b>{r.company.trim() ? `, ${r.company.trim()}` : ""}</span>
-                          <span className="ui-muted ui-small" lang="">
-                            {[formatRange(r.startDate, r.endDate, r.current, cv.locale), t(r.bullets.length === 1 ? "import.found.bullet" : "import.found.bullets", { n: r.bullets.length })].filter(Boolean).join(", ")}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="import-found-note">{t(`import.found.lang.${cv.locale}`)}</p>
-                </div>
+                {roles.length > 0 && (
+                  <div className="import-lift">
+                    {/* The place is kept while the roles are scored, so nothing moves when the number arrives. */}
+                    <p className="import-score" aria-live="polite">{score !== undefined && t("enrich.path.v2.score", { n: score })}</p>
+                    {score !== undefined && lifts && <ScoreLifts lifts={lifts} />}
+                  </div>
+                )}
                 <details className="import-details" open={needsLook || undefined}>
                   <summary>{t("import.found.fix")}</summary>
                   <ImportSummary result={result} onMove={move} />
