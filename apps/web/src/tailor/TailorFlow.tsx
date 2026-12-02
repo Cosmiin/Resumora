@@ -12,6 +12,7 @@ import { remember, remembered, type Phase } from "./flow-phase.ts";
 import { GapQuestions } from "./GapQuestions.tsx";
 import { keywordsOf } from "./KeywordsStep.tsx";
 import { Room } from "./Room.tsx";
+import { fitRun } from "./fit-run.ts";
 import { runAll, stepsOf, type Step } from "./run-all.ts";
 import { SteerConfirm, SteeringStep } from "./SteeringStep.tsx";
 import * as api from "./tailor-api.ts";
@@ -117,7 +118,7 @@ export function TailorFlow() {
       const base = await baseCv();
       const total = stepsOf(current, base).length + (current.sections.includes("layout") ? 1 : 0);
       setPhase({ kind: "working", done: 0, total });
-      const result = await runAll(api, current, base, (progress) => setPhase({ kind: "working", ...progress }));
+      const result = await runAll({ ...api, fitRun }, current, base, (progress) => setPhase({ kind: "working", ...progress }));
       // The questions and answers stay at hand for "Change my answers".
       track({ ...result.run, questions: result.run.questions ?? current.questions, answers: result.run.answers ?? current.answers });
       setScore(result.score);

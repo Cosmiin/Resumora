@@ -33,4 +33,11 @@ export const cvsEn = {
 
   "tailored.toolbar": "This tailored CV",
   "tailored.exportLink": "Export",
+  "cvs.export.left": "To fit two pages, with at most four lines for each role, this file leaves some things out ({list}). Nothing was deleted from your CV.",
+  "cvs.export.left.lines": "lines: {n}",
+  "cvs.export.left.roles": "whole roles or projects: {n}",
+  "cvs.export.left.summary": "part of the summary",
+  "cvs.export.left.items": "other entries: {n}",
+  "cvs.export.left.show": "See what was left out",
+  "cvs.export.left.wholeRole": "(the whole entry)",
 } as const;

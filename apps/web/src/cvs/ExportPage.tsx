@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { CvDocument } from "../cv/page/CvDocument.tsx";
 import { TEMPLATES, type TemplateId } from "../cv/page/templates.ts";
 import { exportFile, unreviewedItems, type ExportFormat, type ExportKind, type ExportResult } from "../export/export-files.ts";
+import { ExportNotes } from "../export/ExportNotes.tsx";
 import { useT } from "../i18n/t.ts";
 import { AppShell } from "../layout/AppShell.tsx";
 import { Checkbox } from "../ui/index.ts";
@@ -92,8 +93,7 @@ export function ExportPage() {
                 {button("letter", "pdf", "PDF", t("export.working"))}
                 {button("letter", "docx", "Word", t("export.working"))}
               </div>}
-              {done?.tightened && done.fits !== false && <p className="ui-notice ui-notice--info" role="status">{t("cvs.export.tightened")}</p>}
-              {done?.fits === false && <p className="ui-notice" role="status">{t("export.tooLong", { pages: done.pages ?? 0 })}</p>}
+              <ExportNotes file={done} />
               {done && <p className="ui-notice ui-notice--good" role="status">{t("cvs.export.done", { name: done.name })}</p>}
               {failed && <p className="ui-notice ui-notice--bad" role="alert">{t("cvs.export.failed")}</p>}
             </div>

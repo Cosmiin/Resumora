@@ -1,12 +1,14 @@
-// The tailoring eval: Score 1 (3×, for stability), the full tailoring run through the API routes
-// (every section, accepted as the web does with no answers and no confirmed flags), Score 2, then the CV as a PDF.
+// The tailoring eval: Score 1 (3×, for stability), the full tailoring run through the API routes as the web's one wait
+// runs it (prepare, every step written straight into the CV, the 2-page fit through the web's own PDF, then the
+// finish with Score 2), with no answers and no confirmed flags. The CV's pages are those of the fitted PDF.
 // Real providers: npm run eval:tailor (writes RESULTS.md). The fake model runs in `npm test` (test/tailor-eval.test.ts).
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, type CvContent, type JobExtraction, type MatchScore, type TailorSection,
+  bulletIssues, CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, stepOrder,
+  type CvContent, type JobExtraction, type MatchScore, type TailorRun,
 } from "@resumora/shared";
 import type { AiCallLog, ModelDeps, Provider } from "../../src/ai/call-model.ts";
 import { createApp, type AppDeps } from "../../src/app.ts";
@@ -40,6 +42,8 @@ export type Row = {
   costUsd: number;
   unpriced: string[];
   pages: number | null;
+  /** How many things the 2-page fit left out (lines, older roles, lighter entries); null when the run failed. */
+  left: number | null;
   problems: string[];
 };
 
@@ -92,13 +96,16 @@ function costOf(calls: AiCallLog[]): { cost: number; unpriced: string[] } {
 }
 
 type PdfBuilder = (content: CvContent, template: string) => Promise<Blob>;
-let pdfBuilder: Promise<PdfBuilder> | null = null;
+/** The web's fit: layout first, then the fewest of `steps` (what may be left out, in order) that bring it to 2 pages. */
+type PdfFit = (content: CvContent, template: string, photo: undefined, steps: unknown[]) => Promise<{ pages: number; fits: boolean; left: unknown[] }>;
+type WebPdf = { buildCvPdf: PdfBuilder; fitCvPdf: PdfFit };
+let pdfBuilder: Promise<WebPdf> | null = null;
 
 /**
  * The web app's own PDF builder. Its fonts are Vite asset URLs (for browsers), so registration is pointed at the
  * local font files, as in the web PDF tests. The path is not a literal so the API typecheck doesn't pull in web code.
  */
-function webPdfBuilder(): Promise<PdfBuilder> {
+function webPdf(): Promise<WebPdf> {
   pdfBuilder ??= (async () => {
     const { Font } = await import("@react-pdf/renderer");
     const require = createRequire(import.meta.url);
@@ -111,23 +118,22 @@ function webPdfBuilder(): Promise<PdfBuilder> {
       ? { ...data, fonts: data.fonts.map((font) => ({ ...font, src: local(font.src) })) }
       : { ...data, src: local(data.src) })) as typeof Font.register;
     const path = join(import.meta.dirname, "../../../web/src/export/pdf.tsx");
-    const web = await import(/* @vite-ignore */ path) as { buildCvPdf: PdfBuilder };
-    return web.buildCvPdf;
+    return await import(/* @vite-ignore */ path) as WebPdf;
   })();
   return pdfBuilder;
 }
 
 export async function pageCount(content: CvContent): Promise<number> {
   const { getDocumentProxy } = await import("unpdf");
-  const blob = await (await webPdfBuilder())(content, "classic");
+  const blob = await (await webPdf()).buildCvPdf(content, "classic");
   return (await getDocumentProxy(new Uint8Array(await blob.arrayBuffer()))).numPages;
 }
 
-/** One pair: Score 1 three times, then a whole tailoring run as the web runs it, then Score 2 and the PDF's pages. */
+/** One pair: Score 1 three times, then a whole tailoring run as the web runs it, then Score 2 and the fitted PDF's pages. */
 export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDeps): Promise<Row> {
   const row: Row = {
     id: pair.id, score1: [], spread: null, score2: null, keywordsBefore: null, keywordsAfter: null,
-    invented: [], costUsd: 0, unpriced: [], pages: null, problems: [],
+    invented: [], costUsd: 0, unpriced: [], pages: null, left: null, problems: [],
   };
   const runCalls: AiCallLog[] = [];
   const stabilityCalls: AiCallLog[] = [];
@@ -180,28 +186,33 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
     await jobs.admin.finish(jobId, pair.job);
     // The site scores a job against the Base CV before tailoring starts, and the role steps write for that score's gaps.
     if (first) await memoryTailorRepo(userId, scores, docs).saveScore(jobId, "base", null, first);
-    const start = await post(`/v1/jobs/${jobId}/tailor`, { tone: "neutral" }) as { run: { id: string; sections: TailorSection[]; currentRoleId?: string | null } };
-    let score2: MatchScore | null = null;
-    let roleId = start.run.currentRoleId ?? null;
-    for (const section of start.run.sections) {
-      // Experience and Projects & volunteering go item by item, in CV order; every other section is one step.
-      do {
-        const body = isRoleSection(section) && roleId ? { roleId } : {};
-        await post(`/v1/tailor-runs/${start.run.id}/sections/${section}/run`, body);
-        // No decisions: proposals are kept, flagged ones fall back to the Base wording, inferred ones stay unreviewed.
-        const accepted = await post(`/v1/tailor-runs/${start.run.id}/sections/${section}/accept`, body) as {
-          score: MatchScore; run: { currentSection: string | null; currentRoleId?: string | null };
-        };
-        score2 = accepted.score;
-        roleId = accepted.run.currentRoleId ?? null;
-        if (accepted.run.currentSection !== section) break;
-      } while (isRoleSection(section));
+    const { run } = await post(`/v1/jobs/${jobId}/tailor`, { tone: "neutral" }) as unknown as { run: TailorRun };
+    const at = `/v1/tailor-runs/${run.id}`;
+    // The web's one wait. Prepared first (a CV in another language is translated); then every step is written straight
+    // into the CV: each role, project and volunteering role on its own, every other section as one step, the layout
+    // step last. No decisions: proposals that pass the checks are kept, flagged ones stay as the person wrote them.
+    await post(`${at}/prepare`);
+    for (const section of run.sections.filter((name) => name !== "layout")) {
+      const steps = isRoleSection(section) ? stepOrder(run, pair.cv, section).map((roleId) => ({ section, roleId })) : [{ section }];
+      for (const step of steps) await post(`${at}/steps/write`, step);
     }
-    const tailored = [...docs.cvs.values()][0]!.content;
-    row.score2 = score2?.total ?? null;
+    if (run.sections.includes("layout")) await post(`${at}/steps/write`, { section: "layout" });
+    // The 2-page fit: the server settles the CV (four lines a role) and names what may be left out; the rendered PDF
+    // says how much of that must be; the server leaves out exactly that.
+    const doc = () => [...docs.cvs.values()][0]!;
+    const fit = await post(`/v1/tailored/${doc().id}/fit`, { version: doc().version }) as unknown as { cv: { version: number; content: CvContent }; steps: unknown[] };
+    const fitted = await (await webPdf()).fitCvPdf(fit.cv.content, "classic", undefined, fit.steps);
+    if (fitted.left.length > 0) await post(`/v1/tailored/${doc().id}/fit`, { version: fit.cv.version, apply: fitted.left.length });
+    // One score, of the CV that goes out.
+    const { score: score2 } = await post(`${at}/finish`) as unknown as { score: MatchScore };
+    const tailored = doc().content;
+    row.score2 = score2.total;
     row.keywordsAfter = keywordCoverage(score2);
     row.invented = inventedFacts(pair.cv, pair.job, tailored);
     row.pages = await pageCount(tailored);
+    row.left = fitted.left.length;
+    const many = bulletIssues(tailored).filter((issue) => issue.issue === "many");
+    if (many.length > 0) row.problems.push(`${many.length} roles show more than four lines`);
   } catch (cause) {
     row.problems.push(`tailoring failed: ${(cause as Error).message.slice(0, 300)}`);
   }

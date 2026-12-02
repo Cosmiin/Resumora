@@ -7,6 +7,7 @@ import { CvDocument } from "../cv/page/CvDocument.tsx";
 import { getTemplate } from "../cv/page/templates.ts";
 import { useCvDoc } from "../cvs/useCvDoc.ts";
 import { exportFile, type ExportFormat, type ExportResult } from "../export/export-files.ts";
+import { ExportNotes } from "../export/ExportNotes.tsx";
 import { useT } from "../i18n/t.ts";
 import { listTailored } from "../tailor/tailored-api.ts";
 import { Dialog } from "../ui/Dialog.tsx";
@@ -132,8 +133,7 @@ export function TailoredJobView({ jobPath, requirements, score, onScore, runStep
           </button>
         ))}
       </div>
-      {file.done?.tightened && file.done.fits !== false && <p className="ui-notice ui-notice--info" role="status">{t("cvs.export.tightened")}</p>}
-      {file.done?.fits === false && <p className="ui-notice" role="status">{t("export.tooLong", { pages: file.done.pages ?? 0 })}</p>}
+      <ExportNotes file={file.done} />
       {file.done && <p className="ui-notice ui-notice--good job-export-file" role="status">{t("cvs.export.done", { name: file.done.name })}</p>}
       {file.failed && <p className="ui-notice ui-notice--bad" role="alert">{t("cvs.export.failed")}</p>}
     </Dialog>

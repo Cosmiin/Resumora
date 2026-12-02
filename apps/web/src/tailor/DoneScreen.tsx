@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { JobExtraction, MatchScore, TailoredCv } from "@resumora/shared";
 import { getTemplate } from "../cv/page/templates.ts";
 import { exportFile, unreviewedItems, type ExportFormat, type ExportResult } from "../export/export-files.ts";
+import { ExportNotes, LeftOutList, leftOutSummary } from "../export/ExportNotes.tsx";
+import { missingFrom } from "../export/fit-content.ts";
 import { t } from "../i18n/t.ts";
 import { Progress } from "../ui/index.ts";
 import { ChangesList } from "./ChangesList.tsx";
@@ -42,6 +44,8 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
     return () => { live = false; };
   }, [docId]);
   const unchecked = cv ? unreviewedItems(cv.review).length : 0;
+  // What the person's own CV holds that this one leaves out: lines past four a role, and what two pages had no room for.
+  const left = useMemo(() => (cv ? missingFrom(cv.baseSnapshot, cv.content) : null), [cv]);
   /** The CV in its saved template, built in the browser. */
   async function download(format: ExportFormat) {
     if (!cv || busy) return;
@@ -93,6 +97,7 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
     </p>}
     {file === "failed" && <p className="ui-notice ui-notice--bad tailor-gap" role="alert">{t("cvs.export.failed")}</p>}
     {file && file !== "failed" && <p className="ui-notice ui-notice--good tailor-gap" role="status">{t("cvs.export.done", { name: file.name })}</p>}
+    {file && file !== "failed" && <div className="tailor-gap"><ExportNotes file={file} /></div>}
     <nav aria-label={t("tailor.done.next")} className="tailor-downloads tailor-gap">
       {downloadButton("pdf", t("cvs.export.pdf"), t("cvs.export.pdfWorking"), true)}
       {downloadButton("docx", t("cvs.export.word"), t("cvs.export.wordWorking"))}
@@ -104,6 +109,11 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
     {failed.length > 0 && <p className="ui-notice tailor-gap" role="status">
       {t(failed.length === 1 ? "tailor.done.failedOne" : "tailor.done.failedMany", { n: failed.length, list: failed.join(", ") })}</p>}
     {cv && <ChangesList cv={cv} onChange={(next) => { setCv(next); setEdited(true); }} />}
+    {left && left.count > 0 && <details className="ui-sheet tailor-left">
+      <summary>{t("tailor.done.left", { list: leftOutSummary(left, t) })}</summary>
+      <p className="ui-small ui-muted">{t("tailor.done.leftLead")}</p>
+      <LeftOutList left={left} />
+    </details>}
     {edited && <p className="ui-small ui-muted tailor-gap">{t("tailor.changes.scoreOld")}{" "}
       <Link to={`/jobs/${encodeURIComponent(jobId)}`}>{t("tailor.changes.scoreOldLink")}</Link></p>}
     <div className="ui-sheet ui-stack tailor-finish">

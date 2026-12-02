@@ -34,5 +34,6 @@ A model missing from `PRICES` in `run.ts` fails the cost check with "no price fo
 ## CI
 
 `apps/api/test/tailor-eval.test.ts` runs the same pipeline on all 6 pairs with a fake model in `npm test`.
-Known gap: tailoring rewords bullets but never removes them, so the 48-bullet long-career CV stays over 2 pages
-(3 pages even with every bullet cut to 6 words). The CI test expects exactly that one failure.
+It runs a pair as the web's one wait does: prepare, every step written straight into the CV, the 2-page fit (the
+server names what may be left out, the web's own PDF says how much must be), then the finish with one score. All 6
+pairs pass, the 48-bullet long-career CV included: it ends at 2 pages with at most four lines a role.

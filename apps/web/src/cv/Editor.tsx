@@ -60,6 +60,8 @@ export type TailoredExtras = {
   sectionAction?(key: SectionKey): ReactNode;
   /** When set, the stage shows this instead of the CV (the Cover letter tab); the editor stays mounted. */
   replacePage?: ReactNode;
+  /** Above the page: the CV's length as a download would have it, from the content as typed and whether it is saved. */
+  pageFit?(content: CvContent, saved: boolean): ReactNode;
 };
 
 type EditorProps = { initial: CvResponse; source?: CvSource; mode?: "base" | "tailored"; tailored?: TailoredExtras };
@@ -394,6 +396,7 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
               {t(showChanges ? "tailored.editText" : "tailored.showChanges")}
             </button>
           )}
+          {tailored?.pageFit && !tailored.replacePage && tailored.pageFit(content, status === "saved")}
           {tailored?.replacePage ?? <div className="editor-page" inert={dialogOpen}>{page}</div>}
         </div>
         {historyOpen ? (

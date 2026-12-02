@@ -5,6 +5,7 @@ import {
   isSectionShown,
   missingCategories,
   newId,
+  MAX_ROLE_BULLETS,
   normalizeLayout,
   type CvContent,
   type SectionKey,
@@ -21,6 +22,7 @@ import { useFocusAfterRender } from "./useFocusAfterRender.ts";
 import { HeaderEdit } from "./sections/HeaderEdit.tsx";
 import type { RoleScoreState } from "../enrich/useRoleScores.ts";
 import { firstFieldKey, sectionRenderers } from "./sections/renderers.tsx";
+import { leftLines, RoleLinesContext, type RoleLines } from "./role-lines.ts";
 import { changedBullets, WasContext } from "./was.ts";
 
 type Props = {
@@ -45,6 +47,9 @@ type Deleted = { key: SectionKey; name: string; from: CvContent };
 /** The CV page where every piece of text is typed in place. */
 export function EditablePage({ cv, dispatch, opened, onOpen, scores, toolsRoleId, template, sectionAction, tailored = false, original }: Props) {
   const was = useMemo(() => (tailored && original ? changedBullets(cv, original) : null), [tailored, original, cv]);
+  // The hard rule, live: a tailored role shows at most four lines; the person's lines it leaves out can be put back.
+  const roleLines = useMemo<RoleLines | null>(() => (tailored ? { max: MAX_ROLE_BULLETS, left: original ? leftLines(cv, original) : new Map() } : null),
+    [tailored, original, cv]);
   const root = useRef<HTMLDivElement>(null);
   const focusLater = useFocusAfterRender(root);
   const [deleted, setDeleted] = useState<Deleted | null>(null);
@@ -94,6 +99,7 @@ export function EditablePage({ cv, dispatch, opened, onOpen, scores, toolsRoleId
 
   const page = (
     <WasContext.Provider value={was}>
+    <RoleLinesContext.Provider value={roleLines}>
     <div className={template ? `cv-page cv-page-edit ${getTemplate(template).className}` : "cv-page cv-page-edit"} ref={root} tabIndex={-1}>
       <HeaderEdit basics={cv.basics} dispatch={dispatch} tailored={tailored} template={template} />
       {layout.order.map((key) => {
@@ -117,6 +123,7 @@ export function EditablePage({ cv, dispatch, opened, onOpen, scores, toolsRoleId
         ) : null;
       })}
     </div>
+    </RoleLinesContext.Provider>
     </WasContext.Provider>
   );
   if (!tailored) return page;

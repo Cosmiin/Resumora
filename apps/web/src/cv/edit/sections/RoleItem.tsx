@@ -1,11 +1,12 @@
-import { memo, useCallback, useMemo, useRef } from "react";
-import { CLEAR_AT, MAX_LONG_TEXT, newId, type Experience, type Locale } from "@resumora/shared";
+import { memo, useCallback, useContext, useMemo, useRef } from "react";
+import { CLEAR_AT, MAX_LONG_TEXT, newId, type Bullet, type Experience, type Locale } from "@resumora/shared";
 import { t } from "../../../i18n/t.ts";
 import type { MessageKey } from "../../../i18n/en.ts";
 import { PRESENT } from "../../page/blocks.ts";
 import { BulletList, type WeakMark } from "../BulletList.tsx";
 import type { CvAction } from "../cvReducer.ts";
 import type { RoleList } from "../lists.ts";
+import { RoleLinesContext } from "../role-lines.ts";
 import { DateField } from "../DateField.tsx";
 import { ItemDate } from "../ItemDate.tsx";
 import { ItemField } from "../ItemField.tsx";
@@ -79,6 +80,17 @@ export const RoleItem = memo(function RoleItem({ role, list, locale, dispatch, s
   }, [dispatch, owner, focusLater]);
 
   const marks = useMemo(() => (toolsOpen ? weakBullets(score) : undefined), [toolsOpen, score]);
+
+  // Tailored CV: at most four lines a role (a project has no such rule), and the person's own lines left out of it.
+  const lines = useContext(RoleLinesContext);
+  const limit = lines && list !== "projects" ? lines : null;
+  const full = limit !== null && role.bullets.length >= limit.max;
+  const left = limit?.left.get(itemId) ?? [];
+  const putBack = useCallback((line: Bullet) => {
+    // With its own id, so the line is known again as the person's wording.
+    dispatch({ type: "addBullet", owner, newId: line.id });
+    dispatch({ type: "setBullet", owner, bulletId: line.id, text: line.text });
+  }, [dispatch, owner]);
 
   const openRole = useCallback(() => {
     if (root.current) focusField(root.current, `${list}-${itemId}-title`);
@@ -156,8 +168,22 @@ export const RoleItem = memo(function RoleItem({ role, list, locale, dispatch, s
           {field("description", "edit.project.description", "edit.project.descriptionPlaceholder", undefined, true)}
         </div>
       )}
-      <BulletList owner={owner} bullets={role.bullets} dispatch={dispatch} ownerName={name} marks={marks} />
-      <AddButton label={t("edit.add.bullet")} onClick={addBullet} />
+      <BulletList owner={owner} bullets={role.bullets} dispatch={dispatch} ownerName={name} marks={marks} full={full} />
+      {full ? <p className="cv-line-limit no-print">{t("tailored.lines.full", { n: limit.max })}</p>
+        : <AddButton label={t("edit.add.bullet")} onClick={addBullet} />}
+      {left.length > 0 && (
+        <details className="cv-left-lines no-print">
+          <summary>{t("tailored.lines.left", { n: left.length })}</summary>
+          <ul>
+            {left.map((line) => (
+              <li key={line.id}>
+                <span>{line.text}</span>
+                <button type="button" className="link" disabled={full} onClick={() => putBack(line)}>{t("tailored.lines.use")}</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 });

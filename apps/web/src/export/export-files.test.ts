@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyCv, type JobExtraction, type TailoredCv } from "@resumora/shared";
+import { emptyCv, type CvContent, type JobExtraction, type TailoredCv } from "@resumora/shared";
 
 const pdf = vi.hoisted(() => ({ fitCvPdf: vi.fn(), buildLetterPdf: vi.fn() }));
 vi.mock("./pdf.tsx", () => pdf);
@@ -31,7 +31,7 @@ beforeEach(() => {
     expect([this.width, this.height]).toEqual([50, 50]);
     callback(new Blob([type === "image/png" ? pngBytes : jpegBytes], { type }));
   });
-  pdf.fitCvPdf.mockResolvedValue({ blob: new Blob(["cv"]), step: { tight: false, fontSize: 11 }, pages: 1, fits: true });
+  pdf.fitCvPdf.mockImplementation(async (given: CvContent) => ({ blob: new Blob(["cv"]), step: { tight: false, fontSize: 11 }, pages: 1, fits: true, content: given, left: [] }));
   pdf.buildLetterPdf.mockResolvedValue(new Blob(["letter"]));
   docx.buildCvDocx.mockResolvedValue(new Blob(["cv"]));
   docx.buildLetterDocx.mockResolvedValue(new Blob(["letter"]));
@@ -49,7 +49,7 @@ afterEach(() => {
 describe("exportFile", () => {
   it("downloads the CV PDF under the export file name, with no photo when the CV has none", async () => {
     await expect(exportFile("cv", "pdf", { cv, job, template: "modern" })).resolves.toMatchObject({ pages: 1, fits: true, tightened: false });
-    expect(pdf.fitCvPdf).toHaveBeenCalledWith(content, "modern", undefined);
+    expect(pdf.fitCvPdf).toHaveBeenCalledWith(content, "modern", undefined, []);
     expect(clicked).toEqual([{ href: "blob:file", download: "Stefan_Ionescu_Bolt_Senior_Backend_Engineer.pdf" }]);
     expect(download).not.toHaveBeenCalled();
   });
@@ -145,9 +145,9 @@ describe("exportFile", () => {
   it("downloads Word files from the docx builders with the same inputs", async () => {
     const date = new Date("2026-11-08T12:00:00Z");
     const step = { tight: true, fontSize: 9.5 };
-    pdf.fitCvPdf.mockResolvedValue({ blob: new Blob(["measured"]), step, pages: 3, fits: false });
+    pdf.fitCvPdf.mockResolvedValue({ blob: new Blob(["measured"]), step, pages: 3, fits: false, content, left: [] });
     await expect(exportFile("cv", "docx", { cv, job, template: "compact" })).resolves.toMatchObject({ pages: 3, fits: false });
-    expect(pdf.fitCvPdf).toHaveBeenCalledWith(content, "compact", undefined);
+    expect(pdf.fitCvPdf).toHaveBeenCalledWith(content, "compact", undefined, []);
     expect(docx.buildCvDocx).toHaveBeenCalledWith(content, "compact", undefined, step);
     await exportFile("letter", "docx", { cv, job, template: "classic", date });
     expect(docx.buildLetterDocx.mock.lastCall![0].paragraphs).toEqual(["First paragraph.", "Second\nparagraph."]);
@@ -155,6 +155,29 @@ describe("exportFile", () => {
     expect(clicked.map((c) => c.download)).toEqual([
       "Stefan_Ionescu_Bolt_Senior_Backend_Engineer.docx", "Stefan_Ionescu_Bolt_Senior_Backend_Engineer_Cover_letter.docx",
     ]);
+  });
+
+  it("gives the file at most four lines a role and what two pages had room for, says what it left out, and leaves the CV alone", async () => {
+    const line = (id: string, text: string) => ({ id, text });
+    const long = { id: "r1", company: "Emedi", title: "Analyst", location: "", startDate: "2021-03", endDate: "", current: true, description: "", notes: [],
+      bullets: ["Kept the wiki", "Built SQL reports", "Ran standups", "Wrote SQL checks", "Planned sprints", "Tuned SQL queries"].map((text, i) => line(`b${i + 1}`, text)) };
+    const big = { ...cv, language: "en", content: { ...emptyCv("en"), basics: content.basics, experience: [long] } } as unknown as TailoredCv;
+    const sql = { ...job, keywords: ["SQL"], requirements: [] } as unknown as JobExtraction;
+    // The fit found that one more line had to go.
+    pdf.fitCvPdf.mockImplementation(async (given: CvContent, _template, _photo, steps: unknown[]) => ({
+      blob: new Blob(["cv"]), step: { tight: true, fontSize: 10 }, pages: 2, fits: true, left: steps.slice(0, 1),
+      content: { ...given, experience: [{ ...given.experience[0]!, bullets: given.experience[0]!.bullets.slice(1) }] },
+    }));
+    const result = await exportFile("cv", "docx", { cv: big, job: sql, template: "classic" });
+
+    const [sent, , , steps] = pdf.fitCvPdf.mock.lastCall as [CvContent, unknown, unknown, { kind: string; bulletId?: string }[]];
+    expect(sent.experience[0]!.bullets.map((b) => b.id)).toEqual(["b1", "b2", "b4", "b6"]);
+    expect(steps[0]).toMatchObject({ kind: "line", bulletId: "b1" });
+    // The Word file is built from the CV as fitted, not from the CV as stored.
+    expect((docx.buildCvDocx.mock.lastCall![0] as CvContent).experience[0]!.bullets.map((b) => b.id)).toEqual(["b2", "b4", "b6"]);
+    expect(result).toMatchObject({ pages: 2, fits: true, tightened: true,
+      left: { count: 3, lines: [{ roleId: "r1", role: "Analyst · Emedi", texts: ["Kept the wiki", "Ran standups", "Planned sprints"] }], roles: [] } });
+    expect(big.content.experience[0]!.bullets).toHaveLength(6);
   });
 
   it("refuses a letter export when there is no letter", async () => {

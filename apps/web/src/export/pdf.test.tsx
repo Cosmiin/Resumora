@@ -2,10 +2,11 @@
 import { createRequire } from "node:module";
 import { Font } from "@react-pdf/renderer";
 import * as renderer from "@react-pdf/renderer";
-import { CvContentSchema, emptyCv, ExperienceSchema, type CvContent } from "@resumora/shared";
+import { applyShorten, bulletIssues, CvContentSchema, emptyCv, ExperienceSchema, hasCedilla, type CvContent } from "@resumora/shared";
 import { extractText, getDocumentProxy } from "unpdf";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fitSteps } from "./fit.ts";
+import { leftOut, outgoing } from "./fit-content.ts";
 import { buildCvPdf, buildLetterPdf, fitCvPdf } from "./pdf.tsx";
 
 vi.mock("@react-pdf/renderer", async (importOriginal) => {
@@ -312,6 +313,58 @@ describe("fitCvPdf", () => {
     expect(fitted.pages).toBeGreaterThan(2);
     expect((await readPdf(fitted.blob)).totalPages).toBe(fitted.pages);
   }, 15_000);
+});
+
+describe("fitCvPdf, leaving content out", () => {
+  it("brings a CV no layout can fit to 2 pages: the least relevant lines first, then the oldest roles, and no more than it must", async () => {
+    const { content, capped, steps } = outgoing(longCv(14, 6), null);
+    expect(capped).toHaveLength(14 * 2);
+    expect(bulletIssues(content)).toEqual([]);
+    const fitted = await fitCvPdf(content, "classic", undefined, steps);
+    expect(fitted).toMatchObject({ fits: true, pages: 2, step: { tight: true, fontSize: 10 } });
+    expect((await readPdf(fitted.blob)).totalPages).toBe(2);
+    expect(await overlaps(fitted.blob)).toEqual([]);
+    expect(fitted.left).toEqual(steps.slice(0, fitted.left.length));
+    expect(fitted.left.length).toBeGreaterThan(0);
+    expect(fitted.content).toEqual(applyShorten(content, fitted.left));
+    // Every role still on the CV has a line, and the three newest roles are among them.
+    expect(bulletIssues(fitted.content)).toEqual([]);
+    expect(fitted.content.experience.slice(0, 3).map((role) => role.id)).toEqual(["job-0", "job-1", "job-2"]);
+    // One step fewer and it would be 3 pages again.
+    const fewer = applyShorten(content, steps.slice(0, fitted.left.length - 1));
+    expect((await readPdf(await buildCvPdf(fewer, "classic", undefined, fitted.step))).totalPages).toBe(3);
+    const out = leftOut(content, fitted.left);
+    expect(out.count).toBe(fitted.left.length);
+    expect(out.lines.length + out.roles.length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("fits a long Romanian CV too, with its letters and its Romanian headings on the page", async () => {
+    const long = longCv(12, 4);
+    const romanian: CvContent = { ...long, locale: "ro", layout: { ...long.layout, titles: {} },
+      basics: { ...long.basics, summary: "Analist de business cu zece ani de experienţă în automatizarea proceselor şi în raportare." },
+      experience: long.experience.map((role, index) => ({ ...role, title: `Analist de business ${index}`, bullets: role.bullets.map((line, at) => ({ ...line,
+        text: `Am cartografiat şi automatizat procesele financiare ale echipelor de operaţiuni, reducând efortul manual cu ${at + 1}0% şi crescând acurateţea raportării (${index}).` })) })) };
+    const { content, steps } = outgoing(romanian, null);
+    const fitted = await fitCvPdf(content, "modern", undefined, steps);
+    expect(fitted).toMatchObject({ fits: true, pages: 2 });
+    const { text, totalPages } = await readPdf(fitted.blob);
+    expect(totalPages).toBe(2);
+    expect(text).toContain("Am cartografiat și automatizat procesele financiare ale echipelor de operațiuni");
+    expect(text).toContain("experiență în automatizarea proceselor și în raportare");
+    expect(hasCedilla(text)).toBe(false);
+    expect(text).toContain("Experiență");
+    expect(text).toContain("Ștefan Ionescu");
+    expect(bulletIssues(fitted.content)).toEqual([]);
+  }, 60_000);
+
+  it("leaves out nothing when a layout alone fits, and nothing when no steps are given", async () => {
+    const content = longCv(6, 4);
+    const fitted = await fitCvPdf(content, "classic", undefined, outgoing(content, null).steps);
+    expect(fitted).toMatchObject({ fits: true, pages: 2, left: [] });
+    expect(fitted.content).toBe(content);
+    const long = await fitCvPdf(longCv(14, 6), "classic");
+    expect(long).toMatchObject({ fits: false, left: [] });
+  }, 60_000);
 });
 
 describe("buildLetterPdf", () => {

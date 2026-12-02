@@ -12,6 +12,8 @@ vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(), scoreJob: vi.fn() }));
 vi.mock("../cv/enrich/useVoice.ts", () => ({ useVoice: vi.fn() }));
 vi.mock("../cv/cv-api.ts", () => ({ getCv: vi.fn() }));
 vi.mock("./tailored-api.ts", () => ({ getTailored: vi.fn(), reviewItem: vi.fn() }));
+// The 2-page fit renders a PDF: its own tests cover it.
+vi.mock("./fit-run.ts", () => ({ fitRun: vi.fn(async () => {}) }));
 import { getCv } from "../cv/cv-api.ts";
 import { useVoice } from "../cv/enrich/useVoice.ts";
 import { getJob, scoreJob } from "../jobs/jobs-api.ts";
@@ -102,7 +104,7 @@ describe("tailoring in three screens", () => {
     let letFinish!: () => void;
     vi.mocked(finishRun).mockImplementation((id) => new Promise((resolve) => { letFinish = () => resolve({ run: done({ id }), score: score(81) }); }));
     letLayout();
-    expect(await screen.findByText("Working out your new match…")).toBeInTheDocument();
+    expect(await screen.findByText("Fitting it to two pages and working out your new match…")).toBeInTheDocument();
     letFinish();
     expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
     expect(finishRun).toHaveBeenCalledTimes(1);

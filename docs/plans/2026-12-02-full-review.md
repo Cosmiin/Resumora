@@ -105,18 +105,35 @@ size: 350
 ## Task 3: a real 2-page fit (web)
 
 Goal: `fitCvPdf` renders, counts pages, and when the tightest layout is still too long leaves content out in the
-order of Task 1's steps (searching for the fewest cuts), then renders again. Used by every export; the tailoring wait
-runs it before the score and sends the cuts to the API. The export says what was left out. The tailored editor shows
-the page count and lines over the limit.
+order of Task 1's steps (searching for the fewest cuts), then renders again. Used by every export (PDF and Word): a
+file never shows more than four lines a role or more than two pages, and says what it left out; the CV itself is not
+changed by a download. The tailoring wait runs the fit before the score and sends the cuts to the API
+(`POST /v1/tailored/:id/fit`), so the stored tailored CV is the one that goes out. The final page lists the person's
+own lines the tailored CV leaves out. The tailored editor keeps the rules live: no fifth line in a role (button and
+Enter), the person's left-out lines can be put back while a role has room, and the page count is shown after each
+save with a "Fit to two pages" action when it is over.
 
-Acceptance: a long CV exports at 2 pages with a list of what was left out, in English and in Romanian; a short CV is
-untouched; the fake-model tailoring eval passes for all six pairs (the long career no longer fails).
+Acceptance: a long CV exports at 2 pages with a list of what was left out, in English and in Romanian (real PDFs,
+their text read back: Romanian letters and headings); a short CV is untouched; the search needs about log2(n)
+renders; the wait fits before it finishes and still finishes when the fit fails; the editor refuses a fifth line and
+offers the left-out ones; the fake-model tailoring eval, moved to the web's current flow (prepare, steps, fit,
+finish), passes for all six pairs (the long career no longer fails).
+
+Rulings made while building:
+- The Base CV export is capped and fitted like any file (R1), with the notice; nothing is stored.
+- The export ranks lines with the ad's keywords and requirements only (the browser has no score evidence); the
+  stored tailored CV was ranked on the server with the evidence too.
+- The fit's page count in the wait is not a progress unit: it runs while the wait says "Fitting it to two pages and
+  working out your new match…".
+- `photoFor` is exported and takes (content, template), so the fit renders with the same photo as a download.
+- The eval's `runPair` now uses `prepare`, `steps/write`, `/fit` and `finish`; the old per-section routes are no
+  longer exercised by it.
 
 ```scope
-files: apps/web/src/export/fit.ts, apps/web/src/export/pdf.tsx, apps/web/src/export/export-files.ts, apps/web/src/cvs/ExportPage.tsx, apps/web/src/tailor/run-all.ts, apps/web/src/tailor/DoneScreen.tsx, apps/web/src/tailor/ChangesList.tsx, apps/web/src/cv/edit/sections/RoleItem.tsx, apps/api/test/tailor-eval.test.ts, apps/api/eval/tailor/run.ts
-new_files: apps/web/src/export/fit-content.ts, apps/web/src/export/fit-content.test.ts, apps/web/src/cv/edit/PageFit.tsx
-deps: Task 1, Task 2
-size: 450
+files: apps/web/src/export/pdf.tsx, apps/web/src/export/pdf.test.tsx, apps/web/src/export/export-files.ts, apps/web/src/export/export-files.test.ts, apps/web/src/cvs/ExportPage.tsx, apps/web/src/jobs/TailoredJobView.tsx, apps/web/src/tailor/run-all.ts, apps/web/src/tailor/run-all.test.ts, apps/web/src/tailor/TailorFlow.tsx, apps/web/src/tailor/three-screens.test.tsx, apps/web/src/tailor/DoneScreen.tsx, apps/web/src/tailor/done-screen.test.tsx, apps/web/src/tailor/TailoredCvPage.tsx, apps/web/src/cv/Editor.tsx, apps/web/src/cv/edit/EditablePage.tsx, apps/web/src/cv/edit/BulletList.tsx, apps/web/src/cv/edit/sections/RoleItem.tsx, apps/web/src/i18n/*, apps/web/src/styles/*, apps/api/test/tailor-eval.test.ts, apps/api/eval/tailor/run.ts, apps/api/eval/tailor/README.md, docs/plans/*
+new_files: apps/web/src/export/fit-content.ts, apps/web/src/export/fit-content.test.ts, apps/web/src/export/ExportNotes.tsx, apps/web/src/export/export-notes.test.tsx, apps/web/src/tailor/fit-run.ts, apps/web/src/tailor/fit-run.test.ts, apps/web/src/tailor/PageFit.tsx, apps/web/src/tailor/page-fit.test.tsx, apps/web/src/cv/edit/role-lines.ts, apps/web/src/cv/edit/role-lines.test.tsx
+deps: Task 1, Task 2, Task 2b
+size: 700
 ```
 
 ## Task 3b: the match never ends lower (tailoring)

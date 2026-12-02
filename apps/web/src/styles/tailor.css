@@ -143,3 +143,8 @@
 .tailor-change .ui-notice { grid-column: 1 / -1; }
 .tailor-downloads { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
 @media (max-width: 640px) { .tailor-change { grid-template-columns: 1fr; } .tailor-change-acts { justify-content: flex-start; } }
+
+/* The final page: what was left out to fit. The editor: the page count above the page. */
+.tailor-left { margin-top: var(--space-4); }
+.tailor-left summary { cursor: pointer; font-weight: var(--weight-semibold); }
+.page-fit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--old-space-2); margin-block-end: var(--old-space-3); }

@@ -40,6 +40,26 @@ function renderDone(over: { final?: MatchScore; base?: MatchScore; job?: JobExtr
 
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(getTailored).mockResolvedValue(doc({})); });
 
+describe("the finish screen says what was left out to fit", () => {
+  const role = (ids: string[]) => ({ id: "r1", company: "Emedi", title: "Analyst", location: "", startDate: "2021-03", endDate: "", current: true, description: "", notes: [],
+    bullets: ids.map((id) => ({ id, text: `Line ${id}` })) });
+
+  it("lists the person's own lines this CV leaves out, closed until asked for", async () => {
+    vi.mocked(getTailored).mockResolvedValue(doc({}, { baseSnapshot: { ...own, experience: [role(["b1", "b2", "b3", "b4", "b5"])] }, content: { ...own, experience: [role(["b1", "b2", "b4", "b5"])] } }));
+    renderDone();
+    const summary = await screen.findByText("Left out to keep this CV to two pages: lines: 1");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Line b3")).toBeInTheDocument();
+    expect(screen.getByText("Analyst · Emedi")).toBeInTheDocument();
+  });
+
+  it("says nothing when the CV shows everything", async () => {
+    renderDone();
+    await waitFor(() => expect(getTailored).toHaveBeenCalled());
+    expect(screen.queryByText(/Left out to keep this CV/)).toBeNull();
+  });
+});
+
 describe("the finish screen", () => {
   it("shows the match before and after and what moved it, says every must-have is covered, and offers the next steps", () => {
     renderDone();

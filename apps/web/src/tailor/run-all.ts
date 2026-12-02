@@ -8,6 +8,8 @@ export type Progress = { done: number; total: number };
 type Api = {
   prepareRun(id: string): Promise<unknown>;
   writeStep(id: string, section: TailorSection, roleId?: string): Promise<unknown>;
+  /** Fits the run's CV to two pages (its PDF is rendered here, in the browser) before the score. */
+  fitRun(run: TailorRun): Promise<unknown>;
   finishRun(id: string): Promise<{ run: TailorRun; score: MatchScore }>;
 };
 
@@ -22,9 +24,9 @@ const fatal = (cause: unknown) => cause instanceof ApiClientError && (cause.code
 
 /**
  * The one wait of a tailoring: the run is prepared (a CV in another language is translated first, so every step reads
- * that), every step is written at the same time (a few requests at once), then the layout step, then the run is
- * finished with a single score. A step that fails is tried once more; one that fails again stays as
- * it was on the CV and is named in `failed`, and the run still finishes.
+ * that), every step is written at the same time (a few requests at once), then the layout step, then the CV is fitted
+ * to two pages and the run is finished with a single score. A step that fails is tried once more; one that fails again
+ * stays as it was on the CV and is named in `failed`, and the run still finishes.
  */
 export async function runAll(
   api: Api, run: TailorRun, cv: CvContent, onProgress: (progress: Progress) => void, atOnce = 6,
@@ -63,5 +65,12 @@ export async function runAll(
     while (!stopped && next < steps.length) await write(steps[next++]!);
   }));
   if (layout) await write({ section: "layout" });
+  // Two pages before the score, so the match is of the CV that goes out. A fit that fails does not end the run: the
+  // finish still keeps four lines a role, and every download fits its file again.
+  try {
+    await api.fitRun(run);
+  } catch (cause) {
+    if (fatal(cause)) throw cause;
+  }
   return { ...(await api.finishRun(run.id)), failed };
 }
