@@ -6,7 +6,7 @@ Design: `docs/superpowers/specs/2026-12-02-whole-role-step-design.md` (approved 
 
 **Architecture.** One new server step, `POST /v1/enrich/whole-role`, takes the round's prepared change set, asks the model for the final lines, checks them in code, scores them through the existing `checkChanges` prediction, retries once with remarks, and answers either a change set against the saved role (with the explanation and the predicted result) or "not this time". Both flows call it at the end of a role's questions and fall back to today's behaviour when it says no or fails. The Shape step at the start of the main path goes away.
 
-**Tech.** TypeScript, Hono (Cloudflare Worker), React 19, zod, Vitest. No new dependency, no migration, no model or provider change.
+**Tech.** TypeScript, Hono (Cloudflare Worker), React 19, zod, Vitest. No new dependency, no model or provider change. One migration (Task 5b, added 2 Dec 2026 while building: the database's `log_ai_call` refuses a task name it does not list).
 
 ## Global constraints
 
@@ -143,6 +143,21 @@ size: ~60 lines changed, the rest deletions
 The path now has three steps, so its step labels follow (added 2 Dec 2026 while building: with Shape gone the first screen would read "Step 3 of 4"): the tools read "Step 1 of 3", the questions "Step 2 of 3", the approval screen "Step 3 of 3".
 
 **Acceptance tests.** `POST /v1/enrich/shape` answers 404; the registry test passes without `enrich_shape`; the tools, the questions and the approval screen show steps 1, 2 and 3 of 3; no source file mentions the removed names (a grep in the task's check); the whole suite, typecheck and lint pass.
+
+## Task 5b: The database logs the new step's calls
+```
+files: apps/api/test/prompt-registry.test.ts
+new_files: supabase/migrations/20261202180000_whole_role_ai_task.sql, supabase/tests/database/whole_role_ai_task.test.sql
+deps: 1
+size: ~15 lines of test, a migration that repeats the function with a longer list (~40 lines), a database test (~50 lines)
+```
+**Goal.** Added 2 Dec 2026 while building. The database function `public.log_ai_call` raises `unknown ai task` for a task name that is not in its list, and `callModel` swallows that failure, so the call works but leaves no row in `ai_calls`. The list lacks `enrich_whole_role` (Task 1) and `enrich_better_line` (missing since that call was added). A new migration replaces the function with the same body, security (`security definer`, empty `search_path`, signed-in check) and grants as `20261119000000_enrich_shape_ai_tasks.sql`, and a list that adds the two names and keeps every earlier one (also `enrich_shape`: rows of that task exist). No table, policy or grant changes.
+
+So this cannot happen unnoticed again, the registry test reads the newest migration that defines `log_ai_call` and fails when a task in `PROMPTS` is not in its list.
+
+**Acceptance tests.** Database test: the two new names can be logged and are stored as rows of the signed-in person; every earlier name is still accepted; a made-up name is still refused with `22023`. Registry test: every listed task is accepted by the newest `log_ai_call`. `npx supabase migration up` and `npm run db:test` pass on the local stack; the whole suite, typecheck and lint pass.
+
+**For the owner.** A migration: publishing this branch starts with the database (`npx supabase db push`), before the website and the API.
 
 ## Task 6: The trial, as a repeatable eval
 ```
