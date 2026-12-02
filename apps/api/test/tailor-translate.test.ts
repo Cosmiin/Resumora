@@ -82,12 +82,14 @@ describe("POST /v1/tailored/:id/translate", () => {
     expect(copy).toMatchObject({ jobId, language: "fr", translatedFrom: id, version: 1, template: before.template, score: null, review: null });
     expect(copy.content.locale).toBe("fr");
     expect(copy.content.basics.summary).toBe("FR Payroll engineer.");
-    expect(copy.content.experience[0]).toMatchObject({ company: "Acme", startDate: "2020-01", description: "FR Built payroll reports",
+    // A role's description is not on the CV: it is not sent, and the copy keeps it as it was.
+    expect(copy.content.experience[0]).toMatchObject({ company: "Acme", startDate: "2020-01", description: "Built payroll reports",
       bullets: [{ id: "b1", text: "FR Paid 40 staff on time" }] });
     expect(copy.content.basics.fullName).toBe("Ana Pop");
     expect(copy.baseSnapshot).toEqual(copy.content);
     expect(model.logged.at(-1)?.task).toBe("tailor_translate");
     const sent = JSON.stringify(model.requests.at(-1));
+    expect(sent).not.toContain("Built payroll reports");
     expect(sent).not.toContain("Ana Pop");
     expect(sent).not.toContain("2020-01");
   });
