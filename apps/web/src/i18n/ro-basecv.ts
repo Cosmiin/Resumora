@@ -397,6 +397,7 @@ export const basecvRo: Record<keyof typeof basecvEn, string> = {
   "enrich.tips.issue.impact": "Adaugă rezultatul: ce s-a schimbat, cu cât sau de ce a contat.",
   "enrich.tips.issue.none": "Adaugă un rezultat sau un detaliu ca punctul să fie mai puternic.",
   "enrich.tips.issue.specificity": "Numește instrumentul, sistemul, clientul sau sarcina, ca cititorul să și-o poată imagina.",
+  "enrich.tips.said": "„{number}” e deja în rândul {line}. Spune-l o singură dată.",
   "enrich.voice.denied": "Microfonul e blocat. Poți în continuare să scrii sau să alegi.",
   "enrich.voice.endsIn": "Se oprește în {n} s",
   "enrich.voice.finishing": "Terminăm ultimele cuvinte…",

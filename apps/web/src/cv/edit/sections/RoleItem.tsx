@@ -16,7 +16,7 @@ import { RemoveButton } from "./RemoveButton.tsx";
 import { ScorePill } from "../../enrich/ScorePill.tsx";
 import type { RoleScoreState } from "../../enrich/useRoleScores.ts";
 import { focusField } from "../focus.ts";
-import { issueTip } from "../../enrich/tips.ts";
+import { lineTip } from "../../enrich/tips.ts";
 import { useOpenFocus } from "../../enrich/focus-context.ts";
 
 type Props = {
@@ -49,7 +49,7 @@ export function roleName(role: Experience, list: RoleList): string {
 function weakBullets(score: RoleScoreState | undefined): ReadonlyMap<string, WeakMark> | undefined {
   if (score?.state !== "ready" || !score.result) return undefined;
   const weak = score.result.bullets.filter((b) => b.score < CLEAR_AT);
-  return weak.length ? new Map(weak.map((b) => [b.id, { tip: issueTip(b.issue, b.tip), mid: b.score >= 40 }])) : undefined;
+  return weak.length ? new Map(weak.map((b) => [b.id, { tip: lineTip(b), mid: b.score >= 40 }])) : undefined;
 }
 
 /** One role on the page. Memoised: typing in one role leaves the others alone. */
