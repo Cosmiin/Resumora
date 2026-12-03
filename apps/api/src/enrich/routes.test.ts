@@ -170,15 +170,9 @@ describe("/v1/enrich", () => {
 });
 
 describe("POST /v1/enrich/shape", () => {
-  const post = (body: unknown) => app.request("/v1/enrich/shape", { method: "POST", headers: auth, body: JSON.stringify(body) });
-
-  it("400 for a malformed body, 409 for a stale fingerprint, no merges for a clean saved role", async () => {
-    expect((await post({})).status).toBe(400);
-    expect((await post({ roleId: role.id, fingerprint: fp, extra: true })).status).toBe(400);
-    expect((await post({ roleId: role.id, fingerprint: "old" })).status).toBe(409);
-    const res = await post({ roleId: role.id, fingerprint: fp });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ merges: [] });
+  it("is gone: the whole-role step took its place", async () => {
+    const res = await app.request("/v1/enrich/shape", { method: "POST", headers: auth, body: JSON.stringify({ roleId: role.id, fingerprint: fp }) });
+    expect(res.status).toBe(404);
   });
 });
 
@@ -202,6 +196,26 @@ describe("POST /v1/enrich/use-answers", () => {
     const res = await post({ roleId: role.id, fingerprint: fp, changes: [], questions: ["What did you build?"] });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ changes: [] });
+  });
+});
+
+describe("POST /v1/enrich/whole-role", () => {
+  const post = (body: unknown) => app.request("/v1/enrich/whole-role", { method: "POST", headers: auth, body: JSON.stringify(body) });
+
+  it("400 for a malformed body, 409 for a stale fingerprint, and the answer for a saved role", async () => {
+    expect((await post({ roleId: role.id, fingerprint: fp, changes: [] })).status).toBe(400);
+    expect((await post({ roleId: role.id, fingerprint: fp, changes: [{ id: "x", kind: "rename" }], questions: [] })).status).toBe(400);
+    expect((await post({ roleId: role.id, fingerprint: "old", changes: [], questions: [] })).status).toBe(409);
+    // The role comes back as it is saved: nothing to change.
+    model = fakeModel(() => {
+      const request = model.requests.at(-1) as { response_format?: { json_schema?: { name?: string } } };
+      return request.response_format?.json_schema?.name === "enrich_whole_role"
+        ? { work: ["the role's one piece of work"], lines: [{ from: [role.bullets[0]!.id], text: role.bullets[0]!.text }], why: "Already in order.", leftOut: [] }
+        : allSpecific(role);
+    });
+    const res = await post({ roleId: role.id, fingerprint: fp, changes: [], questions: [] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: false, reason: "nothing" });
   });
 });
 

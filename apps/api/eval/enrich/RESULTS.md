@@ -158,3 +158,100 @@ Romanian rewrites in the first person: none. Both proposals for `romanian-role` 
 ("Scanat coduri de bare și împachetat colete…", "Gestionat diverse activități operaționale…").
 The single graded miss is the same as before: `ro-duplicat-parafrazat`, impact graded "specific" for
 "Actualizat zilnic tabelul de urmărire a comenzilor."
+
+## The whole-role step (2026-12-02)
+
+Two evals, both run by hand against the real model (the everyday model), never in the test suite:
+`whole-role.eval.ts` runs a role and its answers through `wholeRole` end to end and writes, for each try, what
+became of it; `repeat-rule.eval.ts` grades invented roles several times each and counts repeats as the app counts
+them. `EVAL_CASE` picks one case; `EVAL_ROLE_FILE` feeds a role from a file outside the repo (the owner's real
+role was run that way; none of its text is in this file or in the repo).
+
+### How the counts were taken
+
+The writer and the grader both answer differently each time, so one run shows little. Each one-line role was run
+five or six times after every change, and a change stayed only when the counts were better. Examples in the
+prompt are never taken from a role the step is tried on. What the earlier steps hand over was checked before the
+step itself was changed. The fifteen causes found this way are in `docs/plans/2026-12-02-whole-role-step.md`,
+Task 7.
+
+### Final counts
+
+"Given" means the step returned a role that passes every check and scores no lower than the role's start. The
+one-line roles have 11 runs each: 6 before the last fix, which only touches the explanation of a second try, and
+5 after it.
+
+| Role | Runs | Given | Lines | Scale in two lines | Own detail gone, unnamed | Score (start) | Seconds |
+|---|---|---|---|---|---|---|---|
+| The owner's real role: one saved line, three answers, English CV in a Romanian app | 11 | 11 | 3 | 2 | 3 | 80–100 (68–74) | 3.8–9.4 |
+| `whole-en-one-line-same-scale` | 11 | 11 | 3 | 4 | 0 | 80–100 (52) | 3.5–8.2 |
+| `whole-en-six-lines-two-pairs` | 7 | 6 | 4 | 0 | 0 | 96–97 (85–87) | 3.1–4.5 |
+| `whole-ro-cinci-randuri` | 7 | 7 | 3–4 | 0 more than the saved role | 0 | 90–92 (78–83) | 4.3–5.5 |
+| `whole-en-three-good-lines` | 1 | 1 | 3, word for word | 0 | 0 | 100 (100) | 3.0 |
+| `whole-en-one-line-three-things` | 1 | 1 | 4 | 0 | 0 | 90 (81) | 3.4 |
+
+In an earlier full run the round's writers changed nothing on `whole-en-one-line-three-things`, so nothing called
+the step for it (two lines, no repeat, no change): that is the design, and the packed line stayed as it was.
+
+On the owner's role: the explanation came in the app's language in 11 of 11; the work only the saved line held
+was kept in 11 of 11; two tries were needed in 9; read by hand, 6 of the 11 roles read well, 1 has an overfull
+line beside a bare one, 2 say the scale in two lines and 3 lost two tools of the saved line without naming them
+(one run did both); one verb of the saved line was kept in 1. An explanation spoke of the remarks of
+the retry in 1 of the first 6 and in 0 of the 5 after the fix. On the invented one-line role the work only an
+answer holds was kept in 10 of 11 (once left out and named).
+
+The same role before the step, as the round's line writers leave it: three to five lines that say each other
+again, the scale in two to four of them, graded 93 to 100. The grader does not read lines of different tasks that
+share a scale as repeats, and a line with a number in it earns more than one without. So the role the step gives
+scored lower than the repeating lines in 9 of the owner's 11 runs (by 1 to 7 points in eight, by 20 in one) and
+higher in 2. The step is held to the role's start score, as the design says, not to the score of the repeating
+lines.
+
+### What stays open
+
+- **The scale in two lines.** 2 runs of 11 on the owner's role, 4 of 11 on the invented one-line role. The second
+  try does not fix it reliably. The role is still given: it scores above its start and has three lines.
+- **A detail gone without a word.** Two tools named in the saved line: 3 runs of 11. A verb of the saved line:
+  10 of 11. A detail of an answer that the writer takes as said by another word (one step of the
+  work, read as covered by the verb of another) is not named as left out either.
+- **The grader moves.** The same role started at 68 in one run and 74 in another; the six-line sample started at
+  85 to 87 in six runs and at 98 once. That once, a clean four-line role scored 97 and was refused for one
+  point, and the person would have seen the line changes instead.
+- **A scale said in every line still earns points.** Only a line that tells an earlier line's task again scores
+  0. Lines of different tasks that each carry the same scale are graded as specific, each of them.
+- **The line writers were not changed.** They still add filler and drop words of the person's line (two tools in
+  5 runs of 11). The step is given the person's own wording to put them back.
+
+### Counts along the way (the owner's role, five runs each unless said)
+
+| Change | Given | Scale once | Note |
+|---|---|---|---|
+| Every line in one list, worked example in the prompt | 4 of 5 | 2 | 1 back to the line changes |
+| Lines written from the answers shown apart, as drafts | 5 of 5 | 2 | work only the saved line held was gone in 3 |
+| Own lines and the answers only (11 runs) | 11 of 11 | 9 | two tools of the saved line kept in 8 |
+| The same, with the person's own wording beside a rewritten line (11 runs) | 11 of 11 | 9 | the tools kept in 8: no better than the row above (5 of the first 6, then 3 of 5) |
+
+The last change is the one that did not earn its place by the counts. It stays because it does no harm and is the
+only way the person's own wording reaches the step; it is not shown to help.
+
+### Language
+
+| Measure | Before | After |
+|---|---|---|
+| New-lines writer answers in Romanian for an English CV | 2 of 8 | 0 of 12 |
+| The explanation in the app's language (English CV, Romanian app) | 1 of 5 | 5 of 5, then 6 of 6 |
+
+The Romanian tense rule now goes only to a Romanian CV's prompt, in the new-lines writer and in the whole-role
+step. The improve-line, rewrite and project prompts keep it for every CV: not seen failing, left for the owner.
+
+### The grader's rule on repeats (`repeat-rule.eval.ts`, 10 gradings of each of 8 invented roles)
+
+| Measure | Count |
+|---|---|
+| Good lines wrongly read as a repeat | 0 of 220 |
+| Real repeats caught | 34 of 40 |
+| The harder paraphrase ("coordinated …" told again in other words) caught | 4 of 10 |
+| Flags that name a later line as the original | 0 |
+
+The grader stays unsteady on the harder repeats under every wording tried. That is why a repeat flag brings one
+more try and is never by itself a reason to refuse a role.

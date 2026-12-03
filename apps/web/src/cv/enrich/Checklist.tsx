@@ -25,7 +25,7 @@ export function Checklist({ items }: { items: Item[] }) {
 }
 
 /**
- * A role's checklist (score/9): its shape (3 to 6 lines, no repeats, strongest line first) and the "worth adding" items
+ * A role's checklist (score/9): its shape (3 to 4 lines, no repeats, strongest line first) and the "worth adding" items
  * that apply to it, ✓ when met, ○ when not. None of it changes the score.
  */
 export function RoleChecklist({ result }: { result: RoleResult }) {

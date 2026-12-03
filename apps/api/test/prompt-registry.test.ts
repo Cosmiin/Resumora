@@ -61,6 +61,18 @@ describe("the list of prompts", () => {
     }
   });
 
+  it("can log every listed call: the newest log_ai_call in the database migrations accepts each task name", () => {
+    const dir = join(import.meta.dirname, "../../../supabase/migrations");
+    const newest = readdirSync(dir).filter((name) => name.endsWith(".sql")).sort()
+      .filter((name) => readFileSync(join(dir, name), "utf8").includes("function public.log_ai_call")).at(-1);
+    expect(newest, "no migration defines log_ai_call").toBeDefined();
+    const list = /p_task not in \(([\s\S]*?)\) then/.exec(readFileSync(join(dir, newest!), "utf8"))?.[1] ?? "";
+    const accepted = new Set([...list.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]!));
+    expect(accepted.size).toBeGreaterThan(10);
+    // A name the database refuses is not an error for the person, but the call goes unlogged.
+    expect(PROMPTS.map((entry) => entry.task).filter((task) => !accepted.has(task)), `${newest} does not accept these tasks`).toEqual([]);
+  });
+
   it("gives a report the versions it ran", () => {
     expect(promptVersions()["tailor/score-prompts.ts"]).toBeGreaterThanOrEqual(2);
     expect(Object.keys(promptVersions())).toHaveLength(PROMPT_FILES.length);

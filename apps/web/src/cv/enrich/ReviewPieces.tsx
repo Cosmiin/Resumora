@@ -2,6 +2,7 @@ import { useState } from "react";
 import { MAX_TEXT, type Locale } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
 import type { Change } from "./prepare.ts";
+import { OrderSummary } from "./RoleOrder.tsx";
 
 export type Pick = { use: boolean; text: string };
 
@@ -9,8 +10,10 @@ export type Pick = { use: boolean; text: string };
  * Approve once: the role as it will read, every changed piece highlighted and used unless the person says otherwise.
  * "Keep mine" leaves one piece as it was, "Edit" changes its wording; "Looks good" applies the rest.
  */
-export function Approve({ name, meta, bullets, changes, locale, busy, onApply }: {
+export function Approve({ name, meta, bullets, changes, locale, busy, linesOnly = false, onApply }: {
   name: string; meta: string; bullets: readonly { id: string; text: string }[]; changes: Change[]; locale: Locale; busy: boolean;
+  /** The whole-role step was tried and gave no role this time: one sentence says why the lines come one by one. */
+  linesOnly?: boolean;
   onApply(decisions: { id: string; text: string }[]): void;
 }) {
   const [picks, setPicks] = useState<Record<string, Pick>>(() => Object.fromEntries(changes.map((c) => [c.id, { use: true, text: c.after }])));
@@ -27,6 +30,7 @@ export function Approve({ name, meta, bullets, changes, locale, busy, onApply }:
       <p className="fm-eyebrow">{t("enrich.run.approve.eyebrow")}</p>
       <h2 className="rr-big" id="fm-step-title" tabIndex={-1}>{t("enrich.run.approve.title")}</h2>
       <p className="rr-lead">{t("enrich.run.approve.line")}</p>
+      {linesOnly && <OrderSummary why="" old={[]} next={[]} leftOut={[]} linesOnly />}
       <div className="rr-sheet" lang={locale}>
         <p className="rr-sheet-title">{name}</p>
         {meta && <p className="rr-sheet-meta">{meta}</p>}

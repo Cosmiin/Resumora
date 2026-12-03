@@ -7,7 +7,7 @@ import { cvReducer, type CvAction } from "../edit/cvReducer.ts";
 import type { RoleScoreState } from "./useRoleScores.ts";
 import { ApiClientError } from "../../lib/api-error.ts";
 
-const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), proposeShape: vi.fn(), checkChanges: vi.fn(), placeAnswersOnCv: vi.fn(), getSkillSuggestions: vi.fn() }));
+const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), orderRole: vi.fn(), checkChanges: vi.fn(), placeAnswersOnCv: vi.fn(), getSkillSuggestions: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
 
 const note = (question: string, answer: string): Note => ({ id: `n-${question}`, question, answer, via: ["type"], askedAt: "2026-11-17T00:00:00Z" });
@@ -82,6 +82,8 @@ beforeEach(() => {
   api.brainDump.mockResolvedValue({ proposals: [], roleBefore: null, roleAfterAll: null });
   api.placeAnswersOnCv.mockResolvedValue({ changes: [] });
   api.getSkillSuggestions.mockResolvedValue({ suggestions: [], sort: [] });
+  // The whole-role step finds nothing to put in order unless a test says otherwise: the line changes are what is shown.
+  api.orderRole.mockResolvedValue({ ok: false, reason: "nothing" });
   // Keeps every change, and predicts the role at 85.
   api.checkChanges.mockImplementation(({ roleId, changes }: { roleId: string; changes: { id: string }[] }) =>
     Promise.resolve({ result: { ...result(roleId === "r1" ? r1 : r2, 85), fingerprint: `after-${roleId}` }, kept: changes.map((c) => c.id), held: [] }));
@@ -90,6 +92,9 @@ beforeEach(() => {
 /** The change list put on the CV for a role. */
 const appliedTo = (actions: CvAction[], roleId: string) =>
   actions.flatMap((a) => (a.type === "applyRoleChanges" && a.roleId === roleId ? a.changes : []));
+/** The approval screen a round with a change ends in: "Looks good" puts the prepared roles on the CV. */
+const approve = async () => userEvent.click(await screen.findByRole("button", { name: "Looks good" }));
+const LINE_BY_LINE = "I couldn't put the whole role in order this time, so its lines changed one at a time.";
 
 describe("the short path", () => {
   // r2 has nothing left to ask: only its weak line is worked on.
@@ -108,7 +113,7 @@ describe("the short path", () => {
     expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
   });
 
-  it("shows the CV's score at the start, then tools, the questions and the end, with no review sheet", async () => {
+  it("shows the CV's score at the start, then tools, the questions, the roles to approve and the end", async () => {
     const actions: CvAction[] = [];
     render(<Harness initial={scores()} onAction={(a) => actions.push(a)} />);
     // Weighted: r1 counts 3, r2 counts 2 → (60*3 + 70*2) / 5 = 64.
@@ -125,8 +130,12 @@ describe("the short path", () => {
     expect(screen.queryByText(/Your CV:/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
     expect(actions.some((a) => a.type === "setNote" && a.note.question === "What changed in r1?")).toBe(true);
-    expect(await screen.findByRole("button", { name: "Keep editing" })).toBeInTheDocument();
+    // Every changed role is shown once, with no button per line, and nothing is on the CV before "Looks good".
+    expect(await screen.findByRole("heading", { name: "Your roles, put in order" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply all" })).toBeNull();
+    expect(appliedTo(actions, "r1")).toEqual([]);
+    await approve();
+    expect(await screen.findByRole("button", { name: "Keep editing" })).toBeInTheDocument();
     expect(appliedTo(actions, "r1")).toEqual([
       { id: "bullet:r1b1", kind: "bullet", bulletId: "r1b1", text: "Better r1b1." },
       // A question about the whole role was answered: lines below 100 are worked on too.
@@ -178,6 +187,7 @@ describe("the short path", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     const first = (await screen.findByText(/^Budget:/)).textContent ?? "";
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
+    await approve();
     await screen.findByRole("button", { name: "Keep editing" });
     await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
     await userEvent.click(await screen.findByRole("button", { name: "1 more question" }));
@@ -198,6 +208,10 @@ describe("the short path", () => {
     await screen.findByText(/^Budget:/);
     expect(api.getSkillSuggestions).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
+    // The skills are read from the saved CV, so they are asked for only once the roles are approved.
+    await screen.findByRole("button", { name: "Looks good" });
+    expect(api.getSkillSuggestions).not.toHaveBeenCalled();
+    await approve();
     await userEvent.click(await screen.findByRole("button", { name: "Add all 2" }));
     expect(api.getSkillSuggestions).toHaveBeenCalledTimes(1);
     const adds = actions.filter((a) => a.type === "addSkills");
@@ -215,6 +229,7 @@ describe("the short path", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
+    await approve();
     await screen.findByRole("button", { name: "Keep editing" });
     await waitFor(() => expect(api.getSkillSuggestions).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/Your roles show/)).toBeNull();
@@ -231,11 +246,13 @@ describe("the short path", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
+    await approve();
     await screen.findByRole("button", { name: "Keep editing" });
     await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
     await userEvent.click(await screen.findByRole("button", { name: "1 more question" }));
     await screen.findByText(/^Budget:/);
     await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
+    // Round 2 changes no line (they are already the better ones), so it has nothing to approve.
     await screen.findByRole("button", { name: "Keep editing" });
     await waitFor(() => expect(api.getSkillSuggestions).toHaveBeenCalledTimes(2));
     // Round 1's answer arrives on round 2's end screen: it must not show there.
@@ -244,12 +261,13 @@ describe("the short path", () => {
     expect(screen.queryByText(/Your roles show/)).toBeNull();
   });
 
-  it("goes straight from tools to the end when there is nothing to ask", async () => {
+  it("goes from the tools to the roles to approve and the end when there is nothing to ask", async () => {
     const actions: CvAction[] = [];
     const quiet = new Map<string, RoleScoreState>([["r1", ready(r1, 60, { questions: [], roleQuestions: [] })], ["r2", ready(r2, 70, { questions: [], roleQuestions: [] })]]);
     render(<Harness initial={quiet} onAction={(a) => actions.push(a)} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
+    await approve();
     await screen.findByRole("button", { name: "Keep editing" });
     expect(screen.queryByText(/^Budget:/)).toBeNull();
     // Only the weak line (60) is rewritten, not the one at 90.
@@ -275,6 +293,7 @@ describe("the short path", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Talk and finish" }));
+    await approve();
     await screen.findByRole("button", { name: "Keep editing" });
     await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
     await userEvent.click(await screen.findByRole("button", { name: "1 more question" }));
@@ -304,6 +323,7 @@ describe("the short path", () => {
     };
     const toEnd = async (onAction?: (a: CvAction) => void, onScore?: (r: RoleResult) => void) => {
       await toPrepared(onAction, onScore);
+      await approve();
       await screen.findByRole("button", { name: "Keep editing" });
     };
 
@@ -323,6 +343,7 @@ describe("the short path", () => {
       expect(screen.getByText(/^Placing \d+ answers? in Role r1 · Acme$/)).toBeInTheDocument();
       expect(screen.queryByText("All roles at once.")).toBeNull();
       release();
+      await approve();
       await screen.findByRole("button", { name: "Keep editing" });
     });
 
@@ -358,6 +379,7 @@ describe("the short path", () => {
       });
       const actions: CvAction[] = [];
       await toPrepared((a) => actions.push(a));
+      await approve();
       // Answered before the scores, but placing it fails: the line waits at the end, one fact away.
       await userEvent.click(await screen.findByRole("button", { name: "Ran the weekly rota" }));
       await userEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -385,6 +407,7 @@ describe("the short path", () => {
       const actions: CvAction[] = [];
       const onScore = vi.fn();
       await toPrepared((a) => actions.push(a), onScore);
+      await approve();
       expect(await screen.findByRole("heading", { name: ask.text })).toBeInTheDocument();
       expect(screen.getByText("“Helped the team.”")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
@@ -408,6 +431,7 @@ describe("the short path", () => {
       }));
       const actions: CvAction[] = [];
       await toPrepared((a) => actions.push(a));
+      await approve();
       expect(await screen.findByText("Helped the team.")).toBeInTheDocument();
       expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
       expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
@@ -426,6 +450,7 @@ describe("the short path", () => {
       }));
       const actions: CvAction[] = [];
       await toPrepared((a) => actions.push(a));
+      await approve();
       await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
       await screen.findByRole("button", { name: "Keep editing" });
       expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
@@ -442,6 +467,7 @@ describe("the short path", () => {
       }));
       const actions: CvAction[] = [];
       await toPrepared((a) => actions.push(a));
+      await approve();
       expect(await screen.findByText("Trained the team on the new rota.")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Use this version" }));
       await screen.findByRole("button", { name: "Keep editing" });
@@ -491,6 +517,7 @@ describe("the short path", () => {
       expect(checksFor("r1")).toHaveLength(0);
       expect(screen.getByText(/^Budget:/)).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Answer all" }));
+      await approve();
       await userEvent.click(await screen.findByRole("button", { name: "Rescore" }));
       await screen.findByRole("heading", { name: /Your CV: 64 →/ });
       expect(checksFor("r2")).toHaveLength(1);
@@ -507,20 +534,22 @@ describe("the short path", () => {
       expect(api.checkChanges).not.toHaveBeenCalled();
       await userEvent.click(screen.getByRole("button", { name: "Leave the first role" }));
       await waitFor(() => expect(checksFor("r1")).toHaveLength(1));
-      // Its changes are on the CV while the next role's questions are still on screen.
+      // It is prepared while the next role's questions are still on screen, and stays off the CV until it is approved.
       expect(screen.getByText(/^Budget:/)).toBeInTheDocument();
-      await waitFor(() => expect(appliedTo(actions, "r1").length).toBeGreaterThan(0));
+      expect(appliedTo(actions, "r1")).toEqual([]);
       expect(api.placeAnswersOnCv).toHaveBeenCalledWith(expect.objectContaining({ roleId: "r1", questions: expect.arrayContaining(["What changed in r1?"]) }));
       expect(checksFor("r2")).toHaveLength(0);
       await userEvent.click(screen.getByRole("button", { name: "Talk and finish" }));
       await waitFor(() => expect(checksFor("r2")).toHaveLength(1));
       expect(checksFor("r1")).toHaveLength(1);
+      await approve();
+      await waitFor(() => expect(appliedTo(actions, "r1").length).toBeGreaterThan(0));
     });
   });
 
   it("the start lists each role as one row: title, company and period, and its score, with no checklist", () => {
     render(<Harness initial={scores()} />);
-    expect(screen.getByText("About 5 minutes: tidy your lines, then your tools and the 8 questions that will help most.")).toBeInTheDocument();
+    expect(screen.getByText("About 5 minutes: your tools, then the 8 questions that will help most. At the end you see each role put in order, before anything goes into your CV.")).toBeInTheDocument();
     const first = screen.getByRole("group", { name: /^Role r1/ });
     expect(within(first).getByText(/^Acme · /)).toBeInTheDocument();
     expect(within(first).getByText("60")).toBeInTheDocument();
@@ -530,87 +559,173 @@ describe("the short path", () => {
     expect(screen.queryByText("Shape and Worth adding don't change your score. They show what a recruiter notices.")).toBeNull();
   });
 
-  it("with no role needing Shape, Start goes straight to the tools", async () => {
-    render(<Harness initial={scores()} />);
+  it("a role with eight lines still goes straight from Start to the tools, with nothing to merge first", async () => {
+    const long = role("r1", { bullets: Array.from({ length: 8 }, (_, i) => ({ id: `r1b${i + 1}`, text: `Did task ${i + 1} for 5 clients.` })) });
+    render(<Harness initial={new Map([["r1", ready(long, 60)], ["r2", ready(r2, 70, { questions: [], roleQuestions: [] })]])} start={{ ...emptyCv("en"), experience: [long, r2] }} />);
     await userEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(screen.getByText("Tools step")).toBeInTheDocument();
-    expect(api.proposeShape).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Merge all and continue" })).toBeNull();
   });
 
-  describe("Shape", () => {
-    const long = role("r1", { bullets: Array.from({ length: 8 }, (_, i) => ({ id: `r1b${i + 1}`, text: `Did task ${i + 1} for 5 clients.` })) });
-    const start: CvContent = { ...emptyCv("en"), experience: [long, r2] };
-    const shapeScores = () => new Map<string, RoleScoreState>([["r1", ready(long, 60)], ["r2", ready(r2, 70, { questions: [], roleQuestions: [] })]]);
-    const mergedText = "Did tasks 2 and 3 for 5 clients.";
-    const predicted = (): RoleResult => ({ ...result(long, 75), fingerprint: "after" });
+  describe("every changed role is approved once", () => {
+    const MERGED = "Cut costs by 10% in a year with weekly reports.";
+    const WHY = "Merged the two lines: the reports were how the costs were cut.";
+    const wholeChanges = [{ id: "w1", kind: "bullet", bulletId: "r1b2", text: MERGED }, { id: "w2", kind: "remove", bulletId: "r1b1" }];
+    const checksFor = (roleId: string) => api.checkChanges.mock.calls.filter(([input]) => (input as { roleId: string }).roleId === roleId);
+    /** Start, the tools, every question answered, and the approval screen. */
+    const toReview = async (onAction?: (a: CvAction) => void, onScore?: (r: RoleResult) => void, extra?: string) => {
+      render(<Harness initial={scores()} onAction={onAction} onScore={onScore} extra={extra} />);
+      await userEvent.click(screen.getByRole("button", { name: "Start" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
+      await screen.findByRole("heading", { name: "Your roles, put in order" });
+    };
+    // r1's answers give a new line that the check holds back; every reworded line is kept.
+    const holdNewLine = () => {
+      api.placeAnswersOnCv.mockImplementation(({ roleId }: { roleId: string }) => Promise.resolve(roleId === "r1"
+        ? { changes: [{ id: "answer1", kind: "new", text: "Helped the team." }] } : { changes: [] }));
+      api.checkChanges.mockImplementation(({ roleId, changes }: { roleId: string; changes: { id: string; kind: string }[] }) => Promise.resolve({
+        result: { ...result(roleId === "r1" ? r1 : r2, 85), fingerprint: `after-${roleId}` },
+        kept: changes.filter((c) => c.kind !== "new").map((c) => c.id), held: changes.filter((c) => c.kind === "new"), asks: [], better: [],
+      }));
+    };
 
-    beforeEach(() => {
-      api.proposeShape.mockResolvedValue({ merges: [{ ids: ["r1b2", "r1b3"], text: mergedText }] });
-      api.checkChanges.mockResolvedValue({ result: predicted(), kept: [], held: [] });
-    });
-
-    it("after Merge all the CV has the merged line in place of the first, the other removed, and the predicted score is put", async () => {
+    it("nothing is on the CV until Looks good; then each approved role's lines and predicted score are in place", async () => {
+      // r1 comes back as a whole role; r2 has nothing to put in order, so its reworded line is what is shown.
+      api.orderRole.mockImplementation(({ roleId }: { roleId: string }) => Promise.resolve(roleId === "r1"
+        ? { ok: true, changes: wholeChanges, why: WHY, leftOut: [], before: 60, result: { ...result(r1, 82), fingerprint: "whole-r1" } }
+        : { ok: false, reason: "nothing" }));
       const actions: CvAction[] = [];
       const onScore = vi.fn();
-      render(<Harness initial={shapeScores()} start={start} onAction={(a) => actions.push(a)} onScore={onScore} />);
-      await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
-      expect(await screen.findByText("Tools step")).toBeInTheDocument();
-      await waitFor(() => expect(onScore).toHaveBeenCalled());
-      const changes = [
-        { id: "merge:r1b2", kind: "bullet", bulletId: "r1b2", text: mergedText },
-        { id: "remove:r1b3", kind: "remove", bulletId: "r1b3" },
-      ];
-      expect(api.checkChanges).toHaveBeenCalledWith({ roleId: "r1", fingerprint: fingerprint(long, "en"), changes, hold: false });
-      const applied = actions.find((a) => a.type === "applyRoleChanges");
-      expect(applied).toEqual({ type: "applyRoleChanges", roleId: "r1", changes });
-      const after = cvReducer(start, applied!);
-      expect(after.experience[0]!.bullets.map((b) => b.text)).toEqual([
-        "Did task 1 for 5 clients.", mergedText, ...[4, 5, 6, 7, 8].map((n) => `Did task ${n} for 5 clients.`),
-      ]);
-      expect(onScore).toHaveBeenCalledWith(predicted());
-    });
-
-    it("when the check fails (or the CV moved on), the merges are applied anyway and no score is put", async () => {
-      api.checkChanges.mockRejectedValue(Object.assign(new Error("not saved"), { status: 409 }));
-      const actions: CvAction[] = [];
-      const onScore = vi.fn();
-      render(<Harness initial={shapeScores()} start={start} onAction={(a) => actions.push(a)} onScore={onScore} />);
-      await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
-      expect(await screen.findByText("Tools step")).toBeInTheDocument();
-      await waitFor(() => expect(actions.some((a) => a.type === "applyRoleChanges" && a.roleId === "r1")).toBe(true));
-      expect(onScore).not.toHaveBeenCalled();
-    });
-
-    it("the tools show at once while the merges are still being checked; the questions wait for the check", async () => {
-      let finish!: (value: unknown) => void;
-      api.checkChanges.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-      const actions: CvAction[] = [];
-      // The check's score asks about the merged line; the score from before Shape asks something else.
-      const afterShape: RoleResult = { ...predicted(), questions: [{ bulletId: "r1b2", text: "How many clients after the merge?", options: [], kind: "detail" }], roleQuestions: [] };
-      render(<Harness initial={shapeScores()} start={start} onAction={(a) => actions.push(a)} live />);
-      await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
-      // No waiting screen: the next step is there before the check answers, and the CV is not changed yet.
-      expect(screen.getByText("Tools step")).toBeInTheDocument();
+      await toReview((a) => actions.push(a), onScore);
       expect(actions.some((a) => a.type === "applyRoleChanges")).toBe(false);
-      await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
-      expect(await screen.findByRole("heading", { name: "Updating your scores…" })).toBeInTheDocument();
-      expect(screen.queryByText(/^Budget:/)).toBeNull();
-      finish({ result: afterShape, kept: [], held: [] });
-      // The questions are picked from the scores the check put, not from the ones the tools step saw.
-      expect(await screen.findByText("Budget: How many clients after the merge?")).toBeInTheDocument();
-      expect(actions.some((a) => a.type === "applyRoleChanges" && a.roleId === "r1")).toBe(true);
+      expect(onScore).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
+      // The step got the role with this round's prepared changes and the questions answered in it.
+      expect(api.orderRole).toHaveBeenCalledWith({
+        roleId: "r1", fingerprint: fingerprint(r1, "en"),
+        changes: [{ id: "bullet:r1b1", kind: "bullet", bulletId: "r1b1", text: "Better r1b1." }, { id: "bullet:r1b2", kind: "bullet", bulletId: "r1b2", text: "Better r1b2." }],
+        questions: expect.arrayContaining(["What changed in r1?", "Did anyone report to you in r1?"]),
+      });
+      // A role that came back whole is already checked and scored by the step.
+      expect(checksFor("r1")).toHaveLength(0);
+      const first = within(screen.getByRole("group", { name: "Role r1" }));
+      expect(first.getByText(WHY)).toBeInTheDocument();
+      expect(first.getByText("2 lines → 1 · no number lost")).toBeInTheDocument();
+      expect(first.getByText("Score from 60 to 82")).toBeInTheDocument();
+      const second = within(screen.getByRole("group", { name: "Role r2" }));
+      expect(second.getByText("1 line reworded")).toBeInTheDocument();
+      expect(second.getByText("Score from 70 to 85")).toBeInTheDocument();
+      expect(screen.queryByText(LINE_BY_LINE)).toBeNull();
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r1")).toEqual(wholeChanges);
+      expect(appliedTo(actions, "r2")).toEqual([{ id: "bullet:r2b1", kind: "bullet", bulletId: "r2b1", text: "Better r2b1." }]);
+      expect(onScore.mock.calls.map(([r]) => [r.roleId, r.fingerprint])).toEqual([["r1", "whole-r1"], ["r2", "after-r2"]]);
     });
 
-    it("with the check done before the tools are, the questions follow the tools with no waiting screen", async () => {
-      render(<Harness initial={shapeScores()} start={start} />);
+    it("a role set aside keeps its lines and its score, and none of its held lines is asked about", async () => {
+      holdNewLine();
+      const actions: CvAction[] = [];
+      const onScore = vi.fn();
+      await toReview((a) => actions.push(a), onScore);
+      await userEvent.click(within(screen.getByRole("group", { name: "Role r1" })).getByRole("button", { name: "Stay with the old one" }));
+      await approve();
+      // Straight to the end: the line held back for r1 is not asked about.
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(screen.queryByText("Helped the team.")).toBeNull();
+      expect(appliedTo(actions, "r1")).toEqual([]);
+      expect(onScore.mock.calls.map(([r]) => r.roleId)).toEqual(["r2"]);
+      expect(appliedTo(actions, "r2").map((c) => c.id)).toEqual(["bullet:r2b1"]);
+      // Its answers stay saved.
+      expect(actions.some((a) => a.type === "setNote" && a.roleId === "r1")).toBe(true);
+    });
+
+    it("a role with five lines and nothing to ask is read as a whole and gets a card; a role with nothing to change gets none", async () => {
+      const five = role("r1", { bullets: Array.from({ length: 5 }, (_, i) => ({ id: `r1b${i + 1}`, text: `Did task ${i + 1} for 5 clients.` })) });
+      const strong = (r: Experience): RoleScoreState => ready(r, 80, { bullets: r.bullets.map((b) => grade(b.id, 90)), questions: [], roleQuestions: [] });
+      const three = [
+        { id: "w1", kind: "bullet", bulletId: "r1b1", text: "Did tasks 1, 2 and 3 for 5 clients." },
+        { id: "w2", kind: "remove", bulletId: "r1b2" }, { id: "w3", kind: "remove", bulletId: "r1b3" },
+      ];
+      api.orderRole.mockResolvedValue({ ok: true, changes: three, why: "Merged three lines about the same clients.", leftOut: [], before: 80, result: { ...result(five, 80), fingerprint: "whole-r1" } });
+      const actions: CvAction[] = [];
+      render(<Harness initial={new Map([["r1", strong(five)], ["r2", strong(r2)]])} start={{ ...emptyCv("en"), experience: [five, r2] }} onAction={(a) => actions.push(a)} />);
       await userEvent.click(screen.getByRole("button", { name: "Start" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Merge all and continue" }));
-      await waitFor(() => expect(api.checkChanges).toHaveBeenCalled());
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
-      expect(await screen.findByText(/^Budget:/)).toBeInTheDocument();
+      await screen.findByRole("heading", { name: "Your roles, put in order" });
+      const card = within(screen.getByRole("group", { name: "Role r1" }));
+      expect(card.getByText("5 lines → 3 · no number lost")).toBeInTheDocument();
+      expect(card.getByText("Score stays at 80")).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Role r2" })).toBeNull();
+      // No answer and no weak line: the step got the role as it is, once. r2 was not sent at all.
+      expect(api.orderRole.mock.calls.map(([body]) => body)).toEqual([{ roleId: "r1", fingerprint: fingerprint(five, "en"), changes: [], questions: [] }]);
+      expect(api.improveBullet).not.toHaveBeenCalled();
+      expect(api.checkChanges).not.toHaveBeenCalled();
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r1")).toEqual(three);
+    });
+
+    it("with nothing to change in any role, the path goes from the tools to the end with no approval screen", async () => {
+      const strong = (r: Experience): RoleScoreState => ready(r, 80, { bullets: r.bullets.map((b) => grade(b.id, 90)), questions: [], roleQuestions: [] });
+      render(<Harness initial={new Map([["r1", strong(r1)], ["r2", strong(r2)]])} />);
+      await userEvent.click(screen.getByRole("button", { name: "Start" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(api.orderRole).not.toHaveBeenCalled();
+      expect(api.checkChanges).not.toHaveBeenCalled();
+    });
+
+    it("when the step fails for a role, its card says it is shown line by line, and its held line comes after the approval", async () => {
+      holdNewLine();
+      api.orderRole.mockImplementation(({ roleId }: { roleId: string }) => (roleId === "r1"
+        ? Promise.reject(new ApiClientError(503, "ai_unavailable", "down")) : Promise.resolve({ ok: false, reason: "nothing" })));
+      const actions: CvAction[] = [];
+      await toReview((a) => actions.push(a));
+      const card = within(screen.getByRole("group", { name: "Role r1" }));
+      expect(card.getByText(LINE_BY_LINE)).toBeInTheDocument();
+      expect(card.getByText("2 lines reworded")).toBeInTheDocument();
+      expect(within(screen.getByRole("group", { name: "Role r2" })).queryByText(LINE_BY_LINE)).toBeNull();
+      expect(api.reportFailure).toHaveBeenCalledWith("whole-role", "r1", expect.anything());
+      expect(screen.queryByText("Helped the team.")).toBeNull();
+      await approve();
+      expect(await screen.findByText("Helped the team.")).toBeInTheDocument();
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
+      expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
+    });
+
+    it("a role that moved on while the step ran (409) falls back to its line changes, and no failure is reported", async () => {
+      api.orderRole.mockImplementation(({ roleId }: { roleId: string }) => (roleId === "r1"
+        ? Promise.reject(new ApiClientError(409, "not_saved", "not saved")) : Promise.resolve({ ok: false, reason: "nothing" })));
+      const actions: CvAction[] = [];
+      await toReview((a) => actions.push(a));
+      expect(within(screen.getByRole("group", { name: "Role r1" })).getByText("2 lines reworded")).toBeInTheDocument();
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
+      expect(api.reportFailure).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("in a second round, a role approved before and not changed again has no card; a role set aside is prepared again", async () => {
+      const actions: CvAction[] = [];
+      await toReview((a) => actions.push(a), undefined, "Which teams did you work with in r1?");
+      await userEvent.click(within(screen.getByRole("group", { name: "Role r2" })).getByRole("button", { name: "Stay with the old one" }));
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
+      expect(appliedTo(actions, "r2")).toEqual([]);
+      await userEvent.click(screen.getByRole("button", { name: "Rescore" }));
+      await userEvent.click(await screen.findByRole("button", { name: "1 more question" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
+      // r1's lines are already the better ones; r2 was set aside, so it is prepared again from the CV as it is.
+      expect(await screen.findByRole("group", { name: "Role r2" })).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Role r1" })).toBeNull();
+      expect(api.improveBullet.mock.calls.filter(([b]) => (b as { bulletId: string }).bulletId === "r2b1")).toHaveLength(2);
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r2")).toEqual([{ id: "bullet:r2b1", kind: "bullet", bulletId: "r2b1", text: "Better r2b1." }]);
     });
   });
 
@@ -636,6 +751,7 @@ describe("the short path", () => {
       await screen.findByText("Tools step");
       await userEvent.click(await screen.findByRole("button", { name: "Tools done" }));
       await userEvent.click(await screen.findByRole("button", { name: "Answer all" }));
+      await approve();
       await userEvent.click(await screen.findByRole("button", { name: "Rescore" }));
       // (60*3 + 70*2) / 5 = 64 before; (88*3 + 80*2) / 5 = 84.8 after.
       expect(await screen.findByRole("heading", { name: "Your CV: 64 → 85" })).toBeInTheDocument();

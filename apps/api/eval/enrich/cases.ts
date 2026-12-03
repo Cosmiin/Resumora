@@ -192,3 +192,73 @@ export const SCORE_CASES: ScoreCase[] = [
     ],
   },
 ];
+
+/**
+ * A role at the end of its questions, for the whole-role step (whole-role.eval.ts). The role's notes are this round's
+ * answers: one with a bulletId is about that line, one without is about the whole role.
+ * appLanguage: the language the person uses the app in (the explanation is written in it); absent: the CV's.
+ * expect "kept": the role is already in order, so a line the round did not touch stays word for word (its place may change).
+ */
+export type WholeRoleCase = { id: string; about: string; locale: Locale; appLanguage?: Locale; role: Experience; expect?: "kept" };
+
+const wr = (id: string, title: string, company: string, lines: string[], notes: Omit<Note, "id" | "via" | "askedAt">[] = []): Experience => ({
+  id, title, company, location: "", startDate: "2022-03", endDate: "2025-06", current: false, description: "",
+  bullets: lines.map((text, i) => ({ id: `${id}${i + 1}`, text })),
+  notes: notes.map((n, i) => ({ id: `${id}n${i + 1}`, via: ["type"], askedAt: ASKED_AT, ...n })),
+});
+
+export const WHOLE_ROLE_CASES: WholeRoleCase[] = [
+  {
+    id: "whole-en-one-line-same-scale", locale: "en",
+    about: "One line and three answers that each carry the same scale (the owner's case of 2 Dec 2026, with invented data).",
+    role: wr("a", "Logistics Coordinator", "Fictional Freight", ["Coordinated outbound shipments for the regional warehouse."], [
+      { question: "How many shipments did you coordinate in a typical week?", answer: "40–60 shipments a week", bulletId: "a1" },
+      { question: "What did you do most days in this role?", answer: "Booked carriers for the 40–60 weekly shipments and tracked every delivery until it was signed for", topic: "purpose" },
+      { question: "Which tools did you use?", answer: "SAP TM for the 40–60 weekly shipments, and Excel for the customs paperwork", topic: "tools" },
+    ]),
+  },
+  {
+    id: "whole-en-six-lines-two-pairs", locale: "en",
+    about: "Six lines; lines 1+2 and 3+4 say the same work twice. Nothing was answered.",
+    role: wr("b", "Ecommerce Manager", "Fictional Society", [
+      "Owned the Shopify store, with monthly reporting to the CEO.",
+      "Tracked traffic, conversion and sales KPIs and reported them to the CEO every month.",
+      "Ran paid campaigns on Meta and TikTok with a monthly budget of 5,000 EUR.",
+      "Managed Meta and TikTok advertising, spending 5,000 EUR a month.",
+      "Set up Omnisend email flows for abandoned carts and post-purchase reviews.",
+      "Coordinated product photo shoots with 2 freelance photographers.",
+    ]),
+  },
+  {
+    id: "whole-en-three-good-lines", locale: "en", expect: "kept",
+    about: "Three good lines that repeat nothing, and one answer about line 3: the other two lines should stay word for word.",
+    role: wr("c", "Warehouse Team Lead", "Fictional Depot", [
+      "Led a team of 12 pickers across two shifts, meeting the 99% on-time dispatch target for 18 months.",
+      "Cut picking errors from 30 to 8 a week by reorganising the fast-moving aisle.",
+      "Trained 9 seasonal workers on the handheld scanners before each peak season.",
+    ], [
+      { question: "How did you train the seasonal workers?", answer: "Two half-day sessions on the warehouse floor, then a week of shadowing an experienced picker", bulletId: "c3" },
+    ]),
+  },
+  {
+    id: "whole-en-one-line-three-things", locale: "en",
+    about: "One line packs three different pieces of work: a split is expected.",
+    role: wr("d", "Office Manager", "Fictional Advisory", [
+      "Organised travel for 25 consultants, kept the office supplies budget of 2,000 EUR a month and ran onboarding for 6 new hires a year.",
+      "Answered the front-desk phone and the shared inbox.",
+    ]),
+  },
+  {
+    id: "whole-ro-cinci-randuri", locale: "ro",
+    about: "A Romanian role of five lines; lines 1+2 say the same work, and one answer is about line 4.",
+    role: wr("e", "Specialist Achiziții", "Compania Fictivă SRL", [
+      "Negociat contracte cu 15 furnizori de ambalaje.",
+      "Gestionat relația cu 15 furnizori de ambalaje și materiale.",
+      "Urmărit livrările și termenele de plată în SAP.",
+      "Redus costurile de achiziție cu 8% într-un an.",
+      "Întocmit rapoarte lunare pentru directorul financiar.",
+    ], [
+      { question: "Cum ai redus costurile de achiziție?", answer: "Am renegociat prețurile la volum cu primii 5 furnizori", bulletId: "e4" },
+    ]),
+  },
+];

@@ -66,7 +66,7 @@ export function BudgetStep({ cv, items, onAnswer, onTalk, onRoleDone, onDone }: 
     <>
       <div className="rr-prog">
         <p className="fm-eyebrow">
-          {t("enrich.path.step", { n: 4, total: 4 })} · {t("enrich.path.budget.roleOf", { n: roleIds.indexOf(item.roleId) + 1, total: roleIds.length })}
+          {t("enrich.path.step", { n: 2, total: 3 })} · {t("enrich.path.budget.roleOf", { n: roleIds.indexOf(item.roleId) + 1, total: roleIds.length })}
         </p>
         <div className="fm-steps" aria-hidden="true">
           {items.map((it, i) => <i key={i} className={i < index ? "is-done" : i === index ? "is-on" : undefined} />)}

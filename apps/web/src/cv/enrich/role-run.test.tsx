@@ -2,10 +2,11 @@ import { useReducer } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { emptyCv, fingerprint, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
+import { applyChanges, emptyCv, fingerprint, type Change as PathChange, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
+import { ApiClientError } from "../../lib/api-error.ts";
 import { cvReducer, type CvAction } from "../edit/cvReducer.ts";
 
-const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), scoreRole: vi.fn(), createVoiceSession: vi.fn(), placeAnswersOnCv: vi.fn() }));
+const api = vi.hoisted(() => ({ reportFailure: vi.fn(), improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), scoreRole: vi.fn(), createVoiceSession: vi.fn(), placeAnswersOnCv: vi.fn(), orderRole: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
 
 import { RoleRun } from "./RoleRun.tsx";
@@ -76,6 +77,8 @@ beforeEach(() => {
   api.scoreRole.mockImplementation(() => Promise.reject(new Error("unavailable")));
   api.brainDump.mockResolvedValue({ proposals: [], roleBefore: null, roleAfterAll: null });
   api.placeAnswersOnCv.mockResolvedValue({ changes: [] });
+  // The whole-role step finds nothing to do unless a test says otherwise: the screens before it stay as they were.
+  api.orderRole.mockResolvedValue({ ok: false, reason: "nothing" });
   api.improveBullet.mockImplementation(({ bulletId }: { bulletId: string }) => Promise.resolve(bulletId === "b1" ? improved("b1", NEW_B1) : improved("b2", NEW_B2)));
 });
 
@@ -461,6 +464,173 @@ describe("approve once", () => {
     api.improveBullet.mockImplementation(({ bulletId }: { bulletId: string }) => Promise.resolve(improved(bulletId, bulletId === "b1" ? NEW_B1 : NEW_B2)));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(NEW_B1)).toBeInTheDocument();
+  });
+});
+
+// Owner, 2 Dec 2026: after a role's questions one step reads the role as a whole, and the whole role is approved once.
+const ORDERED = "Trained six colleagues to run the planning sheets and built the delivery report 14 depot managers plan routes with.";
+const orderChanges: PathChange[] = [
+  { id: "w1", kind: "bullet", bulletId: "b1", text: ORDERED },
+  { id: "w2", kind: "remove", bulletId: "b2" },
+  { id: "w3", kind: "order", ids: ["b3", "b1"] },
+];
+const WHY = "Merged the training and the report into one line: both are about the planning sheets.";
+const predicted: RoleResult = {
+  ...result, fingerprint: fingerprint(applyChanges(role, orderChanges), "en"), score: 88,
+  bullets: [grade("b3", 100), grade("b1", 90)], roleQuestions: [], questions: [],
+};
+const orderAnswer = { ok: true as const, changes: orderChanges, why: WHY, leftOut: ["that the report came out weekly"], before: 69, result: predicted };
+const SENTENCE = "Your answers are in the lines below. I couldn't put the whole role in order this time, so it is shown line by line.";
+
+async function toOrder(props: HarnessProps = {}) {
+  api.orderRole.mockResolvedValue(orderAnswer);
+  await toApproval(props);
+}
+
+describe("the whole role, approved once", () => {
+  it("after the last answer asks once for the whole role, with the prepared changes and this run's questions, and shows it with no button per line", async () => {
+    await toOrder();
+    expect(api.orderRole).toHaveBeenCalledTimes(1);
+    expect(api.orderRole).toHaveBeenCalledWith({
+      roleId: "r1", fingerprint: result.fingerprint,
+      changes: [
+        { id: "bullet:b1", kind: "bullet", bulletId: "b1", text: NEW_B1 },
+        { id: "bullet:b2", kind: "bullet", bulletId: "b2", text: NEW_B2 },
+      ],
+      questions: ["Which tools did you use at Nordlane Logistics?", "Did anyone report to you in this role?", "What changed after you trained them?"],
+    });
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("What your answers changed")).toBeInTheDocument();
+    expect(dialog.getByText(WHY)).toBeInTheDocument();
+    expect(dialog.getByText("3 lines → 2 · no number lost")).toBeInTheDocument();
+    expect(dialog.getByText("Left out: that the report came out weekly")).toBeInTheDocument();
+    expect(dialog.getByText("Score from 69 to 88")).toBeInTheDocument();
+    expect(dialog.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Cut late deliveries from 9% to 4% in a year.", ORDERED]);
+    expect(dialog.getByText(ORDERED)).toHaveClass("rr-new");
+    // The line changes prepared before the step are not shown: the step's lines replace them.
+    expect(dialog.queryByText(NEW_B1)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Keep mine" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Looks good" })).toBeNull();
+  });
+
+  it("Keep the new role puts exactly the step's lines on the CV, in order, and shows the predicted score at once with no score call", async () => {
+    const actions: CvAction[] = [];
+    const onScore = vi.fn();
+    await toOrder({ onAction: (a) => actions.push(a), onScore });
+    const before = page();
+    expect(actions.every((a) => a.type === "setNote")).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Keep the new role" }));
+    expect(actions.filter((a) => a.type !== "setNote")).toEqual([{ type: "applyRoleChanges", roleId: "r1", changes: orderChanges }]);
+    expect(page()).not.toBe(before);
+    expect(page()).toBe(["", "Cut late deliveries from 9% to 4% in a year.", ORDERED].join(" | "));
+    expect(screen.getByRole("heading", { name: "Score from 69 to 88" })).toBeInTheDocument();
+    expect(screen.getByText("This role now says what you did and what changed.")).toBeInTheDocument();
+    expect(onScore).toHaveBeenCalledTimes(1);
+    expect(onScore).toHaveBeenCalledWith(predicted);
+    expect(api.scoreRole).not.toHaveBeenCalled();
+  });
+
+  it("Stay with the old one changes no line, keeps the answers, never shows the new role's score, and more questions start from the role as it is", async () => {
+    const actions: CvAction[] = [];
+    const onScore = vi.fn();
+    await toOrder({ onAction: (a) => actions.push(a), onScore });
+    const before = page();
+    // The score with the answers in view, for the unchanged text: it brings one more question about the report line.
+    api.scoreRole.mockResolvedValue({ ...result, score: 71, roleQuestions: [], questions: [{ bulletId: "b2", text: "Who uses the weekly report?", options: [], kind: "detail" }] });
+    await userEvent.click(screen.getByRole("button", { name: "Stay with the old one" }));
+    expect(await screen.findByText("Your answers are saved. They changed nothing on the page this time.")).toBeInTheDocument();
+    expect(actions).toHaveLength(3);
+    expect(actions.every((a) => a.type === "setNote")).toBe(true);
+    expect(page()).toBe(before);
+    expect(screen.getByRole("heading", { name: "Score from 69 to 71" })).toBeInTheDocument();
+    expect(screen.queryByText(/88/)).toBeNull();
+    expect(onScore).not.toHaveBeenCalledWith(expect.objectContaining({ score: 88 }));
+    await userEvent.click(screen.getByRole("button", { name: "A few more questions" }));
+    expect(screen.getByRole("heading", { name: "Who uses the weekly report?" })).toBeInTheDocument();
+    expect(screen.getByText(/“Built the weekly delivery report\.”/)).toBeInTheDocument();
+  });
+
+  it("See what it was before shows the role's old lines", async () => {
+    await toOrder();
+    await userEvent.click(screen.getByRole("button", { name: "See what it was before" }));
+    const was = within(screen.getByRole("region", { name: "How it was" }));
+    expect(was.getAllByRole("listitem").map((li) => li.textContent)).toEqual(role.bullets.map((b) => b.text));
+  });
+
+  it.each(["checks", "score"] as const)("when the step gives up (%s), the lines are approved one by one as before, with a sentence saying so", async (reason) => {
+    api.orderRole.mockResolvedValue({ ok: false, reason });
+    await toApproval();
+    expect(screen.getByText(SENTENCE)).toBeInTheDocument();
+    expect(screen.getByText(NEW_B1)).toHaveClass("rr-new");
+    expect(screen.getAllByRole("button", { name: "Keep mine" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Keep the new role" })).toBeNull();
+  });
+
+  it("when the step fails, the same: the lines one by one, the sentence, and the failure recorded", async () => {
+    const down = new Error("down");
+    api.orderRole.mockRejectedValue(down);
+    await toApproval();
+    expect(screen.getByText(SENTENCE)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Keep mine" })).toHaveLength(2);
+    expect(api.reportFailure).toHaveBeenCalledWith("whole-role", "r1", down);
+  });
+
+  it("when the step finds nothing to change, the lines are approved one by one with no sentence about it", async () => {
+    await toApproval();
+    expect(api.orderRole).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Keep mine" })).toHaveLength(2);
+  });
+
+  it("a role not saved yet when the step is asked (409) is tried once more after the save", async () => {
+    api.orderRole.mockReset();
+    api.orderRole.mockRejectedValueOnce(new ApiClientError(409, "not_saved", "Not saved yet.")).mockResolvedValueOnce(orderAnswer);
+    await toApproval();
+    expect(api.orderRole).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(ORDERED)).toBeInTheDocument();
+    expect(api.reportFailure).not.toHaveBeenCalled();
+  });
+
+  // A role with more than four lines is put in order even when no answer changed a line.
+  const long: Experience = { ...role, bullets: [...role.bullets, { id: "b4", text: "Kept the planning sheets up to date." }, { id: "b5", text: "Answered the depot managers' questions about the report." }] };
+  const longResult: RoleResult = { ...result, bullets: ["b1", "b2", "b3", "b4", "b5"].map((id) => grade(id, 100)), roleQuestions: [], questions: [] };
+  const longChanges: PathChange[] = [{ id: "w1", kind: "remove", bulletId: "b4" }, { id: "w2", kind: "remove", bulletId: "b5" }];
+  async function skipTheOnlyQuestion(props: HarnessProps = {}) {
+    render(<Harness initialRole={long} roleResult={longResult} {...props} />);
+    // No stored question is left, so the app asks about what the page lacks (a tool); it is skipped.
+    expect(await screen.findByText("1 short question, about a minute. Then I show you what it changed.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+  }
+
+  it("a role with five lines and no answer is still read as a whole, and the screen does not speak of answers", async () => {
+    const after: RoleResult = { ...longResult, fingerprint: fingerprint(applyChanges(long, longChanges), "en"), score: 72, bullets: ["b1", "b2", "b3"].map((id) => grade(id, 100)) };
+    api.orderRole.mockResolvedValue({ ok: true, changes: longChanges, why: "Left out two lines that repeat the first.", leftOut: [], before: 69, result: after });
+    await skipTheOnlyQuestion();
+    expect(await screen.findByRole("heading", { name: "Here is the role as it will read" })).toBeInTheDocument();
+    expect(api.orderRole).toHaveBeenCalledWith({ roleId: "r1", fingerprint: fingerprint(long, "en"), changes: [], questions: [] });
+    expect(screen.getByText("Your role, put in order")).toBeInTheDocument();
+    expect(screen.queryByText("What your answers changed")).toBeNull();
+    expect(screen.getByText("5 lines → 3 · no number lost")).toBeInTheDocument();
+    expect(api.improveBullet).not.toHaveBeenCalled();
+  });
+
+  it("with no prepared change and no new role from the step, the last screen comes as before", async () => {
+    api.orderRole.mockResolvedValue({ ok: false, reason: "checks" });
+    await skipTheOnlyQuestion();
+    expect(await screen.findByText("Nothing changed for this role. “Understand the score” shows what is still missing.")).toBeInTheDocument();
+    expect(api.orderRole).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+  });
+
+  it("a role with three lines, no repeat and no change is not sent to the step at all", async () => {
+    api.improveBullet.mockResolvedValue({ needsDetail: true, nextQuestion: null });
+    render(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    for (let i = 0; i < 3; i++) await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(await screen.findByText("Nothing changed for this role. “Understand the score” shows what is still missing.")).toBeInTheDocument();
+    expect(api.orderRole).not.toHaveBeenCalled();
   });
 });
 

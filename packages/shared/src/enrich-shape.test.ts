@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Experience } from "./cv.ts";
-import { buildRoleResult, fingerprint, type ModelBullet } from "./enrich.ts";
-import { ShapeAnswerSchema, applyChanges, keepsNumbers, needsShape, strongestFirst, type Change } from "./enrich-shape.ts";
+import { ROLE_LINES_MAX, buildRoleResult, fingerprint, type ModelBullet } from "./enrich.ts";
+import {
+  WholeRoleAnswerSchema, WholeRoleBodySchema, applyChanges, keepsNumbers, needsOrder,
+  type Change,
+} from "./enrich-shape.ts";
 
 const role = (texts: string[], over: Partial<Experience> = {}): Experience => ({
   id: "r1", company: "Vevol Media", title: "Ecommerce Specialist", location: "Dublin", startDate: "2024-01", endDate: "2026-01",
@@ -77,41 +80,40 @@ describe("numbers", () => {
   });
 });
 
-describe("strongestFirst", () => {
-  it("moves the line with the clearest result to the top", () => {
-    const r = role(vevol);
-    const graded = vevol.map((_, i) => mb(`b${i + 1}`, i === 5 ? { impact: "specific", issue: "none" } : {}));
-    expect(strongestFirst(r, buildRoleResult(r, model(graded), "fp"))).toBe("b6");
-  });
-
-  it("leaves the order alone when the first line already has a result, or no line has one", () => {
-    const r = role(vevol);
-    const first = vevol.map((_, i) => mb(`b${i + 1}`, i === 0 || i === 5 ? { impact: "specific", issue: "none" } : {}));
-    expect(strongestFirst(r, buildRoleResult(r, model(first), "fp"))).toBeNull();
-    const none = vevol.map((_, i) => mb(`b${i + 1}`));
-    expect(strongestFirst(r, buildRoleResult(r, model(none), "fp"))).toBeNull();
-  });
-});
-
-describe("needsShape", () => {
+describe("needsOrder", () => {
   const clean = (n: number) => role(vevol.slice(0, n));
   const graded = (r: Experience, dup = false) => buildRoleResult(r, model(r.bullets.map((b, i) => mb(b.id, dup && i === 1 ? { duplicateOf: "b1" } : {}))), "fp");
 
-  it("is true above 6 lines, or with a repeated line", () => {
-    expect(needsShape(clean(8), graded(clean(8)))).toBe(true);
-    expect(needsShape(clean(5), graded(clean(5), true))).toBe(true);
+  it("is true above 4 lines, or with a repeated line", () => {
+    expect(ROLE_LINES_MAX).toBe(4);
+    expect(needsOrder(clean(5), graded(clean(5)))).toBe(true);
+    expect(needsOrder(clean(5), undefined)).toBe(true);
+    expect(needsOrder(clean(2), graded(clean(2), true))).toBe(true);
   });
 
-  it("is false for 6 or fewer clean lines", () => {
-    expect(needsShape(clean(5), graded(clean(5)))).toBe(false);
-    expect(needsShape(clean(6), undefined)).toBe(false);
+  it("is false for 4 or fewer clean lines, and does not count empty lines", () => {
+    expect(needsOrder(clean(4), graded(clean(4)))).toBe(false);
+    expect(needsOrder(clean(3), undefined)).toBe(false);
+    expect(needsOrder(role([...vevol.slice(0, 4), "", "  "]), undefined)).toBe(false);
   });
 });
 
-describe("ShapeAnswerSchema", () => {
-  it("caps a merged line at 440 characters and needs at least two lines per merge", () => {
-    expect(ShapeAnswerSchema.safeParse({ merges: [{ ids: ["b1", "b2"], text: "x".repeat(441) }] }).success).toBe(false);
-    expect(ShapeAnswerSchema.safeParse({ merges: [{ ids: ["b1"], text: "ok" }] }).success).toBe(false);
-    expect(ShapeAnswerSchema.safeParse({ merges: [{ ids: ["b1", "b2"], text: "ok" }] }).success).toBe(true);
+describe("whole-role schemas", () => {
+  const r = role(vevol.slice(0, 2));
+  const result = buildRoleResult(r, model(r.bullets.map((b) => mb(b.id))), "fp");
+
+  it("takes the body of use-answers and nothing else", () => {
+    expect(WholeRoleBodySchema.safeParse({ roleId: "r1", fingerprint: "fp", changes: [], questions: [] }).success).toBe(true);
+    expect(WholeRoleBodySchema.safeParse({ roleId: "r1", fingerprint: "fp", changes: [] }).success).toBe(false);
+    expect(WholeRoleBodySchema.safeParse({ roleId: "r1", fingerprint: "fp", changes: [], questions: [], hold: true }).success).toBe(false);
+  });
+
+  it("answers a change set with its explanation, or a reason", () => {
+    const ok = { ok: true, changes: [{ id: "c1", kind: "remove", bulletId: "b2" }], why: "Two lines said the same thing.", leftOut: [], before: 68, result };
+    expect(WholeRoleAnswerSchema.safeParse(ok).success).toBe(true);
+    expect(WholeRoleAnswerSchema.safeParse({ ...ok, why: "" }).success).toBe(false);
+    expect(WholeRoleAnswerSchema.safeParse({ ...ok, leftOut: ["a", "b", "c", "d", "e"] }).success).toBe(false);
+    expect(WholeRoleAnswerSchema.safeParse({ ok: false, reason: "score" }).success).toBe(true);
+    expect(WholeRoleAnswerSchema.safeParse({ ok: false, reason: "other" }).success).toBe(false);
   });
 });

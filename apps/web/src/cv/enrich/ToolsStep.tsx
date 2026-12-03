@@ -125,7 +125,7 @@ export function ToolsStep({ cv, prepared, onDone }: { cv: CvContent; prepared?: 
 
   return (
     <>
-      <p className="fm-eyebrow">{t("enrich.path.step", { n: 3, total: 4 })}</p>
+      <p className="fm-eyebrow">{t("enrich.path.step", { n: 1, total: 3 })}</p>
       <h2 className="rr-big" id="fm-step-title" tabIndex={-1}>{t("enrich.path.tools.title")}</h2>
       {loading ? <p className="fm-note" role="status">{t("enrich.path.tools.loading")}</p> : (
         <>

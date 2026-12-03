@@ -52,7 +52,7 @@ describe("ToolsStep", () => {
 
   it("shows every role with a line on one screen, ticks a tool the role already names, and saves only the roles that changed", async () => {
     const onDone = await open();
-    expect(screen.getByText("Step 3 of 4")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
     expect(screen.getAllByRole("group").map((g) => g.getAttribute("aria-labelledby"))).toHaveLength(3);
     ticked("Analyst", "Excel");
     unticked("Analyst", "SAP");

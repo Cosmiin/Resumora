@@ -18,6 +18,7 @@ import { focusStep } from "./focus-step.ts";
 import type { RunItem } from "./run.ts";
 import { useRoleRun } from "./useRoleRun.ts";
 import { Approve } from "./ReviewPieces.tsx";
+import { OrderApprove, OrderSummary, orderLines } from "./RoleOrder.tsx";
 import type { RoleScoreState } from "./useRoleScores.ts";
 
 type Props = {
@@ -74,6 +75,7 @@ export function RoleRun({ target, cv, dispatch, scores, waitForSave, onClose, co
   );
   const shown = step.kind === "question" ? items[step.index] : undefined;
   const framed = step.kind !== "start" && step.kind !== "done";
+  const ordered = step.kind === "order" ? orderLines(role, step.changes) : undefined;
 
   return createPortal(
     <div ref={root} className="ui-page focus-mode role-run" role="dialog" aria-modal="true" aria-label={t("enrich.focus.dialog", { role: name })}>
@@ -124,7 +126,13 @@ export function RoleRun({ target, cv, dispatch, scores, waitForSave, onClose, co
         {step.kind === "working" && <Working text={t("enrich.run.working")} />}
 
         {step.kind === "approve" && (
-          <Approve name={name} meta={meta} bullets={role.bullets} changes={step.changes} locale={cv.locale} busy={busy} onApply={run.apply} />
+          <Approve name={name} meta={meta} bullets={role.bullets} changes={step.changes} locale={cv.locale} busy={busy} linesOnly={step.linesOnly} onApply={run.apply} />
+        )}
+
+        {step.kind === "order" && ordered && (
+          <OrderApprove name={name} meta={meta} old={ordered.old} next={ordered.next} locale={cv.locale} busy={busy} answers={step.answers}
+            summary={<OrderSummary why={step.why} old={ordered.old} next={ordered.next} leftOut={step.leftOut} />}
+            score={{ before: step.before, after: step.result.score }} onKeep={run.keepOrder} onOld={run.keepOld} />
         )}
 
         {step.kind === "failed" && (

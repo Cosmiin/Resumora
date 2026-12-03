@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  CLEAR_AT, MAX_LONG_TEXT, answeredTopics, findScored, fingerprint, newId, notesHash,
-  type CvContent, type Experience, type RoleResult,
+  CLEAR_AT, MAX_LONG_TEXT, answeredTopics, findScored, fingerprint, needsOrder, newId, notesHash,
+  type Change as PathChange, type CvContent, type Experience, type RoleResult,
 } from "@resumora/shared";
 import { ApiClientError } from "../../lib/api-error.ts";
 import type { CvAction } from "../edit/cvReducer.ts";
 import { roleListOf } from "../edit/lists.ts";
 import type { Via } from "./AnswerBox.tsx";
-import { brainDump, improveBullet, placeAnswersOnCv, roleFacts, scoreRole } from "./enrich-api.ts";
+import { brainDump, improveBullet, orderRole, placeAnswersOnCv, reportFailure, roleFacts, scoreRole } from "./enrich-api.ts";
 import { t } from "../../i18n/t.ts";
 import { RUN_MAX, buildRun, gapItems, itemQuestion, questionKey, splitRun, type RunItem } from "./run.ts";
 import type { RoleScoreState } from "./useRoleScores.ts";
@@ -23,7 +23,14 @@ export type RunStep =
   | { kind: "thinking" }
   /** After the last question: the held rewrites are collected and the rest is written. */
   | { kind: "working" }
-  | { kind: "approve"; changes: Change[] }
+  /** The lines changed by the answers, approved one by one. linesOnly: the whole-role step was tried and gave no role this time. */
+  | { kind: "approve"; changes: Change[]; linesOnly?: boolean }
+  /**
+   * The whole role, approved once: the change set that turns the saved role into the new one (it replaces the line
+   * changes), why it reads better, what was left out, the score before and the result predicted for the new role.
+   * answers: this run's answers are in it (false when the role was only put in order).
+   */
+  | { kind: "order"; changes: PathChange[]; why: string; leftOut: string[]; before: number | null; result: RoleResult; answers: boolean }
   | { kind: "failed" }
   | { kind: "done" };
 
@@ -46,6 +53,8 @@ type View = {
   before: number | null; applied: number; answered: number;
   /** The score asked for by the run itself, when the answers changed no text. */
   own: RoleResult | null; rescored: boolean; timedOut: boolean;
+  /** The result predicted for the new role when the whole role was kept: the last screen shows it without waiting. */
+  predicted: RoleResult | null;
 };
 
 const isThin = (role: Experience | undefined, result: RoleResult | undefined) =>
@@ -84,7 +93,7 @@ export function useRoleRun(opts: Options) {
     const spent = result !== undefined && run.items.length === 0 && (result.score ?? 0) < 100;
     const view: View = {
       step: { kind: "start" }, ...run, ready: result !== undefined && !spent, busy: false, answers: {},
-      before: result?.score ?? null, applied: 0, answered: 0, own: null, rescored: false, timedOut: false,
+      before: result?.score ?? null, applied: 0, answered: 0, own: null, rescored: false, timedOut: false, predicted: null,
     };
     return { view, result, asked, thin, print, spent };
   });
@@ -223,9 +232,9 @@ export function useRoleRun(opts: Options) {
   }, [saved, addFollowUp]);
 
   /** The last screen. Answers that changed no text can still move the score ("No one reported to me"): ask for it. */
-  const toDone = useCallback((applied: number) => {
+  const toDone = useCallback((applied: number, predicted: RoleResult | null = null) => {
     const s = session.current;
-    update({ busy: false, step: { kind: "done" }, applied, own: null, rescored: false, timedOut: false });
+    update({ busy: false, step: { kind: "done" }, applied, own: null, rescored: false, timedOut: false, predicted });
     if (applied > 0 || s.view.answered === 0) return;
     const run = s.finishing;
     void saved((_, print) => scoreRole(current.current.roleId, print, true)).then((result) => {
@@ -297,7 +306,30 @@ export function useRoleRun(opts: Options) {
       changes = withPlacedChanges(changes, sent, placed, now);
     }
     if (stale()) return;
-    if (changes.length) update({ busy: false, step: { kind: "approve", changes } });
+    // The role read as a whole (owner, 2 Dec 2026): each fact once, three lines when it can, four at most, and not a
+    // lower score. Asked when the answers changed a line, or the role has more than four lines or repeats itself.
+    let linesOnly = false;
+    if (changes.length > 0 || needsOrder(now, s.result)) {
+      const prepared = toChanges(changes);
+      try {
+        const order = await saved((_, print) => orderRole({ roleId: o.roleId, fingerprint: print, changes: prepared, questions }));
+        if (stale()) return;
+        if (s.cursor < s.view.items.length) { show(s.cursor); return; }
+        if (order?.ok && order.changes.length > 0) {
+          update({ busy: false, step: {
+            kind: "order", changes: order.changes, why: order.why, leftOut: order.leftOut, before: order.before, result: order.result, answers: questions.length > 0,
+          } });
+          return;
+        }
+        // "nothing": the role is fine as the line changes leave it. Anything else: it could not be put in order.
+        linesOnly = !!order && !order.ok && order.reason !== "nothing";
+      } catch (err) {
+        if (stale()) return;
+        reportFailure("whole-role", o.roleId, err);
+        linesOnly = true;
+      }
+    }
+    if (changes.length) update({ busy: false, step: { kind: "approve", changes, ...(linesOnly ? { linesOnly } : {}) } });
     else if (failed) update({ busy: false, step: { kind: "failed" } });
     else toDone(0);
   }, [hold, saved, show, toDone, update]);
@@ -349,8 +381,9 @@ export function useRoleRun(opts: Options) {
   const entry = opts.scores.get(opts.roleId);
   const arrived = entry?.state === "ready" && entry.result?.fingerprint === print ? entry.result : undefined;
   const done = view.step.kind === "done";
-  // The newest score after the run: for the changed text, or the one the run asked for itself.
-  const newest = !done ? undefined : view.applied > 0 ? (arrived && print !== session.current.printAtOpen ? arrived : undefined)
+  // The newest score after the run: for the changed text (predicted with the whole role, when that was kept), or the one the run asked for itself.
+  const predicted = view.predicted?.fingerprint === print ? view.predicted : undefined;
+  const newest = !done ? undefined : view.applied > 0 ? predicted ?? (arrived && print !== session.current.printAtOpen ? arrived : undefined)
     : view.own ?? (arrived && arrived.score !== view.before ? arrived : undefined);
   const waiting = done && !newest && (view.applied > 0 ? !view.timedOut : view.answered > 0 && !view.rescored);
   const more = done ? remaining(role, newest ?? (view.applied === 0 ? session.current.result : undefined), view.rest, session.current.asked, session.current.changed) : [];
@@ -422,6 +455,23 @@ export function useRoleRun(opts: Options) {
       for (const id of changedBullets) s.changed.add(id);
       toDone(applied);
     },
+    /** "Keep the new role": the whole-role step's lines go into the CV as one change, with the score it predicted. */
+    keepOrder() {
+      const s = session.current;
+      const step = s.view.step;
+      if (!available() || step.kind !== "order") return;
+      const o = current.current;
+      if (!findScored(o.cv, o.roleId)) return;
+      o.dispatch({ type: "applyRoleChanges", roleId: o.roleId, changes: step.changes });
+      for (const change of step.changes) if (change.kind === "bullet" || change.kind === "remove") s.changed.add(change.bulletId);
+      // The editor gets the same number the screen showed, so My CV does not ask for the score again.
+      o.onScore?.(step.result);
+      toDone(step.changes.length, step.result);
+    },
+    /** "Stay with the old one": no line changes. The answers are saved, and the score is asked for with them in view. */
+    keepOld() {
+      if (available() && session.current.view.step.kind === "order") toDone(0);
+    },
     /** The changes could not be prepared: try once more. */
     retry() {
       if (available() && session.current.view.step.kind === "failed") void finish(true);
@@ -442,7 +492,7 @@ export function useRoleRun(opts: Options) {
       s.changed = new Set();
       s.roleAnswered = false;
       s.finishing++;
-      update({ ...splitRun(more), answers: {}, before: newest?.score ?? s.view.before, applied: 0, answered: 0, own: null, rescored: false, timedOut: false });
+      update({ ...splitRun(more), answers: {}, before: newest?.score ?? s.view.before, applied: 0, answered: 0, own: null, rescored: false, timedOut: false, predicted: null });
       show(0);
     },
     /** Works at any point (✕ / Esc): every await re-checks `closed`. `then` replaces going back to the CV ("Next role"). */

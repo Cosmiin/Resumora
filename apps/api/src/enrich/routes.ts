@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { ItemLinesBodySchema, ProjectQuestionsBodySchema, ProjectWriteBodySchema, RewriteEventSchemas, ShapeBodySchema, CheckChangesBodySchema, UseAnswersBodySchema, VOICE, type Locale, type RewriteEvent } from "@resumora/shared";
+import { ItemLinesBodySchema, ProjectQuestionsBodySchema, ProjectWriteBodySchema, RewriteEventSchemas, CheckChangesBodySchema, UseAnswersBodySchema, WholeRoleBodySchema, VOICE, type Locale, type RewriteEvent } from "@resumora/shared";
 import { z } from "zod";
 import type { AppEnv } from "../app.ts";
 import type { ModelDeps } from "../ai/call-model.ts";
@@ -22,9 +22,9 @@ import { projectWrite } from "./project-write.ts";
 import { suggestAchievements } from "./achievements.ts";
 import { suggestTools } from "./tools.ts";
 import { suggestSkills } from "./skills.ts";
-import { proposeShape } from "./shape.ts";
 import { checkChanges } from "./check-changes.ts";
 import { placeAnswers } from "./use-answers.ts";
+import { wholeRole } from "./whole-role.ts";
 import { streamModel } from "../ai/stream-model.ts";
 import { checkSummary, rewriteEvents } from "./rewrite.ts";
 import { rewriteSummarySystemPrompt, rewriteSummaryUserMessage } from "./rewrite-prompts.ts";
@@ -115,24 +115,6 @@ export function enrichRoutes(deps: {
     }
   });
 
-  // The short path's Shape step: merges of lines that describe the same work, before any question (score/9).
-  app.post("/shape", async (c) => {
-    const body = ShapeBodySchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
-    const user = c.get("user");
-    try {
-      return c.json(await proposeShape(
-        { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
-        body.data,
-      ));
-    } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
-        console.error(JSON.stringify({ msg: "shape failed", code: err.code, requestId: c.get("requestId") }));
-      }
-      throw err;
-    }
-  });
-
   // A role's change set, checked before it is applied: only changed lines graded, what would lower the score held,
   // the predicted result stored under the new fingerprint (score/9).
   app.post("/check-changes", async (c) => {
@@ -165,6 +147,24 @@ export function enrichRoutes(deps: {
     } catch (err) {
       if (err instanceof ApiError && err.status >= 500) {
         console.error(JSON.stringify({ msg: "use answers failed", code: err.code, requestId: c.get("requestId") }));
+      }
+      throw err;
+    }
+  });
+
+  // At the end of a role's questions: the role read as a whole, as a change set with its explanation (score/14).
+  app.post("/whole-role", async (c) => {
+    const body = WholeRoleBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId, a fingerprint, the changes and the questions.");
+    const user = c.get("user");
+    try {
+      return c.json(await wholeRole(
+        { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
+        body.data,
+      ));
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 500) {
+        console.error(JSON.stringify({ msg: "whole role failed", code: err.code, requestId: c.get("requestId") }));
       }
       throw err;
     }

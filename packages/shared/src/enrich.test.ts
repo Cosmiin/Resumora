@@ -67,8 +67,8 @@ function mb(id: string, over: Partial<ModelBullet> = {}): ModelBullet {
 const model = (bullets: ModelBullet[], nextStepId: string | null = null): ModelScore => ({ bullets, nextStepId, roleQuestions: [], thin: false });
 
 describe("bulletScore", () => {
-  it("uses policy score/13", () => {
-    expect(SCORE_POLICY).toBe("score/13");
+  it("uses policy score/14", () => {
+    expect(SCORE_POLICY).toBe("score/14");
   });
 
   it("asks for a result only when impact is the remaining gap", () => {
@@ -483,6 +483,14 @@ describe("coverage and the role score", () => {
       const r = buildRoleResult(role(texts), { ...model(withResult), coverage: { ...allCore, leadership: mark, seniority: mark, people: mark, domain: mark } }, "fp");
       expect(r.score).toBe(base);
     }
+  });
+
+  it("counts 3 to 4 lines as the right amount (score/14)", () => {
+    const amount = (n: number) => {
+      const lines = Array.from({ length: n }, (_, i) => `Did task ${i}`);
+      return buildRoleResult(role(lines), { ...model(lines.map((_, i) => mb(`b${i + 1}`))), coverage: allCore }, "fp").coverage?.shape.amount;
+    };
+    expect([2, 3, 4, 5].map(amount)).toEqual([false, true, true, false]);
   });
 
   it("never moves the number for the shape", () => {
