@@ -155,6 +155,57 @@ export function numbersIn(text: string): string[] {
   return out;
 }
 
+type Counted = { number: string; shown: string; words: string[] };
+type Placed = Counted & { start: number; end: number };
+
+/** Each number of a line with where it stands, so a range ("10–25") can be shown as it is written. */
+function placedNumbers(text: string): Placed[] {
+  const numbers = numbersIn(text);
+  return [...text.matchAll(NUMBER)].map((m, i) => {
+    let end = m.index + m[0].length;
+    // A scale ("1.2M", "3 mil") and a percent sign are part of the number as written, never one of its words.
+    const scale = SCALES.map(([re]) => re.exec(text.slice(end))).find(Boolean);
+    if (scale) end += scale[0].length;
+    if (text[end] === "%") end += 1;
+    const words = [...text.slice(end).matchAll(/\p{L}+/gu)].map((w) => w[0]).filter((w) => w.length >= 4).slice(0, 3)
+      .map((w) => w.toLowerCase().slice(0, 5));
+    return { number: numbers[i]!, shown: text.slice(m.index, end), words, start: m.index, end };
+  });
+}
+
+/**
+ * The numbers of a line with what they count (score/15): each number as `numbersIn` reads it, as it is written, and
+ * the first three words of four letters or more that follow it, cut to five letters. The two ends of a range
+ * ("40–60 weekly shipments") get the same words.
+ */
+export function countedNumbers(text: string): Counted[] {
+  return placedNumbers(text).map(({ number, shown, words }) => ({ number, shown, words }));
+}
+
+/**
+ * Whether a line only says numbers that earlier lines of the role already say (score/15: a number earns the Result
+ * points once). A number is said before when an earlier line holds the same number followed by a same word, so
+ * "a team of 3" is not "3 projects". Null when the line has no number, or has one that no earlier line says.
+ * `text`: the line's numbers as written, a range as it stands. `line`: from 1, the first earlier line that says the
+ * line's first number.
+ */
+export function saidBefore(line: string, earlier: readonly string[]): { text: string; line: number } | null {
+  const own = placedNumbers(line);
+  if (own.length === 0) return null;
+  const before = earlier.map(countedNumbers);
+  const where = (n: Counted) => before.findIndex((l) => l.some((e) => e.number === n.number && e.words.some((w) => n.words.includes(w))));
+  const first = where(own[0]!);
+  if (first < 0 || own.slice(1).some((n) => where(n) < 0)) return null;
+  const shown: string[] = [];
+  for (let i = 0; i < own.length; i++) {
+    let last = i;
+    while (last + 1 < own.length && /^\s?[–—-]\s?$/.test(line.slice(own[last]!.end, own[last + 1]!.start))) last++;
+    shown.push(line.slice(own[i]!.start, own[last]!.end));
+    i = last;
+  }
+  return { text: [...new Set(shown)].join(", "), line: first + 1 };
+}
+
 // A whole run of letters and digits, with "." or "," allowed only between two digits ("USD1,800").
 const WORD_RUN = /(?<![\p{L}\p{N}])(?:[\p{L}\p{N}]|(?<=\p{N})[.,](?=\p{N}))+/gu;
 // A plain number with a scale or unit that numbersIn already reads ("5k", "1.2M", "3bn", "20min",
