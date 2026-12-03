@@ -397,6 +397,7 @@ export const basecvEn = {
   "enrich.tips.issue.impact": "Add the result: what changed, by how much, or why it mattered.",
   "enrich.tips.issue.none": "Add a result or a detail to make this bullet stronger.",
   "enrich.tips.issue.specificity": "Name the tool, system, client or task so a reader can picture it.",
+  "enrich.tips.said": "“{number}” is already in line {line}. Say it once.",
   "enrich.voice.denied": "Microphone blocked. You can still type or pick.",
   "enrich.voice.endsIn": "Stops in {n} s",
   "enrich.voice.finishing": "Finishing the last words…",

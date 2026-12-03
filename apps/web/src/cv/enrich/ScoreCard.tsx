@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { atsChecks, band, clearCount, type Experience } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
-import { atsTipText, issueTip } from "./tips.ts";
+import { atsTipText, nextStepTip } from "./tips.ts";
 import type { FocusMode } from "./useFocusSession.ts";
 import type { RoleScoreState } from "./useRoleScores.ts";
 
@@ -18,8 +18,8 @@ const bandClass = { clear: "is-clear", goodStart: "is-good", needsWork: "is-work
 /** At most two tips: the model's next step first, then the first format (ATS) tip. */
 function tipsOf(role: Experience, score: RoleScoreState): { text: string; ats: boolean }[] {
   const tips: { text: string; ats: boolean }[] = [];
-  const next = score.result?.nextStep;
-  if (next) tips.push({ text: issueTip(next.issue, next.tip), ats: false });
+  const next = score.result ? nextStepTip(score.result) : null;
+  if (next !== null) tips.push({ text: next, ats: false });
   const ats = atsChecks(role)[0];
   if (ats) tips.push({ text: atsTipText(ats), ats: true });
   return tips.slice(0, 2);

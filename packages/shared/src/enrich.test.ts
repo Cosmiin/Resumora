@@ -67,8 +67,8 @@ function mb(id: string, over: Partial<ModelBullet> = {}): ModelBullet {
 const model = (bullets: ModelBullet[], nextStepId: string | null = null): ModelScore => ({ bullets, nextStepId, roleQuestions: [], thin: false });
 
 describe("bulletScore", () => {
-  it("uses policy score/14", () => {
-    expect(SCORE_POLICY).toBe("score/14");
+  it("uses policy score/15", () => {
+    expect(SCORE_POLICY).toBe("score/15");
   });
 
   it("asks for a result only when impact is the remaining gap", () => {
@@ -587,5 +587,97 @@ describe("options with a blank and its amounts (score/12)", () => {
     const r = buildRoleResult(role(["Ran the store."]), model([ask(["Orders shipped same day"])]), "fp");
     const old = JSON.parse(JSON.stringify(r));
     expect(RoleResultSchema.safeParse(old).success).toBe(true);
+  });
+});
+
+describe("a number earns the Result points once (score/15)", () => {
+  const three = ["Consolidated budgets across 10–25 departments.", "Led reporting across 10–25 departments.", "Analysed variances in Excel."];
+  const marks = { tools: "shown", scale: "shown", leadership: "na", seniority: "na", people: "na", domain: "na" } as const;
+
+  it("scores a later line that only says the number again as a line with no result, and says where the number is", () => {
+    const r = buildRoleResult(role(three), { ...model([mb("b1"), mb("b2"), mb("b3")]), coverage: marks }, "fp");
+    expect(r.bullets[0]).toMatchObject({ score: 100, impact: "specific", issue: "none" });
+    expect(r.bullets[0]).not.toHaveProperty("said");
+    expect(r.bullets[1]).toMatchObject({
+      score: 80, impact: "missing", issue: "impact", tip: null, question: null,
+      said: { text: "10–25", line: 1, impact: "specific" },
+    });
+    expect(r.bullets[2]).toMatchObject({ score: 100, impact: "specific" });
+    expect(r.bullets[2]).not.toHaveProperty("said");
+    expect(r.lines).toBe(93);
+    // The role still shows a result: what the role shows is read from the grader's own grades.
+    expect(r.coverage?.marks.results).toBe("shown");
+    expect(r.score).toBe(96);
+  });
+
+  it("keeps the grader's tip when another part of the line is the bigger gap", () => {
+    const r = buildRoleResult(role(three), model([
+      mb("b1"), mb("b2", { ...g("specific", "specific", "partial", "specific"), issue: "specificity", tip: "Name the reports.", question: "Which reports?" }), mb("b3"),
+    ]), "fp");
+    expect(r.bullets[1]).toMatchObject({ impact: "missing", issue: "specificity", tip: "Name the reports.", question: "Which reports?", said: { text: "10–25", line: 1, impact: "specific" } });
+    expect(r.bullets[1]?.score).toBe(70);
+  });
+
+  it("leaves a number that counts something else alone", () => {
+    const r = buildRoleResult(role(["Managed 3 projects.", "Led a team of 3."]), model([mb("b1"), mb("b2")]), "fp");
+    expect(r.bullets.map((b) => b.score)).toEqual([100, 100]);
+    expect(r.bullets[1]).not.toHaveProperty("said");
+  });
+
+  it("marks a range said again in other words", () => {
+    const r = buildRoleResult(role(["Served 40–60 outbound shipments a week.", "Booked carriers for the 40–60 weekly shipments."]), model([mb("b1"), mb("b2")]), "fp");
+    expect(r.bullets[1]).toMatchObject({ score: 80, said: { text: "40–60", line: 1, impact: "specific" } });
+  });
+
+  it("keeps the points of a line with a number of its own", () => {
+    const r = buildRoleResult(role(["Planned stock for 12 stores.", "Ran promotions for 12 stores, cutting returns by 8%."]), model([mb("b1"), mb("b2")]), "fp");
+    expect(r.bullets[1]).toMatchObject({ score: 100, impact: "specific" });
+    expect(r.bullets[1]).not.toHaveProperty("said");
+  });
+
+  it("does not mark a duplicate or a placeholder", () => {
+    const r = buildRoleResult(
+      role(["Planned stock for 12 stores.", "Handled stock planning for 12 stores.", "Lorem ipsum for 12 stores"]),
+      model([mb("b1"), mb("b2", { duplicateOf: "b1", issue: "duplicate" }), mb("b3")]), "fp",
+    );
+    expect(r.bullets[1]).toMatchObject({ score: 0, issue: "duplicate", impact: "specific" });
+    expect(r.bullets[1]).not.toHaveProperty("said");
+    expect(r.bullets[2]).toMatchObject({ score: 0, issue: "example" });
+    expect(r.bullets[2]).not.toHaveProperty("said");
+  });
+
+  it("does not count a number that only sample text above the line says", () => {
+    const r = buildRoleResult(role(["Lorem ipsum for 12 stores", "Planned stock for 12 stores.", "Ran promotions for 12 stores."]), model([mb("b1"), mb("b2"), mb("b3")]), "fp");
+    expect(r.bullets[0]).toMatchObject({ score: 0, issue: "example" });
+    expect(r.bullets[1]).toMatchObject({ score: 100, impact: "specific" });
+    expect(r.bullets[1]).not.toHaveProperty("said");
+    // The position is still the line's place in the role.
+    expect(r.bullets[2]).toMatchObject({ score: 80, said: { text: "12", line: 2, impact: "specific" } });
+  });
+
+  it("gives a line graded with the others its Result grade back when the earlier line no longer holds the number", () => {
+    const stored = buildRoleResult(role(three), model([mb("b1"), mb("b2"), mb("b3")]), "old");
+    expect(stored.bullets[1]?.said).toBeDefined();
+    const changed = role(["Consolidated the operating budgets.", three[1]!, three[2]!]);
+    const merged = mergeGrades(changed, stored, [mb("b1", { impact: "missing", issue: "impact" })], "new");
+    expect(merged.bullets[1]).toMatchObject({ score: 100, impact: "specific", issue: "none" });
+    expect(merged.bullets[1]).not.toHaveProperty("said");
+  });
+
+  it("marks a stored line when an earlier line gains its number", () => {
+    const before = role(["Consolidated the operating budgets.", three[1]!, three[2]!]);
+    const stored = buildRoleResult(before, model([mb("b1", { impact: "missing", issue: "impact" }), mb("b2"), mb("b3")]), "old");
+    expect(stored.bullets[1]).not.toHaveProperty("said");
+    const merged = mergeGrades(role(three), stored, [mb("b1")], "new");
+    expect(merged.bullets[1]).toMatchObject({ score: 80, impact: "missing", said: { text: "10–25", line: 1, impact: "specific" } });
+  });
+
+  it("reads a stored result with and without the mark, and refuses a line 0", () => {
+    const r = buildRoleResult(role(three), model([mb("b1"), mb("b2"), mb("b3")]), "fp");
+    expect(RoleResultSchema.parse(r).bullets[1]?.said).toEqual({ text: "10–25", line: 1, impact: "specific" });
+    const plain = { ...r, bullets: r.bullets.map(({ said: _said, ...b }) => b) };
+    expect(RoleResultSchema.parse(plain).bullets[1]).not.toHaveProperty("said");
+    const broken = { ...r, bullets: r.bullets.map((b) => (b.said ? { ...b, said: { ...b.said, line: 0 } } : b)) };
+    expect(RoleResultSchema.safeParse(broken).success).toBe(false);
   });
 });

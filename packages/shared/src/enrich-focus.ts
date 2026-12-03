@@ -28,7 +28,8 @@ export function mergeGrades(
       contribution: old.contribution,
       clarity: old.clarity,
       specificity: old.specificity,
-      impact: old.impact,
+      // The grader's own Result grade: whether a number is said before is worked out again from the texts (score/15).
+      impact: old.said?.impact ?? old.impact,
       concise: old.concise,
       issue: old.issue,
       duplicateOf: old.issue === "duplicate" ? role.bullets[0]!.id : null,

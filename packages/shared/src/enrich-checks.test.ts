@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atsChecks, hasUnknownNumber, numbersIn, PROPOSAL_MAX, skillsChecklist, summaryChecklist } from "./enrich-checks.ts";
+import { countedNumbers, saidBefore, atsChecks, hasUnknownNumber, numbersIn, PROPOSAL_MAX, skillsChecklist, summaryChecklist } from "./enrich-checks.ts";
 import type { CvContent, Experience } from "./cv.ts";
 
 function role(texts: string[], over: Partial<Experience> = {}): Experience {
@@ -246,5 +246,51 @@ describe("hasUnknownNumber", () => {
   });
   it("does not take a glued token from inside a longer source token", () => {
     expect(hasUnknownNumber("Built GA4 dashboards", ["GA45 migration"])).toBe(true);
+  });
+});
+
+describe("countedNumbers", () => {
+  it("reads each number as numbersIn does, as it is written, with the words that follow it", () => {
+    expect(countedNumbers("for 5,000 EUR a month")).toEqual([{ number: "5000", shown: "5,000", words: ["month"] }]);
+    expect(countedNumbers("no digits")).toEqual([]);
+    expect(countedNumbers("Reached 1.2M customers").map((n) => n.number)).toEqual(numbersIn("Reached 1.2M customers"));
+  });
+
+  it("keeps the first three words of four letters or more, cut to five letters", () => {
+    expect(countedNumbers("Served 12 new regional stores across the country every week")[0]?.words).toEqual(["regio", "store", "acros"]);
+  });
+
+  it("gives both ends of a range the words after the range", () => {
+    expect(countedNumbers("Booked carriers for the 40–60 weekly shipments.")).toEqual([
+      { number: "40", shown: "40", words: ["weekl", "shipm"] },
+      { number: "60", shown: "60", words: ["weekl", "shipm"] },
+    ]);
+  });
+});
+
+describe("saidBefore", () => {
+  it("is null for a line with no number, and for a number no earlier line says", () => {
+    expect(saidBefore("Analysed variances in Excel.", ["Consolidated budgets across 10–25 departments."])).toBeNull();
+    expect(saidBefore("Trained 9 seasonal workers.", ["Led a team of 12 pickers."])).toBeNull();
+  });
+
+  it("names the range as written and the first earlier line that says it", () => {
+    const earlier = ["Analysed variances in Excel.", "Consolidated budgets across 10–25 departments."];
+    expect(saidBefore("Led reporting across 10–25 departments.", earlier)).toEqual({ text: "10–25", line: 2 });
+    expect(saidBefore("Booked carriers for the 40–60 weekly shipments.", ["Served 40–60 outbound shipments a week."])).toEqual({ text: "40–60", line: 1 });
+  });
+
+  it("does not take the same number for the same thing when it counts something else", () => {
+    expect(saidBefore("Led a team of 3.", ["Managed 3 projects."])).toBeNull();
+    expect(saidBefore("Trained 2 new hires a year.", ["Led 12 pickers across 2 shifts."])).toBeNull();
+  });
+
+  it("is null when the line has a number of its own beside the one said before", () => {
+    expect(saidBefore("Ran promotions for 12 stores, cutting returns by 8%.", ["Planned stock for 12 stores."])).toBeNull();
+  });
+
+  it("lists several numbers said before", () => {
+    expect(saidBefore("Ran onboarding for 6 new hires and travel for 25 consultants.", ["Organised travel for 25 consultants.", "Onboarded 6 new hires a year."]))
+      .toEqual({ text: "6, 25", line: 2 });
   });
 });

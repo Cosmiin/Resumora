@@ -255,3 +255,54 @@ step. The improve-line, rewrite and project prompts keep it for every CV: not se
 
 The grader stays unsteady on the harder repeats under every wording tried. That is why a repeat flag brings one
 more try and is never by itself a reason to refuse a role.
+
+## A number earns the Result points once (score/15, 2026-12-03)
+
+The owner's choice on the score proposal (rule 1). Decided by code, not by the grader: a line whose every number is
+already in an earlier line of the role, counting the same thing, is scored on Result like a line with no result, and
+the person is told which line holds the number. The grader gave such a line full Result points in 74 cases of 84 on
+the gradings the proposal was worked out on, and in 64 of 68 here.
+
+### How the counts were taken
+
+`score-lines.eval.ts` with the real AI: 22 roles, each in two forms, graded 3 times each (132 gradings, none failed).
+The repetitive form is the role as the line writers left it, with the scale said in several lines; the clean role is
+the same role as the whole-role step showed it. 11 pairs stand on the owner's role (its text is not in the repo), 11 on
+the invented logistics role. The score/14 rows are the same 132 gradings scored without the rule.
+
+| | Repetitive form | Clean role | Clean role scores higher |
+|---|---|---|---|
+| Owner's role, score/14 | 82.7 | 93.8 | 7 of 11 (2 equal, 2 lower) |
+| Owner's role, score/15 | 80.5 | 93.0 | 10 of 11 (1 lower) |
+| Invented role, score/14 | 78.9 | 89.8 | 8 of 11 (3 lower) |
+| Invented role, score/15 | 76.9 | 89.0 | 9 of 11 (2 lower) |
+
+The proposal's own table, worked out on an earlier set of 132 gradings: owner's role 83.6 and 93.5 with the clean role
+higher in 9 of 11; invented role 82.4 and 89.8, 7 of 11.
+
+| Measure | Count |
+|---|---|
+| Lines marked (only numbers said before) | 68 of 483 line gradings |
+| Marked lines the grader had given full Result points | 64 of 68 |
+| The rule as built ("the same number counting the same thing") against the plain reading ("the same number") | the same 68 lines, no difference |
+| Repetitive forms with a marked line | 10 of 11 (owner), 6 of 11 (invented) |
+| Clean roles with a marked line | 2 of 11 and 2 of 11 |
+| Three gradings of one role give the same score | 26 of 44 roles (25 without the rule) |
+| Three gradings within 5 points | 37 of 44 (the same without the rule) |
+| Largest gap between gradings of one role | 32 points (the same without the rule) |
+
+### What the counts say
+
+- **The rule does what was promised.** On the same gradings it takes about 2 points from a repetitive form (2.2 and
+  2.0) and under 1 from a clean role (0.8), and the clean role comes out higher in 10 and 9 pairs of 11 (7 and 8
+  without it).
+- **The repetitive forms score lower here than on the proposal's table, with or without the rule.** In this set the
+  grader read more lines as a repeat of another line: 67 line gradings with only numbers said before sit on lines it
+  scored 0 as a repeat. That is the grader, not the rule.
+- **The repeat verdict is what moves a role's score between gradings.** Every role whose three gradings differ by more
+  than 5 points has a line read as a repeat in one grading and not in another (for example 92, 60, 92). The rule does
+  not change that. It is the next piece of work: the grader's rule on repeats, measured on whole roles graded three
+  times.
+- **The three pairs where the clean role stays lower.** In two (invented) the grader read a line of the clean role as a
+  repeat in all three gradings. In one (owner) the repetitive form is strong on everything else (95 with two marked
+  lines, 99 without the rule) and the clean role has 90 to 92.

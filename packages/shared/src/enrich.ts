@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { MAX_LONG_TEXT, RoleTopicSchema, type Experience, type Locale, type RoleTopic } from "./cv.ts";
 import { TOOLS_NOTE } from "./tools-note.ts";
+import { saidBefore } from "./enrich-checks.ts";
 
 /** Names the weights and prompt behind a score. Bump it when either changes. */
-export const SCORE_POLICY = "score/14";
+export const SCORE_POLICY = "score/15";
 /** After its questions a role is read as a whole (owner, 2 Dec 2026): it reads best in three lines and keeps at most four. */
 export const ROLE_LINES_AIM = 3;
 export const ROLE_LINES_MAX = 4;
@@ -185,6 +186,12 @@ export const RoleResultSchema = z
           issue: IssueSchema,
           tip: z.string().nullable(),
           question: z.string().nullable(),
+          /**
+           * score/15, a number earns the Result points once: every number of this line is already in an earlier line
+           * (`text` as written, `line` from 1), so `impact` above is stored and scored as missing. `impact` here is the
+           * grader's own Result grade: what the role shows a recruiter and a later grading of other lines read it.
+           */
+          said: z.object({ text: z.string(), line: z.number().int().min(1), impact: GradeSchema }).strict().optional(),
         })
         .strict(),
     ),
@@ -326,6 +333,8 @@ type ResultBullet = RoleResult["bullets"][number];
  */
 export function buildCoverage(bullets: readonly ResultBullet[], model: ModelCoverage): Coverage {
   const real = bullets.filter((b) => b.issue !== "example" && b.issue !== "duplicate");
+  // Whether the role shows a result is read from the grader's own grades: a number said twice is still on the page.
+  const result = (b: ResultBullet): Grade => b.said?.impact ?? b.impact;
   // The four that always apply are either on the page or not.
   const core = (mark: Mark): Mark => (mark === "shown" ? "shown" : "applies");
   const marks: Coverage["marks"] = {
@@ -333,12 +342,12 @@ export function buildCoverage(bullets: readonly ResultBullet[], model: ModelCove
     tools: core(model.tools),
     scale: core(model.scale),
     actions: real.length > 0 && real.filter((b) => b.contribution === "specific").length * 2 >= real.length ? "shown" : "applies",
-    results: real.some((b) => b.impact === "specific") ? "shown" : "applies",
+    results: real.some((b) => result(b) === "specific") ? "shown" : "applies",
   };
   const shape = {
     amount: real.length >= ROLE_LINES_AIM && real.length <= ROLE_LINES_MAX,
     repeats: !bullets.some((b) => b.issue === "duplicate"),
-    order: real[0]?.impact === "specific",
+    order: real[0] !== undefined && result(real[0]) === "specific",
   };
   const score = Math.round((100 * CORE_PARAMETERS.filter((p) => marks[p] === "shown").length) / CORE_PARAMETERS.length);
   return { score, marks, shape };
@@ -377,22 +386,29 @@ export function buildRoleResult(role: Experience, model: z.input<typeof ModelSco
     const duplicate = earlier || seen.has(key);
     seen.add(key);
 
-    const issue = normalizedIssue(m, unusable, duplicate);
+    // A number earns the Result points once (score/15): a line whose numbers are all in the lines above it is scored
+    // on Result like a line with no result. Read from the texts alone, so every grading gives the same answer.
+    // Sample text above the line says nothing (it is blanked, so the other lines keep their place).
+    const above = role.bullets.slice(0, index).map((x) => (isPlaceholder(x.text) ? "" : x.text));
+    const said = unusable || duplicate ? null : saidBefore(b.text, above);
+    const impact: Grade = said ? "missing" : m.impact;
+    const issue = normalizedIssue({ ...m, impact }, unusable, duplicate);
     const concise = conciseGrade(b.text, m.concise ?? "specific");
     const keep = issue === m.issue;
     const question = keep && issue !== "duplicate" ? blankToNull(m.question) : null;
     if (question !== null) options.set(b.id, pickOptions(m.options, m.amounts));
     return {
       id: b.id,
-      score: unusable || duplicate ? 0 : bulletScore({ ...m, concise }),
+      score: unusable || duplicate ? 0 : bulletScore({ ...m, impact, concise }),
       contribution: m.contribution,
       clarity: m.clarity,
       specificity: m.specificity,
-      impact: m.impact,
+      impact,
       concise,
       issue,
       tip: keep ? blankToNull(m.tip) : null,
       question,
+      ...(said ? { said: { ...said, impact: m.impact } } : {}),
     };
   });
 

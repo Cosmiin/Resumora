@@ -6,7 +6,7 @@ import { roleName } from "../edit/sections/RoleItem.tsx";
 import { useOpenFocus } from "./focus-context.ts";
 import { RUN_MAX, buildRun, questionKey } from "./run.ts";
 import { ScoreExplain } from "./ScoreExplain.tsx";
-import { issueTip } from "./tips.ts";
+import { nextStepTip } from "./tips.ts";
 import { ScorePillBadge } from "./ScorePill.tsx";
 import type { RoleScoreState } from "./useRoleScores.ts";
 
@@ -42,7 +42,7 @@ export function nextStepOf(result: RoleResult): string | null {
   const marks = result.coverage?.marks;
   const missing = marks && CORE_PARAMETERS.find((p) => marks[p] !== "shown");
   if (missing) return t(`enrich.next.${missing}`);
-  return result.nextStep ? issueTip(result.nextStep.issue, result.nextStep.tip) : null;
+  return nextStepTip(result);
 }
 
 /** A role's score, clicked: the number, one next step with its button, and the way to the score's explanation. */
