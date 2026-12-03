@@ -388,7 +388,9 @@ export function buildRoleResult(role: Experience, model: z.input<typeof ModelSco
 
     // A number earns the Result points once (score/15): a line whose numbers are all in the lines above it is scored
     // on Result like a line with no result. Read from the texts alone, so every grading gives the same answer.
-    const said = unusable || duplicate ? null : saidBefore(b.text, role.bullets.slice(0, index).map((x) => x.text));
+    // Sample text above the line says nothing (it is blanked, so the other lines keep their place).
+    const above = role.bullets.slice(0, index).map((x) => (isPlaceholder(x.text) ? "" : x.text));
+    const said = unusable || duplicate ? null : saidBefore(b.text, above);
     const impact: Grade = said ? "missing" : m.impact;
     const issue = normalizedIssue({ ...m, impact }, unusable, duplicate);
     const concise = conciseGrade(b.text, m.concise ?? "specific");

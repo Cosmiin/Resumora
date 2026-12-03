@@ -646,6 +646,15 @@ describe("a number earns the Result points once (score/15)", () => {
     expect(r.bullets[2]).not.toHaveProperty("said");
   });
 
+  it("does not count a number that only sample text above the line says", () => {
+    const r = buildRoleResult(role(["Lorem ipsum for 12 stores", "Planned stock for 12 stores.", "Ran promotions for 12 stores."]), model([mb("b1"), mb("b2"), mb("b3")]), "fp");
+    expect(r.bullets[0]).toMatchObject({ score: 0, issue: "example" });
+    expect(r.bullets[1]).toMatchObject({ score: 100, impact: "specific" });
+    expect(r.bullets[1]).not.toHaveProperty("said");
+    // The position is still the line's place in the role.
+    expect(r.bullets[2]).toMatchObject({ score: 80, said: { text: "12", line: 2, impact: "specific" } });
+  });
+
   it("gives a line graded with the others its Result grade back when the earlier line no longer holds the number", () => {
     const stored = buildRoleResult(role(three), model([mb("b1"), mb("b2"), mb("b3")]), "old");
     expect(stored.bullets[1]?.said).toBeDefined();
