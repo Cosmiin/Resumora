@@ -35,4 +35,5 @@ open (low, from the review, left as they are): the JSON object is cut from the f
 
 Second run of the check, 4 calls: all pass. The import of the short made-up CV took 3.4 s without the format (5,281 tokens in, 422 out, $0.015) and matched the import schema on the first answer. Both runs together: 8 calls, under 3 cents.
 Tests after Task 4: api 1167 (+4 skipped), shared 588, extension 229, web 1335 (one web test timed out once under the full run and passes alone, as before); lint, typecheck and the Worker build clean.
-Still not known: which of the other 27 answer formats Claude refuses (a refused one costs about 0.3 s and is answered without the format); speed on a full-length CV; how the prompts read on Claude.
+Which formats Claude takes (scratch probe, same day, `claude-sonnet-5-5`, one very short call per format, 25 calls, about 3 cents): 24 of the 25 formats the app sends are taken as they are; only the CV import's (`cv_extract`) is refused. So every step but the import runs with the format enforced.
+Still not known: speed on a full-length CV; how the prompts read on Claude.
