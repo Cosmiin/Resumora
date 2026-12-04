@@ -1,8 +1,12 @@
 import { z } from "zod";
 import type { Env } from "../env.ts";
+import { askClaude } from "./claude.ts";
 
-/** An OpenAI-compatible chat-completions provider. */
-export type Provider = { name: "openrouter" | "openai"; url: string; apiKey: string; model: string; strongModel?: string };
+/**
+ * An AI provider. OpenRouter and OpenAI are called as OpenAI-compatible chat-completions;
+ * Claude ("anthropic") goes through Anthropic's own library (claude.ts).
+ */
+export type Provider = { name: "openrouter" | "openai" | "anthropic"; url: string; apiKey: string; model: string; strongModel?: string };
 
 /** One row of `ai_calls`. Never contains prompt or CV text. */
 export type AiCallLog = {
@@ -84,8 +88,17 @@ class AttemptError extends Error {
   }
 }
 
+/**
+ * The providers that have a key and a model, in the order they are tried: OpenRouter, OpenAI, then Claude.
+ * Claude is last, so it answers what the other two refuse and the prompts keep running on the models they were tuned on.
+ */
 export function providersFromEnv(
-  env: Pick<Env, "OPENROUTER_API_KEY" | "OPENROUTER_MODEL" | "OPENROUTER_MODEL_STRONG" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_MODEL_STRONG">,
+  env: Pick<
+    Env,
+    | "OPENROUTER_API_KEY" | "OPENROUTER_MODEL" | "OPENROUTER_MODEL_STRONG"
+    | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_MODEL_STRONG"
+    | "ANTHROPIC_API_KEY" | "ANTHROPIC_MODEL" | "ANTHROPIC_MODEL_STRONG"
+  >,
 ): Provider[] {
   const all: Provider[] = [
     {
@@ -96,13 +109,17 @@ export function providersFromEnv(
       name: "openai", url: "https://api.openai.com/v1", apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL,
       ...(env.OPENAI_MODEL_STRONG ? { strongModel: env.OPENAI_MODEL_STRONG } : {}),
     },
+    {
+      name: "anthropic", url: "https://api.anthropic.com", apiKey: env.ANTHROPIC_API_KEY ?? "", model: env.ANTHROPIC_MODEL ?? "",
+      ...(env.ANTHROPIC_MODEL_STRONG ? { strongModel: env.ANTHROPIC_MODEL_STRONG } : {}),
+    },
   ];
   return all.filter((p) => p.apiKey && p.model);
 }
 
 /**
  * The provider-specific part of a chat-completions body: the token limit and the privacy routing.
- * Shared by callModel and streamModel so both send CVs only where callModel would.
+ * Shared by callModel and streamModel so both send CVs only where callModel would. Not used for Claude.
  */
 export function providerRequestFields(provider: Provider, maxOutputTokens: number): Record<string, unknown> {
   return provider.name === "openai"
@@ -199,7 +216,8 @@ function dropAbsentNulls(value: unknown, node: JsonNode): unknown {
  */
 export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: ModelRequest<S>): Promise<z.infer<S>> {
   const json = jsonSchemaFor(req.schema);
-  const body = (provider: Provider) =>
+  const strict = strictSchema(json);
+  const chatBody = (provider: Provider) =>
     JSON.stringify({
       model: provider.model,
       temperature: 0,
@@ -210,10 +228,11 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
       ],
       response_format: {
         type: "json_schema",
-        json_schema: { name: req.task, strict: true, schema: strictSchema(json) },
+        json_schema: { name: req.task, strict: true, schema: strict },
       },
     });
 
+  const timeoutMs = req.timeoutMs ?? deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const hasFile = Array.isArray(req.user) && req.user.some((p) => p.type === "pdf");
   let rejectedBy = 0;
   for (const configured of deps.providers) {
@@ -225,8 +244,12 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
           .logCall({ userId: req.userId, task: req.task, provider: provider.name, model: provider.model, durationMs: Date.now() - started, ...entry })
           .catch((err: unknown) => console.error(JSON.stringify({ msg: "ai_calls log failed", error: String(err) })));
       try {
-        const { output, usage } = await attemptOnce(deps, provider, body(provider), req.schema, json, req.timeoutMs, hasFile);
-        await log({ status: "ok", inputTokens: usage?.prompt_tokens, outputTokens: usage?.completion_tokens });
+        const { text, usage } =
+          provider.name === "anthropic"
+            ? await claudeText(deps, provider, req, strict, timeoutMs)
+            : await chatText(deps, provider, chatBody(provider), timeoutMs, hasFile);
+        const output = checkedAnswer(text, req.schema, json);
+        await log({ status: "ok", inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
         return output;
       } catch (err) {
         const failure = err instanceof AttemptError ? err : new AttemptError("request failed", true);
@@ -244,7 +267,9 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
   throw new AiUnavailableError();
 }
 
-type Usage = { prompt_tokens?: number; completion_tokens?: number };
+/** What one attempt brought back, before it is parsed: the answer's text and what it cost. */
+type RawAnswer = { text: string; usage: { inputTokens?: number; outputTokens?: number } };
+
 const CompletionSchema = z.object({
   choices: z
     .array(z.object({ finish_reason: z.string().nullish(), message: z.object({ content: z.string().nullable() }) }))
@@ -252,16 +277,39 @@ const CompletionSchema = z.object({
   usage: z.object({ prompt_tokens: z.number().optional(), completion_tokens: z.number().optional() }).optional(),
 });
 
-async function attemptOnce<S extends z.ZodType>(
+/** Parses the answer's text and checks it against the schema. The same for every provider. */
+function checkedAnswer<S extends z.ZodType>(text: string, schema: S, json: JsonNode): z.infer<S> {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    throw new AttemptError("output is not valid JSON", true);
+  }
+  const parsed = schema.safeParse(dropAbsentNulls(answer, json));
+  if (!parsed.success) {
+    const path = parsed.error.issues[0]?.path.join(".") || "(root)";
+    throw new AttemptError(`output does not match the schema at ${path}`, true);
+  }
+  return parsed.data;
+}
+
+/** One attempt on Claude (see claude.ts). */
+async function claudeText<S extends z.ZodType>(
   deps: ModelDeps,
   provider: Provider,
-  body: string,
-  schema: S,
-  json: JsonNode,
-  requestTimeoutMs?: number,
-  hasFile = false,
-): Promise<{ output: z.infer<S>; usage?: Usage }> {
-  const timeoutMs = requestTimeoutMs ?? deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  req: ModelRequest<S>,
+  schema: JsonNode,
+  timeoutMs: number,
+): Promise<RawAnswer> {
+  const answer = await askClaude({
+    provider, fetch: deps.fetch, system: req.system, user: req.user, maxOutputTokens: req.maxOutputTokens, schema, timeoutMs,
+  });
+  if (!answer.ok) throw new AttemptError(answer.reason, answer.retry, answer.tooLong, answer.inputRejected);
+  return { text: answer.text, usage: { inputTokens: answer.inputTokens, outputTokens: answer.outputTokens } };
+}
+
+/** One attempt on an OpenAI-compatible chat-completions provider. */
+async function chatText(deps: ModelDeps, provider: Provider, body: string, timeoutMs: number, hasFile: boolean): Promise<RawAnswer> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Race as well as abort, so a fetch that ignores the signal is still given up on.
   const timeout = new Promise<never>((_, reject) => {
@@ -288,20 +336,8 @@ async function attemptOnce<S extends z.ZodType>(
     if (!completion.success) throw new AttemptError("unexpected response shape", true);
     const choice = completion.data.choices[0]!;
     if (choice.finish_reason === "length") throw new AttemptError("output cut off at the length limit", false, true);
-    const content = choice.message.content ?? "";
-
-    let answer: unknown;
-    try {
-      answer = JSON.parse(content);
-    } catch {
-      throw new AttemptError("output is not valid JSON", true);
-    }
-    const parsed = schema.safeParse(dropAbsentNulls(answer, json));
-    if (!parsed.success) {
-      const path = parsed.error.issues[0]?.path.join(".") || "(root)";
-      throw new AttemptError(`output does not match the schema at ${path}`, true);
-    }
-    return { output: parsed.data, usage: completion.data.usage };
+    const usage = completion.data.usage;
+    return { text: choice.message.content ?? "", usage: { inputTokens: usage?.prompt_tokens, outputTokens: usage?.completion_tokens } };
   } catch (err) {
     if (err instanceof AttemptError) throw err;
     if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {

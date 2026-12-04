@@ -12,13 +12,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { Experience, Note } from "@resumora/shared";
-import { providersFromEnv, type ModelDeps } from "../../src/ai/call-model.ts";
+import type { ModelDeps } from "../../src/ai/call-model.ts";
+import { evalProviders } from "../providers.ts";
 import { memoryCvRepo } from "../../src/cv/memory-repo.ts";
 import { memoryInsightsRepo } from "../../src/enrich/memory-repo.ts";
 import { gradeWithCoverage } from "../../src/enrich/score.ts";
 
 const OUT = join(import.meta.dirname, "../../node_modules/.cache/eval/repeat-rule-last.txt");
-const envPick = (k: string) => process.env[k] ?? "";
 const RUNS = Number(process.env.EVAL_RUNS ?? "10");
 
 const note = (id: string, question: string, answer: string): Note => ({ id, question, answer, via: ["type"], askedAt: "2026-12-02T10:00:00.000Z" });
@@ -103,10 +103,7 @@ const ROLES: { about: string; repeats: number[]; role: Experience }[] = [
 
 it("which lines the grader reads as a repeat", async () => {
   const model: ModelDeps = {
-    providers: providersFromEnv({
-      OPENROUTER_API_KEY: envPick("OPENROUTER_API_KEY"), OPENROUTER_MODEL: envPick("OPENROUTER_MODEL"),
-      OPENAI_API_KEY: envPick("OPENAI_API_KEY"), OPENAI_MODEL: envPick("OPENAI_MODEL"),
-    }),
+    providers: evalProviders(),
     fetch,
     logCall: async () => undefined,
   };

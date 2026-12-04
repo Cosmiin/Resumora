@@ -15,3 +15,12 @@ OPENAI_MODEL=gpt-5.4-mini
 # Optional strong-tier models; empty values use the default models above.
 OPENROUTER_MODEL_STRONG=
 OPENAI_MODEL_STRONG=
+
+# Claude, tried after the two above: it answers when they cannot (no credit, an outage). Optional: without a key
+# and a model it is skipped. The key is an API key from the Claude Console (platform.claude.com), which has its own
+# credit; a claude.ai subscription does not count. The model is the owner's choice: claude-opus-5-5 is the most
+# capable, claude-haiku-5-5 the fastest and by far the cheapest, claude-sonnet-5-5 in between.
+# The prompts were tuned on the models above; `npm run eval:claude -w apps/api` checks that Claude takes them.
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL=claude-opus-5-5
+ANTHROPIC_MODEL_STRONG=

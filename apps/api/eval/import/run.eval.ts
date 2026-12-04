@@ -5,18 +5,14 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { providersFromEnv, type AiCallLog } from "../../src/ai/call-model.ts";
+import type { AiCallLog } from "../../src/ai/call-model.ts";
+import { PRICES, evalProviders } from "../providers.ts";
 import { extractText, sniffFormat } from "../../src/imports/extract-text.ts";
 import { processImport } from "../../src/imports/process.ts";
 import { scoreCase, type CaseScore, type Expected } from "./score.ts";
 
 const CASES = join(import.meta.dirname, "cases");
 const RESULTS = join(import.meta.dirname, "../../node_modules/.cache/eval/results");
-/** USD per token, from openrouter.ai/api/v1/models on 2026-11-04 (gpt-5.4-mini: its `openai/gpt-5.4-mini` entry). */
-const PRICES: Record<string, { input: number; output: number }> = {
-  "openrouter:google/gemini-3.1-flash-lite": { input: 0.00000025, output: 0.0000015 },
-  "openai:gpt-5.4-mini": { input: 0.00000075, output: 0.0000045 },
-};
 const MAX_SECONDS = 30;
 const MAX_COST = 0.01;
 const MIN_ACCURACY = 0.95;
@@ -25,7 +21,6 @@ const SCAN_SOURCE_CASE = "04-colour-sidebar";
 
 type Row = { id: string; seconds: number; cost: number; score?: CaseScore; error?: string; pass: boolean };
 
-const envPick = (k: string) => process.env[k] ?? "";
 const pad = (s: string | number, n: number) => String(s).padEnd(n);
 const usd = (n: number) => `$${n.toFixed(4)}`;
 const fileOf = (folder: string) => ["cv.pdf", "cv.docx"].find((f) => existsSync(join(CASES, folder, f)))!;
@@ -41,12 +36,7 @@ async function runCase(folder: string): Promise<Row> {
   const expected = JSON.parse(readFileSync(join(CASES, folder, "expected.json"), "utf8")) as Expected;
   const calls: AiCallLog[] = [];
   const model = {
-    providers: providersFromEnv({
-      OPENROUTER_API_KEY: envPick("OPENROUTER_API_KEY"),
-      OPENROUTER_MODEL: envPick("OPENROUTER_MODEL"),
-      OPENAI_API_KEY: envPick("OPENAI_API_KEY"),
-      OPENAI_MODEL: envPick("OPENAI_MODEL"),
-    }),
+    providers: evalProviders(),
     fetch,
     logCall: async (entry: AiCallLog) => void calls.push(entry),
   };

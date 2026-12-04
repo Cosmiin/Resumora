@@ -267,6 +267,20 @@ describe("providersFromEnv", () => {
     const list = providersFromEnv({ OPENROUTER_API_KEY: "", OPENROUTER_MODEL: "m1", OPENAI_API_KEY: "k", OPENAI_MODEL: "m2" });
     expect(list).toEqual([{ name: "openai", url: "https://api.openai.com/v1", apiKey: "k", model: "m2" }]);
   });
+
+  const two = { OPENROUTER_API_KEY: "k1", OPENROUTER_MODEL: "m1", OPENAI_API_KEY: "k2", OPENAI_MODEL: "m2" };
+
+  it("puts Claude last, after the two it backs up", () => {
+    const list = providersFromEnv({ ...two, ANTHROPIC_API_KEY: "k3", ANTHROPIC_MODEL: "m3", ANTHROPIC_MODEL_STRONG: "m3-strong" });
+    expect(list.map((p) => p.name)).toEqual(["openrouter", "openai", "anthropic"]);
+    expect(list[2]).toEqual({ name: "anthropic", url: "https://api.anthropic.com", apiKey: "k3", model: "m3", strongModel: "m3-strong" });
+  });
+
+  it("skips Claude without a key or without a model", () => {
+    expect(providersFromEnv(two).map((p) => p.name)).toEqual(["openrouter", "openai"]);
+    expect(providersFromEnv({ ...two, ANTHROPIC_API_KEY: "k3" }).map((p) => p.name)).toEqual(["openrouter", "openai"]);
+    expect(providersFromEnv({ ...two, ANTHROPIC_MODEL: "m3" }).map((p) => p.name)).toEqual(["openrouter", "openai"]);
+  });
 });
 
 /** Every object in a JSON schema, with the path to it. */

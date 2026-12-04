@@ -13,9 +13,11 @@
     "eval:tailor": "vitest run --config vitest.eval.config.ts eval/tailor",
     "eval:review": "vitest run --config vitest.eval.config.ts eval/review",
     "eval:generate": "esbuild eval/import/generate.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/eval/generate.mjs --log-level=warning && node node_modules/.cache/eval/generate.mjs",
-    "eval:golden": "vitest run --config vitest.eval.config.ts eval/golden"
+    "eval:golden": "vitest run --config vitest.eval.config.ts eval/golden",
+    "eval:claude": "vitest run --config vitest.eval.config.ts eval/claude"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "@resumora/shared": "*",
     "@supabase/supabase-js": "2.119.0",
     "hono": "4.13.16",

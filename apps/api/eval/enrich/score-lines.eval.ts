@@ -11,14 +11,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { ExperienceSchema, emptyCv, fingerprint, type Experience, type Locale } from "@resumora/shared";
-import { providersFromEnv, type AiCallLog, type ModelDeps } from "../../src/ai/call-model.ts";
+import type { AiCallLog, ModelDeps } from "../../src/ai/call-model.ts";
+import { evalProviders } from "../providers.ts";
 import { memoryCvRepo } from "../../src/cv/memory-repo.ts";
 import { memoryInsightsRepo } from "../../src/enrich/memory-repo.ts";
 import { scoreRole } from "../../src/enrich/score.ts";
 import { WHOLE_ROLE_CASES } from "./cases.ts";
 
 const OUT = join(import.meta.dirname, "../../node_modules/.cache/eval/score-lines-last.json");
-const envPick = (k: string) => process.env[k] ?? "";
 
 type Listed = { id: string; base: string; lines: string[] };
 type Graded = {
@@ -65,10 +65,7 @@ it("what the grader gives each line of the listed roles", async () => {
   const runs = Number(process.env.EVAL_RUNS ?? 3);
   const calls: AiCallLog[] = [];
   const model: ModelDeps = {
-    providers: providersFromEnv({
-      OPENROUTER_API_KEY: envPick("OPENROUTER_API_KEY"), OPENROUTER_MODEL: envPick("OPENROUTER_MODEL"),
-      OPENAI_API_KEY: envPick("OPENAI_API_KEY"), OPENAI_MODEL: envPick("OPENAI_MODEL"),
-    }),
+    providers: evalProviders(),
     fetch,
     logCall: async (entry: AiCallLog) => void calls.push(entry),
   };

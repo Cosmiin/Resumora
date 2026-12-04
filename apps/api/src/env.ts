@@ -12,6 +12,10 @@ export type Env = {
   OPENAI_API_KEY: string;
   OPENAI_MODEL: string;
   OPENAI_MODEL_STRONG?: string;
+  /** Claude, tried after the two above. Without a key and a model it is skipped. */
+  ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_MODEL?: string;
+  ANTHROPIC_MODEL_STRONG?: string;
   /** Queue of imports to process (Cloudflare Queues; simulated locally by wrangler dev). */
   IMPORTS: Queue<{ importId: string; userId: string }>;
   JOBS: Queue<JobMessage>;
