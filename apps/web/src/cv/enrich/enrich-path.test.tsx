@@ -487,6 +487,20 @@ describe("the short path", () => {
       expect(api.reportFailure).toHaveBeenCalledWith("check-changes", "r1", expect.anything());
     });
 
+    it("a step the busy AI service could not answer yet is asked again: the screen says to wait, nothing fails", async () => {
+      api.improveBullet.mockRejectedValueOnce(new ApiClientError(503, "ai_busy", "busy"));
+      const actions: CvAction[] = [];
+      await toPrepared((a) => actions.push(a));
+      expect(await screen.findByText("The AI service is busy right now. Wait a little: I'm bringing everything.")).toBeInTheDocument();
+      // Asked again after the 2 s pause.
+      await screen.findByRole("button", { name: "Looks good" }, { timeout: 5000 });
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
+      expect(api.reportFailure).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
+    }, 10_000);
+
     it("Try again on the end prepares only the failed role again, shows its changes for approval, then puts them on the CV", async () => {
       let r1Checks = 0;
       api.checkChanges.mockImplementation(({ roleId, changes }: { roleId: string; changes: { id: string }[] }) => {

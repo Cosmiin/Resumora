@@ -9,3 +9,8 @@ open: none. The full run's one failure was the known slow web jobs-list test (6.
 session: Resumora project thread · builder: claude
 commit: (this commit) (base 8ad7abbb, rebased onto the merge b3d6c290 of PR 120 with the same tree) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
 open: none. Task 1 is live since 15:07 UTC (PR 120, API version c54e7c38).
+
+## Task 3: When Claude is busy, the round says so and asks again by itself — done
+session: Resumora project thread · builder: claude
+commit: (this commit) (base 5aae5e42) · reviews: 2 (agents) · fix rounds: 1 · guard denials: 0
+open: none. Ruling: the fix round went outside the brief's files. `enrich/whole-role.ts` counts a busy answer on its extra try as a failed try (else a usable first answer was thrown away; review finding), with a test in `whole-role.test.ts`, and `prompts/registry.ts` raises whole-role.ts to version 2 because the prompt-file guard counts any change to the file (the prompt text is unchanged). Low notes left as they are: a busy Claude with another provider down still answers `ai_busy` (asking again is right while Claude is only busy); the wait text stays up until the preparing screen ends.

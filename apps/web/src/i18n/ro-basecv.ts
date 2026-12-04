@@ -288,6 +288,7 @@ export const basecvRo: Record<keyof typeof basecvEn, string> = {
   "enrich.path.order.added.one": "1 rând adăugat",
   "enrich.path.order.added.many": "{n} rânduri adăugate",
   "enrich.path.prep.title": "Îți pun răspunsurile pe CV…",
+  "enrich.path.prep.busy": "Serviciul AI e ocupat acum. Mai așteaptă puțin: aduc tot.",
   "enrich.path.prep.ring": "{done} din {total} roluri gata",
   "enrich.path.prep.rolesReady": "roluri gata",
   "enrich.path.prep.placingOne": "Pun 1 răspuns în {role}",

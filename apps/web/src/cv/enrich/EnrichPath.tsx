@@ -15,7 +15,7 @@ import { FactsStep } from "./FactsStep.tsx";
 import { OrderStep, type ReviewItem } from "./OrderStep.tsx";
 import { PrepRing, type PrepRow } from "./PrepRing.tsx";
 import { checkChanges, getSkillSuggestions, orderRole, placeAnswersOnCv, reportFailure, type SkillSuggestion } from "./enrich-api.ts";
-import { PATH_PARALLEL, createLimiter, prepareRoleChanges, toChanges, type Limiter } from "./prepare.ts";
+import { PATH_PARALLEL, askAgainWhenBusy, createLimiter, prepareRoleChanges, toChanges, type Limiter } from "./prepare.ts";
 import type { Prepared } from "./prepared.ts";
 import { ScoreRows } from "./ScoreRows.tsx";
 import { PathScreen } from "./SectionSuggest.tsx";
@@ -124,6 +124,13 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
   const [resultsBefore, setResultsBefore] = useState<readonly RoleResult[]>([]);
   const [rows, setRows] = useState<PrepRow[]>([]);
   const [timedOut, setTimedOut] = useState(false);
+  // The AI service answered "busy" in this round: the preparing screen asks the person to wait.
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   // The skills the roles show, asked for at the end of each round; a round number keeps an older answer off a newer end.
   const [skills, setSkills] = useState<readonly SkillSuggestion[] | null>(null);
   const round = useRef(0);
@@ -199,13 +206,24 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
    * when the questions start, one with questions when the person leaves it, the rest when the questions end. So the
    * wait at the end is only for what is still running.
    */
-  const prep = useRef<{ limit: Limiter; tasks: Map<string, Promise<void>>; items: ReviewItem[]; held: HeldChange[]; failed: string[] }>(
-    { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: [] });
+  type Prep = { limit: Limiter; tasks: Map<string, Promise<void>>; items: ReviewItem[]; held: HeldChange[]; failed: string[] };
+  // Each round's requests: at most PATH_PARALLEL at once, and a busy answer asked again while that round is on screen.
+  const freshPrep = (): Prep => {
+    const p: Prep = { limit: (task) => task(), tasks: new Map(), items: [], held: [], failed: [] };
+    p.limit = askAgainWhenBusy(createLimiter(PATH_PARALLEL), {
+      onBusy: () => { if (prep.current === p && mounted.current) setBusy(true); },
+      going: () => prep.current === p && mounted.current,
+    });
+    return p;
+  };
+  const prep = useRef<Prep>(null as unknown as Prep);
+  if (prep.current === null) prep.current = freshPrep();
   // Lines waiting on the end screen (an answer that failed to place): still there after the end's Try again.
   const carried = useRef<HeldChange[]>([]);
   const newRound = () => {
-    prep.current = { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: [] };
+    prep.current = freshPrep();
     carried.current = [];
+    setBusy(false);
     setRows([]);
   };
 
@@ -484,6 +502,7 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
     return screen(
       <div className="fm-working is-ring" role="status">
         <h2 className="fm-q" id="fm-step-title" tabIndex={-1}>{t("enrich.path.prep.title")}</h2>
+        {busy && <p className="rr-lead">{t("enrich.path.prep.busy")}</p>}
         {rows.length > 0 && <PrepRing rows={rows} />}
       </div>,
     );

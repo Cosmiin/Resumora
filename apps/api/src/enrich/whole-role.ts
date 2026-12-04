@@ -366,12 +366,12 @@ const NO_NEW_FACT = "Change only how the work is divided between the lines and h
 /** One line for each try that was not used as it came: numbers and kinds only, never the role's text. */
 const logTry = (entry: Record<string, unknown>) => console.error(JSON.stringify({ msg: "whole role try", ...entry }));
 
-/** The error is the AI service failing: it could not be reached, or it gave an answer that cannot be read. */
-function aiFailed(err: unknown): boolean {
+/** The error is the AI service failing: it could not be reached, was busy, or gave an answer that cannot be read. */
+export function aiFailed(err: unknown): boolean {
   try {
     aiError(err);
   } catch (mapped) {
-    return mapped instanceof ApiError && (mapped.code === "ai_unavailable" || mapped.code === "ai_bad_answer");
+    return mapped instanceof ApiError && ["ai_unavailable", "ai_busy", "ai_bad_answer"].includes(mapped.code);
   }
 }
 

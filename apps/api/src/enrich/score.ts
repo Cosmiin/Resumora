@@ -12,7 +12,7 @@ import {
   type ModelCoverage,
   type RoleResult,
 } from "@resumora/shared";
-import { AiInputRejectedError, AiOutputTooLongError, AiUnavailableError, callModel, type ModelDeps } from "../ai/call-model.ts";
+import { AiBusyError, AiInputRejectedError, AiOutputTooLongError, AiUnavailableError, callModel, type ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
 import { ApiError } from "../errors.ts";
 import { moreNote, questionLanguageReminder, scoreSystemPrompt, scoreUserMessage } from "./prompts.ts";
@@ -25,6 +25,8 @@ export type ScoreDeps = {
 };
 
 export function aiError(err: unknown): never {
+  // Busy: the browser asks again by itself and tells the person to wait.
+  if (err instanceof AiBusyError) throw new ApiError(503, "ai_busy", "The AI service is busy right now. Wait a little and try again.");
   if (err instanceof AiUnavailableError || err instanceof AiInputRejectedError) throw new ApiError(503, "ai_unavailable", "The AI service is unavailable right now. Try again soon.");
   if (err instanceof EnrichParseError || err instanceof AiOutputTooLongError) throw new ApiError(502, "ai_bad_answer", "The AI gave an answer we couldn't use. Try again.");
   throw err;

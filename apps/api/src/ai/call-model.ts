@@ -55,6 +55,12 @@ export class AiUnavailableError extends Error {
   }
 }
 
+/**
+ * Unavailable only because Claude asked to slow down past the call's time limit: it is busy, not down, and the same
+ * request may be asked again in a moment.
+ */
+export class AiBusyError extends AiUnavailableError {}
+
 /** Every provider refused the file (wrong type, not readable, not supported). Retrying will not help. */
 export class AiInputRejectedError extends Error {
   constructor() {
@@ -246,6 +252,7 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
   const timeoutMs = req.timeoutMs ?? deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const hasFile = Array.isArray(req.user) && req.user.some((p) => p.type === "pdf");
   let rejectedBy = 0;
+  let busy = false;
   for (const configured of deps.providers) {
     const provider = req.tier === "strong" && configured.strongModel ? { ...configured, model: configured.strongModel } : configured;
     const first = Date.now();
@@ -273,7 +280,10 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
           // A burst from a new account meets Claude's ramp limit. Wait as Claude asks and ask again: such a try is not
           // one of the attempts, and the call's own time limit, counted from Claude's first try, ends the waiting.
           const pause = rateLimitPause(failure.retryAfterMs);
-          if (Date.now() + pause - first >= timeoutMs) break;
+          if (Date.now() + pause - first >= timeoutMs) {
+            busy = true;
+            break;
+          }
           await (deps.sleep ?? defaultSleep)(pause);
           attempt--;
           continue;
@@ -285,7 +295,7 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
     }
   }
   if (deps.providers.length > 0 && rejectedBy === deps.providers.length) throw new AiInputRejectedError();
-  throw new AiUnavailableError();
+  throw busy ? new AiBusyError() : new AiUnavailableError();
 }
 
 /** What one attempt brought back, before it is parsed: the answer's text and what it cost. */

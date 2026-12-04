@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
-  AiInputRejectedError, AiOutputTooLongError, AiUnavailableError, callModel, type AiCallLog, type ModelDeps, type UserPart,
+  AiBusyError, AiInputRejectedError, AiOutputTooLongError, AiUnavailableError, callModel, type AiCallLog, type ModelDeps, type UserPart,
 } from "./call-model.ts";
 import { AiStreamBrokenError, streamModel } from "./stream-model.ts";
 
@@ -496,7 +496,8 @@ describe("Claude's rate limit", () => {
     const { waits, sleep } = clockSleep();
     const { fetch, calls } = fakeFetch(limited("3"), limited("3"), limited("3"), limited("3"), ok({ answer: "too late" }));
     const { d, logs } = deps(fetch, [claude], { sleep, timeoutMs: 10_000 });
-    await expect(callModel(d, request)).rejects.toBeInstanceOf(AiUnavailableError);
+    // Busy, not down: the browser may ask again.
+    await expect(callModel(d, request)).rejects.toBeInstanceOf(AiBusyError);
     expect(waits).toEqual([3000, 3000, 3000]);
     expect(calls).toHaveLength(4);
     expect(logs).toHaveLength(4);
@@ -505,7 +506,9 @@ describe("Claude's rate limit", () => {
   it("still asks only once more after a server error", async () => {
     const { waits, sleep } = clockSleep();
     const { fetch, calls } = fakeFetch(failure(500, "api_error"), failure(500, "api_error"), ok({ answer: "never" }));
-    await expect(callModel(deps(fetch, [claude], { sleep }).d, request)).rejects.toBeInstanceOf(AiUnavailableError);
+    const failed = await callModel(deps(fetch, [claude], { sleep }).d, request).catch((err: unknown) => err);
+    expect(failed).toBeInstanceOf(AiUnavailableError);
+    expect(failed).not.toBeInstanceOf(AiBusyError);
     expect(calls).toHaveLength(2);
     expect(waits).toEqual([]);
   });
