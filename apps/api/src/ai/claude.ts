@@ -1,0 +1,120 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
+import type { Provider, UserPart } from "./call-model.ts";
+
+/*
+ * Claude, through Anthropic's own library. Only the transport lives here: what is sent, and what a failure means.
+ * call-model.ts and stream-model.ts keep the attempts, the logging and the checks on the answer.
+ */
+
+/**
+ * How hard Claude thinks before it answers. Thinking cannot be turned off on every current model, so it stays on
+ * at the lightest level: the app's steps are short and a person waits on each of them.
+ */
+const EFFORT = "low";
+/** Thinking counts toward `max_tokens`, so a step's own limit gets this much room on top of it. */
+const THINKING_ROOM = 8000;
+/**
+ * A safety filter can decline a harmless request (a CV in security or in biology research can trip one). With
+ * `fallbacks: "default"` under this header, Anthropic runs a declined request again on the model it recommends,
+ * inside the same call. A model without that service answers on its own, as if the field were not there.
+ */
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+export type ClaudeAnswer =
+  | { ok: true; text: string; inputTokens?: number; outputTokens?: number }
+  | ClaudeFailed;
+/** `reason` goes into the log: a status or a fixed phrase, never Claude's own message (it can echo the prompt). */
+type ClaudeFailed = { ok: false; reason: string; retry: boolean; tooLong?: boolean; inputRejected?: boolean };
+
+export type ClaudeAsk = {
+  provider: Provider;
+  fetch: typeof fetch;
+  system: string;
+  user: string | UserPart[];
+  maxOutputTokens: number;
+  /** The strict JSON schema of the answer (see structuredOutputSchema in call-model.ts). */
+  schema: Record<string, unknown>;
+  timeoutMs: number;
+};
+
+function client(provider: Provider, fetchFn: typeof fetch, timeoutMs: number): Anthropic {
+  // The app's own loop retries and logs every attempt, so the library must not retry underneath it.
+  return new Anthropic({ apiKey: provider.apiKey, baseURL: provider.url, fetch: fetchFn, maxRetries: 0, timeout: timeoutMs });
+}
+
+/** The user message as Claude takes it. A file goes first: Claude reads a document best before the question about it. */
+function userContent(user: string | UserPart[]): string | Anthropic.Beta.BetaContentBlockParam[] {
+  if (typeof user === "string") return user;
+  const files = user.flatMap((part) =>
+    part.type === "pdf"
+      ? [{ type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: part.base64 } }]
+      : [],
+  );
+  const texts = user.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text }] : []));
+  return [...files, ...texts];
+}
+
+const timedOut = (timeoutMs: number): ClaudeFailed => ({ ok: false, reason: `timeout after ${timeoutMs} ms`, retry: true });
+
+/** What a thrown error means for the attempt. */
+function failed(err: unknown, timeoutMs: number, hasFile: boolean): ClaudeFailed {
+  if (err instanceof Anthropic.APIConnectionTimeoutError) return timedOut(timeoutMs);
+  if (err instanceof Anthropic.APIConnectionError) return { ok: false, reason: "network error", retry: true };
+  if (err instanceof Anthropic.APIError && typeof err.status === "number") {
+    const status = err.status;
+    // A 429 with this code is the account's monthly spend cap, not a busy moment: asking again cannot help.
+    const spendCap = err.errorCode === "enforced_spend_limit_reached";
+    return {
+      ok: false,
+      reason: `HTTP ${status}`,
+      retry: (status === 429 && !spendCap) || status >= 500,
+      // The same request without a file is answered all day, so a refused request that carries one is about the file.
+      inputRejected: hasFile && (status === 400 || status === 413),
+    };
+  }
+  return { ok: false, reason: "request failed", retry: false };
+}
+
+async function send(ask: ClaudeAsk, hasFile: boolean): Promise<ClaudeAnswer> {
+  try {
+    // Moves the rules Claude's structured output does not take (lengths, patterns, ranges) into the description
+    // text. The answer is still checked against the zod schema, by the caller.
+    const { type, schema } = jsonSchemaOutputFormat(ask.schema as { type: "object" });
+    const message = await client(ask.provider, ask.fetch, ask.timeoutMs).beta.messages.create({
+      model: ask.provider.model,
+      max_tokens: ask.maxOutputTokens + THINKING_ROOM,
+      system: ask.system,
+      messages: [{ role: "user", content: userContent(ask.user) }],
+      output_config: { effort: EFFORT, format: { type, schema } },
+      betas: [FALLBACK_BETA],
+      fallbacks: "default",
+    });
+    // A declined request is an HTTP 200 with no usable text: look at why it stopped before reading it.
+    if (message.stop_reason === "refusal") return { ok: false, reason: "refused by the model", retry: false };
+    if (message.stop_reason === "max_tokens") return { ok: false, reason: "output cut off at the length limit", retry: false, tooLong: true };
+    if (message.stop_reason !== "end_turn" && message.stop_reason !== "stop_sequence") {
+      return { ok: false, reason: `stopped by the provider: ${message.stop_reason ?? "no reason"}`, retry: false };
+    }
+    const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    if (text === "") return { ok: false, reason: "no text in the answer", retry: true };
+    return { ok: true, text, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens };
+  } catch (err) {
+    return failed(err, ask.timeoutMs, hasFile);
+  }
+}
+
+/** One attempt at a JSON answer from Claude. Never throws: a failure says whether asking again is worth it. */
+export async function askClaude(ask: ClaudeAsk): Promise<ClaudeAnswer> {
+  const hasFile = Array.isArray(ask.user) && ask.user.some((part) => part.type === "pdf");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Raced as well as given to the library, so a fetch that ignores the abort is still given up on.
+  const timeout = new Promise<ClaudeAnswer>((resolve) => {
+    timer = setTimeout(() => resolve(timedOut(ask.timeoutMs)), ask.timeoutMs);
+  });
+  try {
+    return await Promise.race([send(ask, hasFile), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

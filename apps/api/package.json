@@ -16,6 +16,7 @@
     "eval:golden": "vitest run --config vitest.eval.config.ts eval/golden"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "@resumora/shared": "*",
     "@supabase/supabase-js": "2.119.0",
     "hono": "4.13.16",
