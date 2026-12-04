@@ -3,6 +3,7 @@ import {
 } from "@resumora/shared";
 import type { CvAction } from "../edit/cvReducer.ts";
 import type { RoleList } from "../edit/lists.ts";
+import { ApiClientError } from "../../lib/api-error.ts";
 import { brainDump, improveBullet, reportFailure } from "./enrich-api.ts";
 
 /** One piece of the role that the answers changed: one of its bullets, or a new bullet. */
@@ -35,6 +36,31 @@ export function createLimiter(max: number): Limiter {
     };
     if (active < max) run();
     else waiting.push(run);
+  });
+}
+
+/** The pause before a step the busy AI service could not answer is asked again: the server does the real waiting. */
+export const BUSY_PAUSE_MS = 2000;
+
+/**
+ * A limiter whose tasks are asked again, after a pause, while the server answers 503 `ai_busy` (Claude asked it to slow
+ * down): busy is not a failure. A task keeps its place among those under way while it waits. onBusy is told each time;
+ * once going() is false (the round left the screen or a new one began), the busy answer stands.
+ */
+export function askAgainWhenBusy(limit: Limiter, opts: { onBusy(): void; going(): boolean; sleep?(ms: number): Promise<void> }): Limiter {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  return <T>(task: () => Promise<T>) => limit(async () => {
+    for (;;) {
+      try {
+        return await task();
+      } catch (err) {
+        if (!(err instanceof ApiClientError && err.code === "ai_busy") || !opts.going()) throw err;
+        opts.onBusy();
+        await sleep(BUSY_PAUSE_MS);
+        // Gone during the pause: nobody is waiting for the answer any more.
+        if (!opts.going()) throw err;
+      }
+    }
   });
 }
 

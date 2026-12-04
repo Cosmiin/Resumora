@@ -44,7 +44,7 @@ export const PROMPT_FILES: PromptFile[] = [
   { path: "enrich/prompts.ts", version: 2, hash: "0b52702674c0" },
   { path: "enrich/tools.ts", version: 1, hash: "86db50c89e39" },
   { path: "enrich/use-answers.ts", version: 1, hash: "2b7593cbd475" },
-  { path: "enrich/whole-role.ts", version: 1, hash: "b46ef03fc898" },
+  { path: "enrich/whole-role.ts", version: 2, hash: "2c5b84761dcd" },
   { path: "enrich/item-lines.ts", version: 1, hash: "57adc7ef6c19" },
   { path: "enrich/achievements.ts", version: 1, hash: "cc8d0843cc42" },
   { path: "enrich/focus-prompts.ts", version: 2, hash: "0cd33b7e7535" },

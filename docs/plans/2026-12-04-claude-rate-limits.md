@@ -51,3 +51,61 @@ size: 140 lines
 
 - Fewer requests at once from the website, prompt caching (cache reads do not count toward the ramp limit): possible
   later steps if waits turn out long.
+
+## Task 2: Tell the person what to do when a round's changes could not be prepared
+
+**Asked by the owner (4 Dec 2026, 14:50 UTC):** "you can even make some indications to the user to understand what he
+needs to do." Reading chosen: the end screen of a round, the one place where a failure leaves no way forward ("Some
+changes could not be prepared. Your answers are saved; you can try again later."), says which roles failed and gives a
+button to try again right there. The other failure notices already sit next to a Try again button.
+
+```
+files: apps/web/src/cv/enrich/EnrichPath.tsx, apps/web/src/cv/enrich/EndStep.tsx, apps/web/src/cv/enrich/end-step.test.tsx, apps/web/src/cv/enrich/enrich-path.test.tsx, apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts, docs/plans/2026-12-04-claude-rate-limits.md
+size: 90 lines
+```
+
+- `EnrichPath.tsx`: a round keeps the ids of the roles that failed (today a yes/no). The end screen's Try again prepares
+  only those roles again, with this round's answers (saved as notes, and still known to the round), and shows what comes
+  of them on the approval screen as usual; nothing goes onto the CV before it. The score "before" stays the one from the
+  start of the round, so the end shows the whole round's change. Lines waiting on the end screen (an answer that failed
+  to place) are still there after the retry.
+- `EndStep.tsx`: the notice names the roles (their titles, joined in the person's language) and says the answers are
+  saved and what to do: press Try again; if it fails again, wait a few minutes and try once more. A Try again button
+  sits in the notice.
+- English and Romanian texts.
+
+**Acceptance tests:**
+1. `end-step.test.tsx`: with one failed role, the notice names it, says the answers are saved, and Try again calls
+   `onRetry`; with two, both names show.
+2. `enrich-path.test.tsx`: one role's check fails, then succeeds: Try again prepares only that role (the other role's
+   check is not asked again), its changes come up for approval, and after "Looks good" they are on the CV and the end
+   shows no notice.
+
+## Task 3: When Claude is busy, the round says so and asks again by itself
+
+**Asked by the owner (4 Dec 2026, 15:11 UTC):** "cu privire la indicatii, ideea e urmatoarea, probabil pica in momentul
+cand se incarca sau se rescriu chestii, daca detectezi asta pur si simplu spune-i utilizatorului sa mai astepte pana cand
+aduci totul". The live failures of 14:37 were all round steps (line rewrites, answers placed, the whole role, the check).
+
+```
+files: apps/api/src/ai/call-model.ts, apps/api/src/ai/claude.test.ts, apps/api/src/enrich/score.ts, apps/api/src/enrich/score.test.ts, apps/web/src/cv/enrich/prepare.ts, apps/web/src/cv/enrich/prepare.test.ts, apps/web/src/cv/enrich/EnrichPath.tsx, apps/web/src/cv/enrich/enrich-path.test.tsx, apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts, docs/plans/2026-12-04-claude-rate-limits.md
+size: 110 lines
+```
+
+- API: when a JSON call gives up only because Claude's rate limit would keep it waiting past its time limit (Task 1),
+  it throws `AiBusyError` (a kind of `AiUnavailableError`, so every other check still holds). `aiError` answers it as
+  503 `ai_busy`; everything else is unchanged.
+- Web, the round: a step answered `ai_busy` is not a failure. It is asked again after the 2 seconds the app already
+  waits after a rate limit (the server does the real waiting), holding its place among the requests under way, for as
+  long as the round is on screen; leaving it, or a new round, stops the asking. The preparing screen then says: "The AI
+  service is busy right now. Wait a little: I'm bringing everything."
+- The end's notice (Task 2) stays for failures that are not this one.
+
+**Acceptance tests:**
+1. `claude.test.ts`: the call that stops at its time limit (Task 1, test 4) throws `AiBusyError`; a plain failure
+   (HTTP 500 twice) does not.
+2. `score.test.ts`: `aiError(new AiBusyError())` is 503 `ai_busy`; `AiUnavailableError` is still 503 `ai_unavailable`.
+3. `prepare.test.ts`: a task answered `ai_busy` twice, then a value: the value comes back, `onBusy` was called twice,
+   two pauses of 2 s; another error is thrown at once; when `going()` turns false, the `ai_busy` error is thrown.
+4. `enrich-path.test.tsx`: one line rewrite answers `ai_busy` once: the preparing screen shows the busy text, no failure
+   is reported, the role's changes come up for approval, and the end shows no notice.

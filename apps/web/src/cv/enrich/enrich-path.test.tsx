@@ -483,8 +483,42 @@ describe("the short path", () => {
       await toEnd((a) => actions.push(a));
       expect(appliedTo(actions, "r2").map((c) => c.id)).toEqual(["bullet:r2b1"]);
       expect(appliedTo(actions, "r1")).toEqual([]);
-      expect(screen.getByRole("alert")).toHaveTextContent("Some changes could not be prepared.");
+      expect(screen.getByRole("alert")).toHaveTextContent("The changes for Role r1 could not be prepared this time.");
       expect(api.reportFailure).toHaveBeenCalledWith("check-changes", "r1", expect.anything());
+    });
+
+    it("a step the busy AI service could not answer yet is asked again: the screen says to wait, nothing fails", async () => {
+      api.improveBullet.mockRejectedValueOnce(new ApiClientError(503, "ai_busy", "busy"));
+      const actions: CvAction[] = [];
+      await toPrepared((a) => actions.push(a));
+      expect(await screen.findByText("The AI service is busy right now. Wait a little: I'm bringing everything.")).toBeInTheDocument();
+      // Asked again after the 2 s pause.
+      await screen.findByRole("button", { name: "Looks good" }, { timeout: 5000 });
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
+      expect(api.reportFailure).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
+    }, 10_000);
+
+    it("Try again on the end prepares only the failed role again, shows its changes for approval, then puts them on the CV", async () => {
+      let r1Checks = 0;
+      api.checkChanges.mockImplementation(({ roleId, changes }: { roleId: string; changes: { id: string }[] }) => {
+        if (roleId === "r1" && r1Checks++ === 0) return Promise.reject(new ApiClientError(503, "ai_unavailable", "down"));
+        return Promise.resolve({ result: { ...result(roleId === "r1" ? r1 : r2, 85), fingerprint: `after-${roleId}` }, kept: changes.map((c) => c.id), held: [] });
+      });
+      const actions: CvAction[] = [];
+      await toEnd((a) => actions.push(a));
+      expect(appliedTo(actions, "r1")).toEqual([]);
+      const r2Checks = api.checkChanges.mock.calls.filter((call) => (call[0] as { roleId: string }).roleId === "r2").length;
+      await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("group", { name: "Role r1" })).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Role r2" })).toBeNull();
+      await approve();
+      await screen.findByRole("button", { name: "Keep editing" });
+      expect(appliedTo(actions, "r1").map((c) => c.id)).toEqual(["bullet:r1b1", "bullet:r1b2"]);
+      expect(api.checkChanges.mock.calls.filter((call) => (call[0] as { roleId: string }).roleId === "r2")).toHaveLength(r2Checks);
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("when the CV moved on (409), that role's changes go on the CV anyway, with no prediction", async () => {

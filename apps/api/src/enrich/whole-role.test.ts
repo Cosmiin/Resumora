@@ -3,11 +3,12 @@ import {
   WholeRoleAnswerSchema, applyChanges, buildRoleResult, emptyCv, fingerprint,
   type Change, type Experience, type ModelBullet, type ModelCoverage, type ModelScore, type Note, type WholeRoleAnswer,
 } from "@resumora/shared";
+import { AiBusyError, AiUnavailableError } from "../ai/call-model.ts";
 import { memoryCvRepo } from "../cv/memory-repo.ts";
 import { allSpecific, fakeModel, roleWith } from "./fake-model.ts";
 import { memoryInsightsRepo } from "./memory-repo.ts";
 import { NO_FIRST_PERSON, ROMANIAN_TENSE } from "./prompts.ts";
-import { wholeRole, wholeRoleSystemPrompt } from "./whole-role.ts";
+import { aiFailed, wholeRole, wholeRoleSystemPrompt } from "./whole-role.ts";
 
 const marks: ModelCoverage = { tools: "shown", scale: "applies", leadership: "na", seniority: "na", people: "na", domain: "na" };
 const note = (question: string, answer: string): Note =>
@@ -666,4 +667,10 @@ describe("wholeRole", () => {
     await expect(run([], [], { fp: "old" })).rejects.toMatchObject({ status: 409, code: "not_saved" });
     expect(model.requests).toHaveLength(0);
   });
+});
+
+it("counts a busy AI service as a failed extra try, so the first answer in hand is kept", () => {
+  expect(aiFailed(new AiBusyError())).toBe(true);
+  expect(aiFailed(new AiUnavailableError())).toBe(true);
+  expect(aiFailed(new Error("a bug"))).toBe(false);
 });

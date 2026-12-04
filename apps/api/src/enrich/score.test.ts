@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AiInputRejectedError, AiOutputTooLongError } from "../ai/call-model.ts";
+import { AiBusyError, AiInputRejectedError, AiOutputTooLongError, AiUnavailableError } from "../ai/call-model.ts";
 
 /** Set to make callModel throw this error instead of calling the (fake) provider. */
 const forced = vi.hoisted(() => ({ error: null as Error | null }));
@@ -17,7 +17,7 @@ import { RoleResultSchema, SCORE_POLICY, buildRoleResult, emptyCv, fingerprint, 
 import { ApiError } from "../errors.ts";
 import { memoryCvRepo } from "../cv/memory-repo.ts";
 import { memoryInsightsRepo } from "./memory-repo.ts";
-import { GRADE_TOKENS, gradeBullets, gradeWithCoverage, scoreRole } from "./score.ts";
+import { GRADE_TOKENS, aiError, gradeBullets, gradeWithCoverage, scoreRole } from "./score.ts";
 import { moreNote, scoreSystemPrompt, scoreUserMessage } from "./prompts.ts";
 import { allSpecific, fakeModel, roleWith } from "./fake-model.ts";
 
@@ -334,6 +334,11 @@ describe("gradeBullets", () => {
 
   it("keeps provider failures as 503 ai_unavailable", async () => {
     await expect(grade(fakeModel(() => ({}), 500))).rejects.toMatchObject({ status: 503, code: "ai_unavailable" });
+  });
+
+  it("answers a busy AI service as 503 ai_busy, and a down one as 503 ai_unavailable", () => {
+    expect(() => aiError(new AiBusyError())).toThrow(expect.objectContaining({ status: 503, code: "ai_busy" }));
+    expect(() => aiError(new AiUnavailableError())).toThrow(expect.objectContaining({ status: 503, code: "ai_unavailable" }));
   });
 });
 
