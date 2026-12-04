@@ -69,7 +69,14 @@ const ATTEMPTS_PER_PROVIDER = 2;
  * ("temporarily rate-limited upstream"): an immediate retry usually meets the same wall, so wait first.
  */
 const RATE_LIMIT_PAUSE_MS = 2000;
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * How long to wait after Claude's rate limit: the wait Claude named, or the pause above when it named none, and up to
+ * a quarter more at random, as Anthropic's own library does, so requests refused together do not come back together.
+ */
+export const rateLimitPause = (retryAfterMs: number | undefined): number =>
+  (retryAfterMs ?? RATE_LIMIT_PAUSE_MS) * (1 + Math.random() * 0.25);
 
 /** The answer hit the output limit. Retrying (or another provider) would be cut off the same way. */
 export class AiOutputTooLongError extends Error {
@@ -80,7 +87,11 @@ export class AiOutputTooLongError extends Error {
 
 /** A failed attempt. `retry` says whether the same provider is worth trying again. */
 class AttemptError extends Error {
-  constructor(message: string, readonly retry: boolean, readonly tooLong = false, readonly inputRejected = false) {
+  constructor(
+    message: string, readonly retry: boolean, readonly tooLong = false, readonly inputRejected = false,
+    /** Claude's rate limit, and the wait it named (see claude.ts). */
+    readonly claudeLimited = false, readonly retryAfterMs?: number,
+  ) {
     super(message);
   }
   get rateLimited(): boolean {
@@ -237,6 +248,7 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
   let rejectedBy = 0;
   for (const configured of deps.providers) {
     const provider = req.tier === "strong" && configured.strongModel ? { ...configured, model: configured.strongModel } : configured;
+    const first = Date.now();
     for (let attempt = 1; attempt <= ATTEMPTS_PER_PROVIDER; attempt++) {
       const started = Date.now();
       const log = (entry: Partial<AiCallLog> & Pick<AiCallLog, "status">) =>
@@ -257,6 +269,15 @@ export async function callModel<S extends z.ZodType>(deps: ModelDeps, req: Model
         if (failure.tooLong) throw new AiOutputTooLongError();
         if (failure.inputRejected) rejectedBy++;
         if (!failure.retry) break;
+        if (failure.claudeLimited) {
+          // A burst from a new account meets Claude's ramp limit. Wait as Claude asks and ask again: such a try is not
+          // one of the attempts, and the call's own time limit, counted from Claude's first try, ends the waiting.
+          const pause = rateLimitPause(failure.retryAfterMs);
+          if (Date.now() + pause - first >= timeoutMs) break;
+          await (deps.sleep ?? defaultSleep)(pause);
+          attempt--;
+          continue;
+        }
         if (failure.rateLimited && provider.name === "openrouter" && attempt < ATTEMPTS_PER_PROVIDER) {
           await (deps.sleep ?? defaultSleep)(RATE_LIMIT_PAUSE_MS);
         }
@@ -304,7 +325,9 @@ async function claudeText<S extends z.ZodType>(
   const answer = await askClaude({
     provider, fetch: deps.fetch, system: req.system, user: req.user, maxOutputTokens: req.maxOutputTokens, schema, timeoutMs,
   });
-  if (!answer.ok) throw new AttemptError(answer.reason, answer.retry, answer.tooLong, answer.inputRejected);
+  if (!answer.ok) {
+    throw new AttemptError(answer.reason, answer.retry, answer.tooLong, answer.inputRejected, answer.rateLimited, answer.retryAfterMs);
+  }
   return { text: answer.text, usage: { inputTokens: answer.inputTokens, outputTokens: answer.outputTokens } };
 }
 
