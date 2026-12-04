@@ -288,7 +288,7 @@ export const basecvEn = {
   "enrich.path.order.added.one": "1 line added",
   "enrich.path.order.added.many": "{n} lines added",
   "enrich.path.prep.title": "Putting your answers on your CV…",
-  "enrich.path.prep.busy": "The AI service is busy right now. Wait a little: I'm bringing everything.",
+  "enrich.path.prep.busy": "Rewriting your roles and checking each line…",
   "enrich.path.prep.ring": "{done} of {total} roles ready",
   "enrich.path.prep.rolesReady": "roles ready",
   "enrich.path.prep.placingOne": "Placing 1 answer in {role}",
