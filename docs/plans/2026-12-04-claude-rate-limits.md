@@ -109,3 +109,20 @@ size: 110 lines
    two pauses of 2 s; another error is thrown at once; when `going()` turns false, the `ai_busy` error is thrown.
 4. `enrich-path.test.tsx`: one line rewrite answers `ai_busy` once: the preparing screen shows the busy text, no failure
    is reported, the role's changes come up for approval, and the end shows no notice.
+
+## Task 4: The wait line says what the app is doing, not that the AI is busy
+
+**Asked by the owner (4 Dec 2026, 15:59 UTC):** "Nu, mesajul trebuie să fie ceva de genul pregătesc întrebările sau
+pregătesc, rescriu conținutul rolului sau ceva de genul ăsta. Nu trebuie să fie serviciul AI e ocupat acum. Trebuie doar
+să pară că programul lucrează și că construiește conținutul de care e nevoie."
+
+```
+files: apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts, apps/web/src/cv/enrich/enrich-path.test.tsx, docs/plans/2026-12-04-claude-rate-limits.md
+size: 6 lines
+```
+
+- The line shown on the preparing screen while a step is asked again (Task 3) becomes "Rewriting your roles and
+  checking each line…" / "Rescriu conținutul rolurilor și verific fiecare rând…". Nothing else changes.
+
+**Acceptance test:** `enrich-path.test.tsx`: the busy test finds the new English line, and no text on the screen says
+"busy".

@@ -487,11 +487,13 @@ describe("the short path", () => {
       expect(api.reportFailure).toHaveBeenCalledWith("check-changes", "r1", expect.anything());
     });
 
-    it("a step the busy AI service could not answer yet is asked again: the screen says to wait, nothing fails", async () => {
+    it("a step the busy AI service could not answer yet is asked again: the screen shows the work going on, nothing fails", async () => {
       api.improveBullet.mockRejectedValueOnce(new ApiClientError(503, "ai_busy", "busy"));
       const actions: CvAction[] = [];
       await toPrepared((a) => actions.push(a));
-      expect(await screen.findByText("The AI service is busy right now. Wait a little: I'm bringing everything.")).toBeInTheDocument();
+      expect(await screen.findByText("Rewriting your roles and checking each line…")).toBeInTheDocument();
+      // It looks like work going on: nothing says the AI is busy.
+      expect(screen.queryByText(/busy/i)).toBeNull();
       // Asked again after the 2 s pause.
       await screen.findByRole("button", { name: "Looks good" }, { timeout: 5000 });
       await approve();
