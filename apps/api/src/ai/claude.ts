@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
 import type { Provider, UserPart } from "./call-model.ts";
+import type { StreamAttempt } from "./stream-model.ts";
 
 /*
  * Claude, through Anthropic's own library. Only the transport lives here: what is sent, and what a failure means.
@@ -39,8 +40,16 @@ export type ClaudeAsk = {
 };
 
 function client(provider: Provider, fetchFn: typeof fetch, timeoutMs: number): Anthropic {
-  // The app's own loop retries and logs every attempt, so the library must not retry underneath it.
-  return new Anthropic({ apiKey: provider.apiKey, baseURL: provider.url, fetch: fetchFn, maxRetries: 0, timeout: timeoutMs });
+  return new Anthropic({
+    apiKey: provider.apiKey,
+    baseURL: provider.url,
+    fetch: fetchFn,
+    // The app's own loop retries and logs every attempt, so the library must not retry underneath it.
+    maxRetries: 0,
+    timeout: timeoutMs,
+    // The library can print a piece of an answer it fails to read. Nothing of a CV may reach the server's log.
+    logLevel: "off",
+  });
 }
 
 /** The user message as Claude takes it. A file goes first: Claude reads a document best before the question about it. */
@@ -117,4 +126,76 @@ export async function askClaude(ask: ClaudeAsk): Promise<ClaudeAnswer> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+export type ClaudeStreamAsk = {
+  provider: Provider;
+  fetch: typeof fetch;
+  system: string;
+  user: string;
+  maxOutputTokens: number;
+  /** Ends the request: the caller's own abort, or the reading loop letting go. */
+  signal: AbortSignal;
+  /** How long Claude has to start answering. The reading loop keeps the deadlines after that. */
+  timeoutMs: number;
+};
+
+/** A failed stream attempt on Claude. The message is a status or a fixed phrase, so it is safe to log. */
+export class ClaudeFailure extends Error {}
+
+/** What a thrown error means for a stream attempt. */
+function streamFailure(err: unknown, timeoutMs: number): ClaudeFailure {
+  if (err instanceof ClaudeFailure) return err;
+  if (err instanceof Anthropic.APIUserAbortError) return new ClaudeFailure("aborted");
+  if (err instanceof Anthropic.APIConnectionTimeoutError) return new ClaudeFailure(`timeout after ${timeoutMs} ms`);
+  if (err instanceof Anthropic.APIConnectionError) return new ClaudeFailure("network error");
+  // An error sent inside the stream (Claude overloaded half-way, for example) carries no HTTP status.
+  if (err instanceof Anthropic.APIError) return new ClaudeFailure(typeof err.status === "number" ? `HTTP ${err.status}` : "provider error");
+  return new ClaudeFailure("network error");
+}
+
+/**
+ * The text of one streamed answer from Claude, chunk by chunk. Thinking is not text and is not yielded.
+ * Records the token counts on `attempt` as they arrive. Throws ClaudeFailure when the answer fails or does not
+ * end as a finished answer; stream-model.ts decides what that means for the reader.
+ */
+export async function* claudeChunks(ask: ClaudeStreamAsk, attempt: StreamAttempt): AsyncGenerator<string, void, undefined> {
+  let stop: string | null = null;
+  let yielded = false;
+  try {
+    const stream = await client(ask.provider, ask.fetch, ask.timeoutMs).beta.messages.create(
+      {
+        model: ask.provider.model,
+        max_tokens: ask.maxOutputTokens + THINKING_ROOM,
+        system: ask.system,
+        messages: [{ role: "user", content: ask.user }],
+        output_config: { effort: EFFORT },
+        betas: [FALLBACK_BETA],
+        fallbacks: "default",
+        stream: true,
+      },
+      { signal: ask.signal },
+    );
+    for await (const event of stream) {
+      if (event.type === "message_start") {
+        attempt.inputTokens = event.message.usage.input_tokens;
+      } else if (event.type === "message_delta") {
+        // After a hand-over to a fallback model, the last count is the one of the model that answered.
+        if (event.usage.input_tokens != null) attempt.inputTokens = event.usage.input_tokens;
+        attempt.outputTokens = event.usage.output_tokens;
+        stop = event.delta.stop_reason;
+      } else if (event.type === "content_block_delta" && event.delta.type === "text_delta" && event.delta.text !== "") {
+        yielded = true;
+        yield event.delta.text;
+      }
+    }
+  } catch (err) {
+    throw streamFailure(err, ask.timeoutMs);
+  }
+  // A declined answer is a normal end of the stream: why it stopped says what it was.
+  if (stop === "refusal") throw new ClaudeFailure("refused by the model");
+  if (stop === "max_tokens") throw new ClaudeFailure("output cut off at the length limit");
+  if (stop === null) throw new ClaudeFailure("stream ended early");
+  if (stop !== "end_turn" && stop !== "stop_sequence") throw new ClaudeFailure(`stopped by the provider: ${stop}`);
+  if (!yielded) throw new ClaudeFailure("no text in the answer");
 }
