@@ -1,0 +1,25 @@
+# Progress: Claude as a third AI provider (2026-12-04)
+
+## Task 1: Claude answers the JSON calls — done
+session: Îmbunătățește fluxul îmbogățire–adaptare–editare · builder: claude
+commit: c1ea99b6 (base b7a5e1ee) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+ruling: the acceptance test says the key is sent as a bearer token, not `x-api-key`: that is how version 1.17.0 of the library sends it (read in its source, then confirmed against the real service with a made-up key).
+open: none (the review's one low note, that streamed calls would still post a chat body to Claude, was closed by Task 2)
+
+## Task 2: Claude streams text — done
+session: Îmbunătățește fluxul îmbogățire–adaptare–editare · builder: claude
+commit: 4fcf5aa5 (base c1ea99b6) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+ruling: `claudeChunks` reads the raw stream of `beta.messages.create({ stream: true })`, not the library's `stream()` helper: the helper's reader can drop an error that arrives between two reads, which would turn a broken stream into a finished one.
+open: none
+
+## Task 3: Settings, docs, and a check with a real key — done
+session: Îmbunătățește fluxul îmbogățire–adaptare–editare · builder: claude
+commit: 7f301eab (base 4fcf5aa5) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: the four-call check (`npm run eval:claude -w apps/api`) has not run with a real key. With a made-up key it reached Claude's service and reported `HTTP 401` for each step, so the request path and the report are proven; nothing else is.
+
+## End of part
+Whole-branch review (Opus high): pass, no findings.
+Cost: review agents 4 (3 Sonnet, 1 Opus for the branch); guard denials 0; no Codex. Real-AI calls: 0 that Claude answered (4 refused for the made-up key).
+Tests: api 1166 (+4 skipped), web 1335, shared and extension unchanged, all pass; lint, typecheck and the Worker build clean. Bundle 1,327 KiB gzip (was 1,125).
+Auth, RLS, migrations: none touched. Three new optional settings on the server (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_MODEL_STRONG`); without the first two Claude is not in the list.
+Not done, waiting on the owner's key: whether the fallback header and the largest answer format are accepted, speed against the 45 s and 20 s limits, how prompts tuned on `gpt-5.4-mini` read on Claude. The whole-role trial's trace reads chat-completions bodies and records nothing on Claude.
