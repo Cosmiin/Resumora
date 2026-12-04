@@ -25,8 +25,25 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 export type ClaudeAnswer =
   | { ok: true; text: string; inputTokens?: number; outputTokens?: number }
   | ClaudeFailed;
-/** `reason` goes into the log: a status or a fixed phrase, never Claude's own message (it can echo the prompt). */
-type ClaudeFailed = { ok: false; reason: string; retry: boolean; tooLong?: boolean; inputRejected?: boolean };
+/**
+ * `reason` goes into the log: a status or a fixed phrase, never Claude's own message (it can echo the prompt).
+ * `rateLimited`: refused for Claude's rate limit, worth asking again after a wait; `retryAfterMs` is the wait Claude
+ * named, when it named one.
+ */
+type ClaudeFailed = {
+  ok: false; reason: string; retry: boolean; tooLong?: boolean; inputRejected?: boolean; rateLimited?: boolean; retryAfterMs?: number;
+};
+
+/**
+ * Whether a refusal is Claude's rate limit, and the wait it named. A new account meets the ramp limit: a burst of
+ * requests is refused until the account's usage has grown into it. A 429 with this code is the monthly spend cap
+ * instead, which no wait lifts.
+ */
+function rateLimit(err: InstanceType<typeof Anthropic.APIError>): { rateLimited: boolean; retryAfterMs?: number } {
+  if (err.status !== 429 || err.errorCode === "enforced_spend_limit_reached") return { rateLimited: false };
+  const seconds = Number(err.headers?.get("retry-after"));
+  return seconds > 0 ? { rateLimited: true, retryAfterMs: seconds * 1000 } : { rateLimited: true };
+}
 
 export type ClaudeAsk = {
   provider: Provider;
@@ -72,14 +89,15 @@ function failed(err: unknown, timeoutMs: number, hasFile: boolean): ClaudeFailed
   if (err instanceof Anthropic.APIConnectionError) return { ok: false, reason: "network error", retry: true };
   if (err instanceof Anthropic.APIError && typeof err.status === "number") {
     const status = err.status;
-    // A 429 with this code is the account's monthly spend cap, not a busy moment: asking again cannot help.
-    const spendCap = err.errorCode === "enforced_spend_limit_reached";
+    const limit = rateLimit(err);
     return {
       ok: false,
       reason: `HTTP ${status}`,
-      retry: (status === 429 && !spendCap) || status >= 500,
+      // The spend cap is a 429 too, but asking again cannot help with it.
+      retry: limit.rateLimited || status >= 500,
       // The same request without a file is answered all day, so a refused request that carries one is about the file.
       inputRejected: hasFile && (status === 400 || status === 413),
+      ...limit,
     };
   }
   return { ok: false, reason: "request failed", retry: false };
@@ -168,8 +186,15 @@ export type ClaudeStreamAsk = {
   timeoutMs: number;
 };
 
-/** A failed stream attempt on Claude. The message is a status or a fixed phrase, so it is safe to log. */
-export class ClaudeFailure extends Error {}
+/**
+ * A failed stream attempt on Claude. The message is a status or a fixed phrase, so it is safe to log.
+ * `rateLimited` and `retryAfterMs` say the stream was refused for Claude's rate limit before it started (see rateLimit).
+ */
+export class ClaudeFailure extends Error {
+  constructor(message: string, readonly rateLimited = false, readonly retryAfterMs?: number) {
+    super(message);
+  }
+}
 
 /** What a thrown error means for a stream attempt. */
 function streamFailure(err: unknown, timeoutMs: number): ClaudeFailure {
@@ -177,8 +202,12 @@ function streamFailure(err: unknown, timeoutMs: number): ClaudeFailure {
   if (err instanceof Anthropic.APIUserAbortError) return new ClaudeFailure("aborted");
   if (err instanceof Anthropic.APIConnectionTimeoutError) return new ClaudeFailure(`timeout after ${timeoutMs} ms`);
   if (err instanceof Anthropic.APIConnectionError) return new ClaudeFailure("network error");
-  // An error sent inside the stream (Claude overloaded half-way, for example) carries no HTTP status.
-  if (err instanceof Anthropic.APIError) return new ClaudeFailure(typeof err.status === "number" ? `HTTP ${err.status}` : "provider error");
+  if (err instanceof Anthropic.APIError) {
+    // An error sent inside the stream (Claude overloaded half-way, for example) carries no HTTP status.
+    if (typeof err.status !== "number") return new ClaudeFailure("provider error");
+    const limit = rateLimit(err);
+    return new ClaudeFailure(`HTTP ${err.status}`, limit.rateLimited, limit.retryAfterMs);
+  }
   return new ClaudeFailure("network error");
 }
 

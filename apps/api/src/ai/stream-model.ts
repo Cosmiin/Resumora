@@ -1,4 +1,6 @@
-import { AiUnavailableError, providerRequestFields, type AiCallLog, type ModelDeps, type Provider } from "./call-model.ts";
+import {
+  AiUnavailableError, defaultSleep, providerRequestFields, rateLimitPause, type AiCallLog, type ModelDeps, type Provider,
+} from "./call-model.ts";
 import { ClaudeFailure, claudeChunks } from "./claude.ts";
 
 const FIRST_CHUNK_TIMEOUT_MS = 20_000;
@@ -66,60 +68,74 @@ export async function* streamModel(deps: ModelDeps, req: StreamRequest): AsyncGe
   const gapMs = Math.min(GAP_TIMEOUT_MS, firstMs);
 
   for (const provider of deps.providers) {
-    if (req.signal?.aborted) return;
-    const started = Date.now();
-    let logged = false;
-    const log = async (entry: Partial<AiCallLog> & Pick<AiCallLog, "status">) => {
-      logged = true;
-      await deps
-        .logCall({ userId: req.userId, task: req.task, provider: provider.name, model: provider.model, durationMs: Date.now() - started, ...entry })
-        .catch((err: unknown) => console.error(JSON.stringify({ msg: "ai_calls log failed", error: String(err) })));
-    };
+    const first = Date.now();
+    // Claude may be asked again on the same provider: after its rate limit, before any text was sent on.
+    for (;;) {
+      if (req.signal?.aborted) return;
+      const started = Date.now();
+      let logged = false;
+      const log = async (entry: Partial<AiCallLog> & Pick<AiCallLog, "status">) => {
+        logged = true;
+        await deps
+          .logCall({ userId: req.userId, task: req.task, provider: provider.name, model: provider.model, durationMs: Date.now() - started, ...entry })
+          .catch((err: unknown) => console.error(JSON.stringify({ msg: "ai_calls log failed", error: String(err) })));
+      };
 
-    const own = new AbortController();
-    const signal = req.signal ? AbortSignal.any([req.signal, own.signal]) : own.signal;
-    const abort = onAbort(req.signal);
-    const attempt: StreamAttempt = {};
-    // Nothing is sent until the first chunk is asked for.
-    const chunks =
-      provider.name === "anthropic"
-        ? claudeChunks(
-            { provider, fetch: deps.fetch, system: req.system, user: req.user, maxOutputTokens: req.maxOutputTokens, signal, timeoutMs: firstMs },
-            attempt,
-          )
-        : chatChunks(deps, provider, req, signal, attempt);
-    let yielded = false;
+      const own = new AbortController();
+      const signal = req.signal ? AbortSignal.any([req.signal, own.signal]) : own.signal;
+      const abort = onAbort(req.signal);
+      const attempt: StreamAttempt = {};
+      // Nothing is sent until the first chunk is asked for.
+      const chunks =
+        provider.name === "anthropic"
+          ? claudeChunks(
+              { provider, fetch: deps.fetch, system: req.system, user: req.user, maxOutputTokens: req.maxOutputTokens, signal, timeoutMs: firstMs },
+              attempt,
+            )
+          : chatChunks(deps, provider, req, signal, attempt);
+      let yielded = false;
+      /** After Claude's rate limit: how long to wait before asking Claude again. Zero moves on to the next provider. */
+      let pause = 0;
 
-    try {
-      // Keep-alive comments and thinking don't count: the deadline moves only when real text arrives.
-      // Before the first text it is one fixed deadline for the whole attempt.
-      let deadline = started + firstMs;
-      for (;;) {
-        const next = await Promise.race([within(chunks.next(), Math.max(0, deadline - Date.now())), abort.promise]);
-        if (next.done) break;
-        yielded = true;
-        yield next.value;
-        // Measured from when reading resumes, so a slow reader doesn't eat into the gap.
-        deadline = Date.now() + gapMs;
-      }
+      try {
+        // Keep-alive comments and thinking don't count: the deadline moves only when real text arrives.
+        // Before the first text it is one fixed deadline for the whole attempt.
+        let deadline = started + firstMs;
+        for (;;) {
+          const next = await Promise.race([within(chunks.next(), Math.max(0, deadline - Date.now())), abort.promise]);
+          if (next.done) break;
+          yielded = true;
+          yield next.value;
+          // Measured from when reading resumes, so a slow reader doesn't eat into the gap.
+          deadline = Date.now() + gapMs;
+        }
 
-      await log({ status: "ok", inputTokens: attempt.inputTokens, outputTokens: attempt.outputTokens });
-      return;
-    } catch (err) {
-      if (req.signal?.aborted) {
-        await log({ status: "error", error: "aborted", inputTokens: attempt.inputTokens, outputTokens: attempt.outputTokens });
+        await log({ status: "ok", inputTokens: attempt.inputTokens, outputTokens: attempt.outputTokens });
         return;
+      } catch (err) {
+        if (req.signal?.aborted) {
+          await log({ status: "error", error: "aborted", inputTokens: attempt.inputTokens, outputTokens: attempt.outputTokens });
+          return;
+        }
+        await log({ status: "error", error: err instanceof StreamFailure || err instanceof ClaudeFailure ? err.message : "network error" });
+        if (yielded) throw new AiStreamBrokenError();
+        if (err instanceof ClaudeFailure && err.rateLimited) {
+          // A burst from a new account meets Claude's ramp limit: wait as Claude asks, within the first-text limit
+          // counted from Claude's first try. Each new try gets its own first-text deadline.
+          const wait = rateLimitPause(err.retryAfterMs);
+          if (Date.now() + wait - first < firstMs) pause = wait;
+        }
+      } finally {
+        abort.stop();
+        attempt.cancel?.();
+        own.abort();
+        // Not awaited: a read that ignores the abort would hold the generator, and this function with it.
+        void chunks.return(undefined).catch(() => {});
+        // The consumer stopped reading before the end.
+        if (!logged) await log({ status: "error", error: "stopped by the reader" });
       }
-      await log({ status: "error", error: err instanceof StreamFailure || err instanceof ClaudeFailure ? err.message : "network error" });
-      if (yielded) throw new AiStreamBrokenError();
-    } finally {
-      abort.stop();
-      attempt.cancel?.();
-      own.abort();
-      // Not awaited: a read that ignores the abort would hold the generator, and this function with it.
-      void chunks.return(undefined).catch(() => {});
-      // The consumer stopped reading before the end.
-      if (!logged) await log({ status: "error", error: "stopped by the reader" });
+      if (!pause) break;
+      await (deps.sleep ?? defaultSleep)(pause);
     }
   }
   throw new AiUnavailableError();

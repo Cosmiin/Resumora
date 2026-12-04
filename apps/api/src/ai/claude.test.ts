@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   AiInputRejectedError, AiOutputTooLongError, AiUnavailableError, callModel, type AiCallLog, type ModelDeps, type UserPart,
@@ -429,5 +429,106 @@ describe("streamModel with Claude", () => {
     expect(got).toEqual(["one"]);
     expect(calls).toHaveLength(1);
     expect(logs).toEqual([expect.objectContaining({ provider: "anthropic", status: "error", error: "aborted" })]);
+  });
+});
+
+/** Claude's rate limit: a 429 that is not the spend cap, with the wait Claude names when there is one. */
+const limited = (retryAfter?: string) =>
+  new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: `limit near: ${USER}` } }), {
+    status: 429,
+    headers: { "content-type": "application/json", ...(retryAfter ? { "retry-after": retryAfter } : {}) },
+  });
+
+/** A sleep that moves the clock on, so the waiting can run out of time in a test that takes no time. */
+function clockSleep() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const waits: number[] = [];
+  const sleep = async (ms: number) => {
+    waits.push(ms);
+    vi.setSystemTime(Date.now() + ms);
+  };
+  return { waits, sleep };
+}
+
+describe("Claude's rate limit", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("waits as long as Claude asks, a little more at random, and asks again until it answers", async () => {
+    const { waits, sleep } = clockSleep();
+    const { fetch, calls } = fakeFetch(limited("3"), limited("3"), limited("3"), ok({ answer: "at last" }));
+    const { d, logs } = deps(fetch, [claude], { sleep });
+    await expect(callModel(d, request)).resolves.toEqual({ answer: "at last" });
+
+    expect(calls).toHaveLength(4);
+    expect(waits).toHaveLength(3);
+    for (const ms of waits) {
+      expect(ms).toBeGreaterThanOrEqual(3000);
+      expect(ms).toBeLessThanOrEqual(3750);
+    }
+    expect(logs.map((l) => [l.status, l.error])).toEqual([
+      ["error", "HTTP 429"], ["error", "HTTP 429"], ["error", "HTTP 429"], ["ok", undefined],
+    ]);
+    expect(JSON.stringify(logs)).not.toContain("private CV text");
+  });
+
+  it("waits the app's usual pause when Claude names no wait", async () => {
+    const { waits, sleep } = clockSleep();
+    const { fetch } = fakeFetch(limited(), ok({ answer: "yes" }));
+    await expect(callModel(deps(fetch, [claude], { sleep }).d, request)).resolves.toEqual({ answer: "yes" });
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(2000);
+    expect(waits[0]).toBeLessThanOrEqual(2500);
+  });
+
+  it("does not wait for the monthly spend cap", async () => {
+    const { waits, sleep } = clockSleep();
+    const { fetch, calls } = fakeFetch(failure(429, "rate_limit_error", { error_code: "enforced_spend_limit_reached" }), ok({ answer: "never" }));
+    await expect(callModel(deps(fetch, [claude], { sleep }).d, request)).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it("stops asking when the next wait would end past the call's time limit", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { waits, sleep } = clockSleep();
+    const { fetch, calls } = fakeFetch(limited("3"), limited("3"), limited("3"), limited("3"), ok({ answer: "too late" }));
+    const { d, logs } = deps(fetch, [claude], { sleep, timeoutMs: 10_000 });
+    await expect(callModel(d, request)).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(waits).toEqual([3000, 3000, 3000]);
+    expect(calls).toHaveLength(4);
+    expect(logs).toHaveLength(4);
+  });
+
+  it("still asks only once more after a server error", async () => {
+    const { waits, sleep } = clockSleep();
+    const { fetch, calls } = fakeFetch(failure(500, "api_error"), failure(500, "api_error"), ok({ answer: "never" }));
+    await expect(callModel(deps(fetch, [claude], { sleep }).d, request)).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(calls).toHaveLength(2);
+    expect(waits).toEqual([]);
+  });
+
+  it("waits and asks again when a stream is refused before any text", async () => {
+    const { waits, sleep } = clockSleep();
+    const { fetch, calls } = fakeFetch(limited("1"), sse([start, ...textBlock(0, "Hi ", "there"), ...end("end_turn")]));
+    const { d, logs } = deps(fetch, [claude], { sleep });
+    expect(await collect(streamModel(d, streamRequest))).toEqual(["Hi ", "there"]);
+    expect(calls).toHaveLength(2);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(1000);
+    expect(waits[0]).toBeLessThanOrEqual(1250);
+    expect(logs.map((l) => [l.status, l.error])).toEqual([["error", "HTTP 429"], ["ok", undefined]]);
+  });
+
+  it("gives up on a stream when the waits would pass the first-text limit", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const { waits, sleep } = clockSleep();
+    const { fetch, calls } = fakeFetch(limited("8"), limited("8"), limited("8"), sse([start, ...textBlock(0, "late"), ...end("end_turn")]));
+    const { d } = deps(fetch, [claude], { sleep, timeoutMs: 20_000 });
+    await expect(collect(streamModel(d, streamRequest))).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(waits).toEqual([8000, 8000]);
+    expect(calls).toHaveLength(3);
   });
 });
