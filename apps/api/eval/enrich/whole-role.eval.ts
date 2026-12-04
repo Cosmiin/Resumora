@@ -18,7 +18,8 @@ import {
   CLEAR_AT, ExperienceSchema, ROLE_LINES_MAX, applyChanges, emptyCv, fingerprint, needsOrder, numbersIn,
   type Change, type Experience, type Locale,
 } from "@resumora/shared";
-import { providersFromEnv, type AiCallLog, type ModelDeps } from "../../src/ai/call-model.ts";
+import type { AiCallLog, ModelDeps } from "../../src/ai/call-model.ts";
+import { evalProviders } from "../providers.ts";
 import { memoryCvRepo } from "../../src/cv/memory-repo.ts";
 import { brainDump } from "../../src/enrich/brain-dump.ts";
 import { checkChanges } from "../../src/enrich/check-changes.ts";
@@ -30,7 +31,6 @@ import { wholeRole } from "../../src/enrich/whole-role.ts";
 import { WHOLE_ROLE_CASES, type WholeRoleCase } from "./cases.ts";
 
 const OUT = join(import.meta.dirname, "../../node_modules/.cache/eval/whole-role-last.txt");
-const envPick = (k: string) => process.env[k] ?? "";
 const squash = (text: string) => text.trim().replace(/\s+/g, " ");
 const texts = (role: Experience) => role.bullets.map((b) => b.text.trim()).filter((text) => text !== "");
 
@@ -255,10 +255,7 @@ it("the whole-role step on sample roles", async () => {
   const calls: AiCallLog[] = [];
   const tries: Try[] = [];
   const model: ModelDeps = {
-    providers: providersFromEnv({
-      OPENROUTER_API_KEY: envPick("OPENROUTER_API_KEY"), OPENROUTER_MODEL: envPick("OPENROUTER_MODEL"),
-      OPENAI_API_KEY: envPick("OPENAI_API_KEY"), OPENAI_MODEL: envPick("OPENAI_MODEL"),
-    }),
+    providers: evalProviders(),
     fetch: tracing(tries),
     logCall: async (entry: AiCallLog) => void calls.push(entry),
   };

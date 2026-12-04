@@ -7,7 +7,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { BRAIN_DUMP_QUESTION, ModelScoreSchema, buildRoleResult, emptyCv, fingerprint, hasUnknownNumber, isAllowedOption, type Grade, type Experience } from "@resumora/shared";
-import { callModel, providersFromEnv, type AiCallLog, type ModelDeps } from "../../src/ai/call-model.ts";
+import { callModel, type AiCallLog, type ModelDeps } from "../../src/ai/call-model.ts";
+import { PRICES, evalProviders } from "../providers.ts";
 import { memoryCvRepo } from "../../src/cv/memory-repo.ts";
 import { brainDump } from "../../src/enrich/brain-dump.ts";
 import { improveBullet } from "../../src/enrich/improve.ts";
@@ -18,28 +19,17 @@ import { scoreRole } from "../../src/enrich/score.ts";
 import { DUMP_CASES, IMPROVE_CASES, SCORE_CASES, type DumpCase, type ImproveCase, type ScoreCase } from "./cases.ts";
 
 const OUT = join(import.meta.dirname, "../../node_modules/.cache/eval/enrich-last.json");
-/** USD per token, from openrouter.ai/api/v1/models on 2026-11-04 (same table as the import eval). */
-const PRICES: Record<string, { input: number; output: number }> = {
-  "openrouter:google/gemini-3.1-flash-lite": { input: 0.00000025, output: 0.0000015 },
-  "openai:gpt-5.4-mini": { input: 0.00000075, output: 0.0000045 },
-};
 const MIN_GRADE_AGREEMENT = 0.9;
 const GRADES: Grade[] = ["missing", "partial", "specific"];
 const DIMENSIONS = ["contribution", "clarity", "specificity", "impact"] as const;
 
-const envPick = (k: string) => process.env[k] ?? "";
 const pad = (s: string | number, n: number) => String(s).padEnd(n);
 const usd = (n: number) => `$${n.toFixed(4)}`;
 const within1 = (a: Grade, b: Grade) => Math.abs(GRADES.indexOf(a) - GRADES.indexOf(b)) <= 1;
 
 function makeModel(calls: AiCallLog[]): ModelDeps {
   return {
-    providers: providersFromEnv({
-      OPENROUTER_API_KEY: envPick("OPENROUTER_API_KEY"),
-      OPENROUTER_MODEL: envPick("OPENROUTER_MODEL"),
-      OPENAI_API_KEY: envPick("OPENAI_API_KEY"),
-      OPENAI_MODEL: envPick("OPENAI_MODEL"),
-    }),
+    providers: evalProviders(),
     fetch,
     logCall: async (entry: AiCallLog) => void calls.push(entry),
   };

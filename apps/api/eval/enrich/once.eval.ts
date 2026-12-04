@@ -8,7 +8,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { emptyCv, fingerprint, type Experience, type Note } from "@resumora/shared";
-import { providersFromEnv, type AiCallLog, type ModelDeps } from "../../src/ai/call-model.ts";
+import type { AiCallLog, ModelDeps } from "../../src/ai/call-model.ts";
+import { evalProviders } from "../providers.ts";
 import { memoryCvRepo } from "../../src/cv/memory-repo.ts";
 import { improveBullet } from "../../src/enrich/improve.ts";
 import { memoryInsightsRepo } from "../../src/enrich/memory-repo.ts";
@@ -18,7 +19,6 @@ const TAGGED = process.env.EVAL_TAGGED !== "0";
 const PLACE = process.env.EVAL_PLACE !== "0";
 /** The report is also saved here (the test runner may hide what a test prints). */
 const OUT = join(import.meta.dirname, `../../node_modules/.cache/eval/once-${TAGGED ? "tagged" : "untagged"}.txt`);
-const envPick = (k: string) => process.env[k] ?? "";
 const ASKED_AT = "2026-11-27T10:00:00.000Z";
 const about = (tag: object) => (TAGGED ? tag : {});
 const note = (id: string, question: string, answer: string, tag: object): Note =>
@@ -56,10 +56,7 @@ const FACTS: { name: string; pattern: RegExp; home: string | null }[] = [
 it("one answer lands once", async () => {
   const calls: AiCallLog[] = [];
   const model: ModelDeps = {
-    providers: providersFromEnv({
-      OPENROUTER_API_KEY: envPick("OPENROUTER_API_KEY"), OPENROUTER_MODEL: envPick("OPENROUTER_MODEL"),
-      OPENAI_API_KEY: envPick("OPENAI_API_KEY"), OPENAI_MODEL: envPick("OPENAI_MODEL"),
-    }),
+    providers: evalProviders(),
     fetch,
     logCall: async (entry: AiCallLog) => void calls.push(entry),
   };

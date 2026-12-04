@@ -30,6 +30,7 @@ Import reads the uploaded PDF or Word file and uses AI to organize it. Add to `a
 
 - `SUPABASE_SERVICE_ROLE_KEY`: the service role key from `supabase status` (used only by the import worker).
 - `OPENROUTER_API_KEY` + `OPENROUTER_MODEL`, and/or `OPENAI_API_KEY` + `OPENAI_MODEL`. OpenRouter is tried first and OpenAI if it fails. Pick models that support structured output (JSON schema).
+- Optional: `ANTHROPIC_API_KEY` + `ANTHROPIC_MODEL` (for example `claude-opus-5-5`). Claude is tried last, when the other two cannot answer. The key is an API key from the Claude Console; `npm run eval:claude -w apps/api` makes four real calls to check that Claude accepts what the app sends.
 
 After pulling a change to the CV format, run `npm run db:reset` (local data is test data until launch).
 

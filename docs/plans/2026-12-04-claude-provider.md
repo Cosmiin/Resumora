@@ -102,20 +102,29 @@ deadline after it, a failure before the first text moves to the next provider, a
 ## Task 3: Settings, docs, and a check with a real key
 
 ```
-files: apps/api/.dev.vars.example, README.md, AGENTS.md, apps/api/eval/enrich/once.eval.ts, apps/api/eval/enrich/repeat-rule.eval.ts, apps/api/eval/enrich/run.eval.ts, apps/api/eval/enrich/score-lines.eval.ts, apps/api/eval/enrich/whole-role.eval.ts, apps/api/eval/golden/run.eval.ts, apps/api/eval/import/run.eval.ts, apps/api/eval/jobs/run.eval.ts, apps/api/eval/review/score-probe.eval.ts, apps/api/eval/tailor/*.eval.ts
-new_files: apps/api/scripts/check-claude.ts
-size: 140 lines
+files: apps/api/.dev.vars.example, README.md, AGENTS.md, apps/api/package.json, apps/api/eval/enrich/once.eval.ts, apps/api/eval/enrich/repeat-rule.eval.ts, apps/api/eval/enrich/run.eval.ts, apps/api/eval/enrich/score-lines.eval.ts, apps/api/eval/enrich/whole-role.eval.ts, apps/api/eval/golden/run.eval.ts, apps/api/eval/import/run.eval.ts, apps/api/eval/jobs/run.eval.ts, apps/api/eval/review/score-probe.eval.ts, apps/api/eval/review/trial.eval.ts, apps/api/eval/tailor/run.eval.ts, apps/api/eval/tailor/run.ts
+new_files: apps/api/eval/providers.ts, apps/api/eval/claude/check.eval.ts
+size: 200 lines
 ```
 
-**Goal:** the three `ANTHROPIC_*` names are documented where the other six are; the trial scripts pass them on, so a
-trial can run on Claude; one script proves the real service accepts what the app sends.
+**Goal:** the three `ANTHROPIC_*` names are documented where the other six are; a trial can run on Claude; one check
+proves the real service accepts what the app sends.
 
-- `check-claude.ts <path to .dev.vars>` makes four real calls through `callModel` / `streamModel` with only the Claude
-  provider: a small JSON answer, the largest schema (`ImportDraftSchema`) on a one-line CV text, a PDF, a streamed
-  sentence. It prints pass or the logged reason for each, the time and the tokens. It never prints a key.
+- `eval/providers.ts`: `evalProviders()` is the app's own provider list from the trial's environment, in place of the
+  eleven copies of that call in the trial files. `EVAL_PROVIDER=anthropic` (a comma-separated list of names) narrows it,
+  so a trial can measure Claude on its own while the other two have credit. The three copies of the price table become
+  one, `PRICES`, with the three Claude models added (a trial fails a case whose model has no price).
+- `eval/claude/check.eval.ts` (`npm run eval:claude -w apps/api`) makes four real calls through `callModel` /
+  `streamModel` with only the Claude provider: a small JSON answer, the largest schema (`ImportDraftSchema`, with the
+  app's own import prompt) on a short made-up CV, a PDF, a streamed sentence. It prints passed or the logged reason for
+  each (with Claude's own error text: nothing in the check is private), the time, the tokens and the cost. It never
+  prints a key. A failed call is retried once by the app's loop, so the worst case is eight calls.
 
-**Acceptance:** `npm test`, `npm run typecheck`, `npm run lint` and `npm run build -w apps/api` pass. The check script
-is run once the owner has put a key in place (four calls).
+**Known gap:** the whole-role trial's trace (`tracing` in `eval/enrich/whole-role.eval.ts`) reads chat-completions
+bodies, so on Claude it records no tries. To adapt when that trial is next run on Claude.
+
+**Acceptance:** `npm test`, `npm run typecheck`, `npm run lint` and `npm run build -w apps/api` pass. The check is run
+once the owner has put a key in place.
 
 ## Not in this change
 

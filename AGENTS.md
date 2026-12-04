@@ -9,7 +9,7 @@ Design: `docs/superpowers/specs/2026-11-04-rebuild-design.md`. Current plan: `do
 - `apps/web` — React 19 + Vite SPA on :5173 (React Router, TanStack Query); proxies `/v1` to the API
 - `supabase/` — Postgres migrations, RLS, pgTAP tests; Supabase Auth + Storage
 - Import: `POST /v1/imports` stores the file in the private `cv-imports` bucket and queues it (Cloudflare Queue `resumora-imports`, simulated by `wrangler dev`). The same Worker consumes it: `apps/api/src/imports/` (text → "is this a CV?" → extraction → `toCvContent`). The **import rules** (skill groups, word-for-word copying, dates, names) live in `apps/api/src/imports/prompts.ts`.
-- AI: every model call goes through `apps/api/src/ai/call-model.ts` (OpenRouter, then OpenAI) and is logged to `ai_calls`.
+- AI: every model call goes through `apps/api/src/ai/call-model.ts` (JSON answers) or `stream-model.ts` (streamed text) and is logged to `ai_calls`. Providers are tried in order: OpenRouter, OpenAI, then Claude when it has a key. Claude is called through Anthropic's own library, in `apps/api/src/ai/claude.ts`.
 - Auth: browser signs in with supabase-js and sends `Authorization: Bearer <jwt>`; the API queries Supabase as that user (RLS)
 
 ## Run

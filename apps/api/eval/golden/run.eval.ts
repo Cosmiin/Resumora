@@ -7,16 +7,14 @@ import { execSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { providersFromEnv, type AiCallLog, type ModelDeps } from "../../src/ai/call-model.ts";
+import type { AiCallLog, ModelDeps } from "../../src/ai/call-model.ts";
+import { evalProviders } from "../providers.ts";
 import { CASES } from "./cases.ts";
 import { report, type SavedRun } from "./report.ts";
 import { runCase, withHits } from "./run.ts";
 
 const env = (key: string) => process.env[key] ?? "";
-const providers = providersFromEnv({
-  OPENROUTER_API_KEY: env("OPENROUTER_API_KEY"), OPENROUTER_MODEL: env("OPENROUTER_MODEL"), OPENROUTER_MODEL_STRONG: env("OPENROUTER_MODEL_STRONG"),
-  OPENAI_API_KEY: env("OPENAI_API_KEY"), OPENAI_MODEL: env("OPENAI_MODEL"), OPENAI_MODEL_STRONG: env("OPENAI_MODEL_STRONG"),
-});
+const providers = evalProviders();
 const realModel = (calls: AiCallLog[]): ModelDeps => ({ providers, fetch, logCall: async (entry) => {
   // A failed call says where the answer broke the schema: print it, the report only says that it failed.
   if (entry.status === "error") process.stdout.write(`  AI error in ${entry.task}: ${entry.error ?? ""}

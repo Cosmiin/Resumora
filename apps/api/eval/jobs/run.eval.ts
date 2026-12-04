@@ -4,7 +4,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { providersFromEnv, type AiCallLog, type Provider } from "../../src/ai/call-model.ts";
+import type { AiCallLog, Provider } from "../../src/ai/call-model.ts";
+import { evalProviders } from "../providers.ts";
 import { processJob } from "../../src/jobs/process.ts";
 import type { JobWork } from "../../src/jobs/repo.ts";
 
@@ -19,7 +20,6 @@ const ExpectedSchema = z.strictObject({
 });
 type Case = { id: string; work: JobWork; expected: z.infer<typeof ExpectedSchema> };
 type Row = { id: string; classificationOk: boolean; problems: string[]; calls: AiCallLog[] };
-const envPick = (key: string) => process.env[key] ?? "";
 
 function loadCases(): Case[] {
   const folders = readdirSync(CASES, { withFileTypes: true }).filter((entry) => entry.isDirectory());
@@ -97,12 +97,7 @@ describe("job extraction evaluation", { concurrent: false }, () => {
   it.skipIf(process.env.EVAL_JOBS_DRY_RUN === "1")("extracts jobs with real providers and meets the pass bar", async () => {
     // A failed dry check must prevent every provider call, including for a filtered run.
     expect(cases).toHaveLength(15);
-    const providers = providersFromEnv({
-      OPENROUTER_API_KEY: envPick("OPENROUTER_API_KEY"),
-      OPENROUTER_MODEL: envPick("OPENROUTER_MODEL"),
-      OPENAI_API_KEY: envPick("OPENAI_API_KEY"),
-      OPENAI_MODEL: envPick("OPENAI_MODEL"),
-    });
+    const providers = evalProviders();
     expect(providers.length, "Configure a provider API key and model; the dry case check passed.").toBeGreaterThan(0);
     const selected = cases.filter((c) => !process.env.EVAL_CASE || c.id.startsWith(process.env.EVAL_CASE));
     expect(selected.length, "EVAL_CASE must match a case folder.").toBeGreaterThan(0);

@@ -13,17 +13,13 @@ import {
 import type { AiCallLog, ModelDeps, Provider } from "../../src/ai/call-model.ts";
 import { createApp, type AppDeps } from "../../src/app.ts";
 import { memoryCvRepo } from "../../src/cv/memory-repo.ts";
+import { PRICES } from "../providers.ts";
 import { unknownTools } from "../../src/tailor/checks.ts";
 import { memoryJobs } from "../../src/jobs/memory-repo.ts";
 import { memoryTailorDocs, memoryTailorRepo } from "../../src/tailor/memory-repo.ts";
 import { scoreMatch } from "../../src/tailor/score.ts";
 
 export const FIXTURES = join(import.meta.dirname, "fixtures.json");
-/** USD per token, from openrouter.ai/api/v1/models on 2026-11-04 (same table as the enrich eval). */
-const PRICES: Record<string, { input: number; output: number }> = {
-  "openrouter:google/gemini-3.1-flash-lite": { input: 0.00000025, output: 0.0000015 },
-  "openai:gpt-5.4-mini": { input: 0.00000075, output: 0.0000045 },
-};
 export const LIMITS = { invented: 0, costUsd: 0.05, pages: 2, spread: 3 };
 
 const PairSchema = z.object({
