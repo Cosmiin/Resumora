@@ -28,7 +28,7 @@ const ask = { changeId: "c9", text: "What did you do for the team?", options: ["
 
 function renderEnd(over: Partial<Parameters<typeof EndStep>[0]> = {}) {
   const props = {
-    cv, scores, before: 64, held: [{ roleId: "r1", change: weak }], failed: false,
+    cv, scores, before: 64, held: [{ roleId: "r1", change: weak }], failed: [] as string[],
     onAdd: vi.fn(), onDone: vi.fn(), rolesBefore: new Map([["r1", 70], ["r2", 70]]), ...over,
   };
   render(<EndStep {...props} />);
@@ -54,7 +54,7 @@ describe("EndStep", () => {
   it("shows the skills block after the held lines when skills are given, and nothing when skills is null", async () => {
     const onAddSkills = vi.fn();
     const skills = [{ name: "Gem", group: "technicalSkills" as const, lines: [{ roleId: "r1", text: "Used Gem" }], picked: true }];
-    const { unmount } = render(<EndStep cv={cv} scores={scores} before={64} held={[{ roleId: "r1", change: weak }]} failed={false}
+    const { unmount } = render(<EndStep cv={cv} scores={scores} before={64} held={[{ roleId: "r1", change: weak }]} failed={[]}
       onAdd={vi.fn()} onDone={vi.fn()} skills={skills} onAddSkills={onAddSkills} />);
     const block = screen.getByRole("heading", { name: "Your roles show 1 skill" });
     const held = document.querySelector(".es-helds")!;
@@ -91,10 +91,21 @@ describe("EndStep", () => {
     expect(props.onAdd).toHaveBeenCalledWith("r1", { ...weak, text: "Trained 3 new clerks." });
   });
 
-  it("says when some changes could not be made", () => {
-    renderEnd({ failed: true, held: [] });
-    expect(screen.getByRole("alert")).toHaveTextContent("Some changes could not be prepared.");
+  it("names the role whose changes could not be made, says the answers are saved and what to do; Try again asks again", async () => {
+    const onRetry = vi.fn();
+    renderEnd({ failed: ["r1"], held: [], onRetry });
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveTextContent("The changes for Analyst could not be prepared this time.");
+    expect(notice).toHaveTextContent("Your answers are saved");
+    expect(notice).toHaveTextContent("If it fails again, wait a few minutes");
     expect(screen.queryByText(/Not added/)).toBeNull();
+    await userEvent.click(within(notice).getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("names every role whose changes could not be made", () => {
+    renderEnd({ failed: ["r1", "r2"], held: [], onRetry: vi.fn() });
+    expect(screen.getByRole("alert")).toHaveTextContent("The changes for Analyst and Clerk could not be prepared this time.");
   });
 
   it("shows what the round taught, from the lines' grades before and now", () => {
@@ -116,7 +127,7 @@ describe("EndStep", () => {
 
   it("offers the download only when there is somewhere to go", async () => {
     const onDownload = vi.fn();
-    const { unmount } = render(<EndStep cv={cv} scores={scores} before={64} held={[]} failed={false} onAdd={vi.fn()} onDone={vi.fn()} />);
+    const { unmount } = render(<EndStep cv={cv} scores={scores} before={64} held={[]} failed={[]} onAdd={vi.fn()} onDone={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
     unmount();
     renderEnd({ onDownload });

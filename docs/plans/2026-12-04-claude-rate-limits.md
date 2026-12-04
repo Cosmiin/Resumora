@@ -51,3 +51,32 @@ size: 140 lines
 
 - Fewer requests at once from the website, prompt caching (cache reads do not count toward the ramp limit): possible
   later steps if waits turn out long.
+
+## Task 2: Tell the person what to do when a round's changes could not be prepared
+
+**Asked by the owner (4 Dec 2026, 14:50 UTC):** "you can even make some indications to the user to understand what he
+needs to do." Reading chosen: the end screen of a round, the one place where a failure leaves no way forward ("Some
+changes could not be prepared. Your answers are saved; you can try again later."), says which roles failed and gives a
+button to try again right there. The other failure notices already sit next to a Try again button.
+
+```
+files: apps/web/src/cv/enrich/EnrichPath.tsx, apps/web/src/cv/enrich/EndStep.tsx, apps/web/src/cv/enrich/end-step.test.tsx, apps/web/src/cv/enrich/enrich-path.test.tsx, apps/web/src/i18n/en-basecv.ts, apps/web/src/i18n/ro-basecv.ts, docs/plans/2026-12-04-claude-rate-limits.md
+size: 90 lines
+```
+
+- `EnrichPath.tsx`: a round keeps the ids of the roles that failed (today a yes/no). The end screen's Try again prepares
+  only those roles again, with this round's answers (saved as notes, and still known to the round), and shows what comes
+  of them on the approval screen as usual; nothing goes onto the CV before it. The score "before" stays the one from the
+  start of the round, so the end shows the whole round's change. Lines waiting on the end screen (an answer that failed
+  to place) are still there after the retry.
+- `EndStep.tsx`: the notice names the roles (their titles, joined in the person's language) and says the answers are
+  saved and what to do: press Try again; if it fails again, wait a few minutes and try once more. A Try again button
+  sits in the notice.
+- English and Romanian texts.
+
+**Acceptance tests:**
+1. `end-step.test.tsx`: with one failed role, the notice names it, says the answers are saved, and Try again calls
+   `onRetry`; with two, both names show.
+2. `enrich-path.test.tsx`: one role's check fails, then succeeds: Try again prepares only that role (the other role's
+   check is not asked again), its changes come up for approval, and after "Looks good" they are on the CV and the end
+   shows no notice.

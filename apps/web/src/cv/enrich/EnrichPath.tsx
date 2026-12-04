@@ -80,9 +80,9 @@ const pending = (s: RoleScoreState | undefined) => !s || s.state === "scoring" |
 
 type Stage =
   | { kind: "start" } | { kind: "tools" } | { kind: "budget"; items: BudgetItem[] }
-  | { kind: "preparing" } | { kind: "review"; items: ReviewItem[]; held: HeldChange[]; failed: boolean }
-  | { kind: "facts"; items: HeldChange[]; failed: boolean } | { kind: "placing" }
-  | { kind: "end"; held: HeldChange[]; failed: boolean };
+  | { kind: "preparing" } | { kind: "review"; items: ReviewItem[]; held: HeldChange[]; failed: readonly string[] }
+  | { kind: "facts"; items: HeldChange[]; failed: readonly string[] } | { kind: "placing" }
+  | { kind: "end"; held: HeldChange[]; failed: readonly string[] };
 
 /**
  * What a role got in this round of the path. lines: line questions answered; role: a budget question about the whole
@@ -199,10 +199,13 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
    * when the questions start, one with questions when the person leaves it, the rest when the questions end. So the
    * wait at the end is only for what is still running.
    */
-  const prep = useRef<{ limit: Limiter; tasks: Map<string, Promise<void>>; items: ReviewItem[]; held: HeldChange[]; failed: boolean }>(
-    { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: false });
+  const prep = useRef<{ limit: Limiter; tasks: Map<string, Promise<void>>; items: ReviewItem[]; held: HeldChange[]; failed: string[] }>(
+    { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: [] });
+  // Lines waiting on the end screen (an answer that failed to place): still there after the end's Try again.
+  const carried = useRef<HeldChange[]>([]);
   const newRound = () => {
-    prep.current = { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: false };
+    prep.current = { limit: createLimiter(PATH_PARALLEL), tasks: new Map(), items: [], held: [], failed: [] };
+    carried.current = [];
     setRows([]);
   };
 
@@ -286,15 +289,18 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
           }
         }
       }
-      p.failed ||= roleFailed;
+      if (roleFailed) p.failed.push(roleId);
       if (prep.current === p) setRows((all) => all.map((r) => (r.id === roleId ? { ...r, state: roleFailed ? "failed" : "done" } : r)));
     })();
     p.tasks.set(roleId, task);
     return task;
   };
 
-  /** The questions are over (or there were none): every role not started yet is prepared, then the round ends. */
-  const finishRound = async () => {
+  /**
+   * The questions are over (or there were none): every role not started yet is prepared, then the round ends.
+   * only: the end's Try again, which prepares just the roles that failed, with this round's answers.
+   */
+  const finishRound = async (only?: readonly string[]) => {
     // A new round: its end waits for its own scores.
     endShown.current = false;
     setTimedOut(false);
@@ -302,7 +308,7 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
     setSkills(null);
     setStage({ kind: "preparing" });
     const p = prep.current;
-    for (const { item } of gradedItems(latest.current)) void prepareRole(item.id);
+    for (const { item } of gradedItems(latest.current)) if (!only || only.includes(item.id)) void prepareRole(item.id);
     await Promise.all(p.tasks.values());
     facts.current = { chain: Promise.resolve(), failed: [] };
     // Every changed role is shown once before anything goes onto the CV (owner, 2 Dec 2026), in the CV's order.
@@ -317,9 +323,9 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
    * question, its better version, or the line itself; then the end. The skills are asked for now, since the server
    * reads the saved CV and this round's lines are saved first. A failure shows no block (owner's call 5).
    */
-  const afterReview = (held: HeldChange[], failed: boolean) => {
+  const afterReview = (held: HeldChange[], failed: readonly string[]) => {
     const mine = round.current;
-    setStage(held.length ? { kind: "facts", items: held, failed } : { kind: "end", held: [], failed });
+    setStage(held.length ? { kind: "facts", items: held, failed } : { kind: "end", held: [...carried.current], failed });
     void waitForSave().catch(() => undefined).then(() => getSkillSuggestions())
       .then((answer) => { if (round.current === mine) setSkills(answer.suggestions); })
       .catch(() => undefined);
@@ -462,7 +468,7 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
         onDone={() => {
           // Skipped lines stay off the CV; only an answer that failed to place waits at the end, to try again.
           setStage({ kind: "placing" });
-          void facts.current.chain.then(() => setStage({ kind: "end", held: facts.current.failed, failed }));
+          void facts.current.chain.then(() => setStage({ kind: "end", held: [...facts.current.failed, ...carried.current], failed }));
         }} />,
     );
   }
@@ -501,6 +507,13 @@ export function EnrichPath({ cv, dispatch, scores, waitForSave, onClose, onDownl
   const more = budget();
   return screen(
     <EndStep cv={cv} scores={scores} before={before} rolesBefore={rolesBefore} resultsBefore={resultsBefore} held={stage.held} failed={stage.failed}
+      onRetry={() => {
+        // The score "before" stays the round's own, so the end shows the whole round's change.
+        const { held, failed } = stage;
+        newRound();
+        carried.current = held;
+        void finishRound(failed);
+      }}
       onDownload={onDownload}
       onAdd={(roleId, change) => {
         // Added anyway: on the CV, and the normal score runs after saving.

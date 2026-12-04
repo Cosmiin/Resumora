@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { MAX_TEXT, gradedItems, type Change, type CvContent, type HeldAsk, type RoleResult } from "@resumora/shared";
+import { getLanguage } from "../../i18n/language.ts";
 import { t } from "../../i18n/t.ts";
 import { AnswerBox, withoutOpenBlanks, type Via } from "./AnswerBox.tsx";
 import { averageScore, roleMeta, strengthWeights } from "./EnrichPath.tsx";
@@ -27,7 +28,10 @@ type Props = {
   /** Leaves for the download page. */
   onDownload?(): void;
   held: HeldChange[];
-  failed: boolean;
+  /** The roles whose changes could not be prepared in this round. */
+  failed: readonly string[];
+  /** Prepares those roles again. */
+  onRetry?(): void;
   onAdd(roleId: string, change: Change): void;
   /** Saves the answer to the held line's question, then adds the line with that fact. Rejects when it could not. */
   onAddWithFact?(roleId: string, change: Change, ask: HeldAsk, answer: string, via: Via[]): Promise<void>;
@@ -116,7 +120,7 @@ function HeldRow({ name, change, ask, onAdd, onAddWithFact }: {
  * the lines that improved most, one tip; a role that ended lower leads into more questions), and Keep editing,
  * Download or another round of questions.
  */
-export function EndStep({ cv, scores, before, rolesBefore, resultsBefore, held, failed, onAdd, onAddWithFact, onDone, onDownload, onMore, more, skills, onAddSkills }: Props) {
+export function EndStep({ cv, scores, before, rolesBefore, resultsBefore, held, failed, onRetry, onAdd, onAddWithFact, onDone, onDownload, onMore, more, skills, onAddSkills }: Props) {
   const graded = gradedItems(cv);
   const average = averageScore(new Map(graded.map(({ item }) => [item.id, scoreOf(scores.get(item.id))])), strengthWeights(cv));
   const moved = before !== null && average !== null && before !== average ? { from: before, to: average } : null;
@@ -135,7 +139,12 @@ export function EndStep({ cv, scores, before, rolesBefore, resultsBefore, held, 
         </h2>
         {moved && <span className={`rr-gain ${moved.to > moved.from ? "is-up" : "is-down"}`}>{scoreChange(moved.from, moved.to)}</span>}
       </div>
-      {failed && <p className="ui-notice ui-notice--bad" role="alert">{t("enrich.path.v2.someFailed")}</p>}
+      {failed.length > 0 && (
+        <p className="ui-notice ui-notice--bad" role="alert">
+          {t("enrich.path.v2.someFailed", { roles: new Intl.ListFormat(getLanguage(), { type: "conjunction" }).format(failed.map(nameOf)) })}{" "}
+          {onRetry && <button type="button" className="ui-btn ui-btn--sm" onClick={onRetry}>{t("enrich.path.v2.tryAgain")}</button>}
+        </p>
+      )}
       <ScoreRows idPrefix="es-role" rows={graded.map(({ item }) => ({
         id: item.id, title: item.title, meta: roleMeta(item, cv.locale), now: scoreOf(scores.get(item.id)), was: rolesBefore?.get(item.id) ?? null,
       }))} />
