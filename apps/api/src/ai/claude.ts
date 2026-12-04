@@ -85,20 +85,48 @@ function failed(err: unknown, timeoutMs: number, hasFile: boolean): ClaudeFailed
   return { ok: false, reason: "request failed", retry: false };
 }
 
+/** The instructions for a question asked without an answer format: the schema is told, since nothing enforces it. */
+const plainSystem = (system: string, schema: Record<string, unknown>): string =>
+  `${system}\n\nAnswer with one JSON object and nothing else: no words before or after it, no code fence. ` +
+  "It must match this JSON Schema. Write every property the schema lists; where it allows null and there is nothing to say, write null.\n" +
+  JSON.stringify(schema);
+
+/** The JSON object in an answer given without a format: Claude can still put a code fence or a few words around it. */
+function jsonObjectIn(text: string): string {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  return start >= 0 && end > start ? text.slice(start, end + 1) : text;
+}
+
 async function send(ask: ClaudeAsk, hasFile: boolean): Promise<ClaudeAnswer> {
   try {
+    const api = client(ask.provider, ask.fetch, ask.timeoutMs);
+    const create = (system: string, format?: { type: "json_schema"; schema: { [key: string]: unknown } }) =>
+      api.beta.messages.create({
+        model: ask.provider.model,
+        max_tokens: ask.maxOutputTokens + THINKING_ROOM,
+        system,
+        messages: [{ role: "user", content: userContent(ask.user) }],
+        output_config: format ? { effort: EFFORT, format } : { effort: EFFORT },
+        betas: [FALLBACK_BETA],
+        fallbacks: "default",
+      });
     // Moves the rules Claude's structured output does not take (lengths, patterns, ranges) into the description
     // text. The answer is still checked against the zod schema, by the caller.
     const { type, schema } = jsonSchemaOutputFormat(ask.schema as { type: "object" });
-    const message = await client(ask.provider, ask.fetch, ask.timeoutMs).beta.messages.create({
-      model: ask.provider.model,
-      max_tokens: ask.maxOutputTokens + THINKING_ROOM,
-      system: ask.system,
-      messages: [{ role: "user", content: userContent(ask.user) }],
-      output_config: { effort: EFFORT, format: { type, schema } },
-      betas: [FALLBACK_BETA],
-      fallbacks: "default",
-    });
+    let message: Anthropic.Beta.BetaMessage;
+    let plain = false;
+    try {
+      message = await create(ask.system, { type, schema });
+    } catch (err) {
+      if (!(err instanceof Anthropic.APIError && err.status === 400)) throw err;
+      // Claude compiles a format before it answers and refuses one whose compiled form is too large (the CV
+      // import's is). The limit is not published, so a format cannot be known to pass beforehand. HTTP 400 says the
+      // request was not taken as sent: ask once more without the format. A request refused for another reason is
+      // refused again, and fails below with its status.
+      plain = true;
+      message = await create(plainSystem(ask.system, ask.schema));
+    }
     // A declined request is an HTTP 200 with no usable text: look at why it stopped before reading it.
     if (message.stop_reason === "refusal") return { ok: false, reason: "refused by the model", retry: false };
     if (message.stop_reason === "max_tokens") return { ok: false, reason: "output cut off at the length limit", retry: false, tooLong: true };
@@ -107,7 +135,7 @@ async function send(ask: ClaudeAsk, hasFile: boolean): Promise<ClaudeAnswer> {
     }
     const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
     if (text === "") return { ok: false, reason: "no text in the answer", retry: true };
-    return { ok: true, text, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens };
+    return { ok: true, text: plain ? jsonObjectIn(text) : text, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens };
   } catch (err) {
     return failed(err, ask.timeoutMs, hasFile);
   }

@@ -154,7 +154,7 @@ describe("callModel with Claude", () => {
     expect(capped.calls).toHaveLength(1);
   });
 
-  it.each([[400, "invalid_request_error"], [401, "authentication_error"], [402, "billing_error"], [404, "not_found_error"]])(
+  it.each([[401, "authentication_error"], [402, "billing_error"], [404, "not_found_error"]])(
     "does not retry HTTP %i, and logs the status only",
     async (status, type) => {
       const { fetch, calls } = fakeFetch(failure(status, type), ok({ answer: "never" }));
@@ -166,6 +166,39 @@ describe("callModel with Claude", () => {
       expect(JSON.stringify(logs)).not.toContain("private CV text");
     },
   );
+
+  it("asks once more without the answer format when Claude refuses the request", async () => {
+    // Claude refuses a format whose compiled form is too large. Without one, it can wrap the JSON in words and a fence.
+    const wrapped = 'Here is the result:\n```json\n{"answer": "plain {yes}"}\n```';
+    const { fetch, calls } = fakeFetch(failure(400, "invalid_request_error"), message(wrapped));
+    const { d, logs } = deps(fetch);
+    await expect(callModel(d, request)).resolves.toEqual({ answer: "plain {yes}" });
+
+    expect(calls).toHaveLength(2);
+    const [first, second] = calls as [Call, Call];
+    expect(first.body.output_config).toMatchObject({ format: { type: "json_schema" } });
+    expect(second.body.output_config).toEqual({ effort: "low" });
+    expect(second.body).toMatchObject({ model: "cl-model", max_tokens: 8100, fallbacks: "default" });
+    expect(second.body.messages).toEqual(first.body.messages);
+    // The instructions keep the app's own text and gain the schema, in the strict form the other providers get.
+    const system = second.body.system as string;
+    expect(system.startsWith(SYSTEM)).toBe(true);
+    expect(system).toContain('"required":["answer"]');
+    expect(system).toContain('"additionalProperties":false');
+
+    // One attempt, as the app counts it: the refused request cost nothing.
+    expect(logs).toEqual([expect.objectContaining({ provider: "anthropic", status: "ok", inputTokens: 12, outputTokens: 3 })]);
+  });
+
+  it("fails with the status when Claude refuses the request with and without the format", async () => {
+    const { fetch, calls } = fakeFetch(failure(400, "invalid_request_error"), failure(400, "invalid_request_error"), ok({ answer: "never" }));
+    const { d, logs } = deps(fetch);
+    await expect(callModel(d, request)).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(calls).toHaveLength(2);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.error).toBe("HTTP 400");
+    expect(JSON.stringify(logs)).not.toContain("private CV text");
+  });
 
   it("retries an answer that is not JSON, and one that does not match the schema", async () => {
     const notJson = fakeFetch(message("Here is the answer: yes"), ok({ answer: "now json" }));
@@ -189,13 +222,16 @@ describe("callModel with Claude", () => {
 
   it("says the file could not be read when Claude refuses a request that carries one", async () => {
     const user: UserPart[] = [{ type: "pdf", filename: "cv.pdf", base64: "UERG" }, { type: "text", text: "Read it." }];
-    const withFile = fakeFetch(failure(400, "invalid_request_error"));
+    // HTTP 400 is asked once more without the answer format, so the file is refused twice before it is blamed.
+    const withFile = fakeFetch(failure(400, "invalid_request_error"), failure(400, "invalid_request_error"));
     await expect(callModel(deps(withFile.fetch).d, { ...request, user })).rejects.toBeInstanceOf(AiInputRejectedError);
+    expect(withFile.calls).toHaveLength(2);
 
     const tooLarge = fakeFetch(failure(413, "request_too_large"));
     await expect(callModel(deps(tooLarge.fetch).d, { ...request, user })).rejects.toBeInstanceOf(AiInputRejectedError);
+    expect(tooLarge.calls).toHaveLength(1);
 
-    const noFile = fakeFetch(failure(400, "invalid_request_error"));
+    const noFile = fakeFetch(failure(400, "invalid_request_error"), failure(400, "invalid_request_error"));
     await expect(callModel(deps(noFile.fetch).d, request)).rejects.toBeInstanceOf(AiUnavailableError);
   });
 

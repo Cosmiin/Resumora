@@ -126,6 +126,40 @@ bodies, so on Claude it records no tries. To adapt when that trial is next run o
 **Acceptance:** `npm test`, `npm run typecheck`, `npm run lint` and `npm run build -w apps/api` pass. The check is run
 once the owner has put a key in place.
 
+## Task 4: An answer format Claude refuses
+
+```
+files: apps/api/src/ai/claude.ts, apps/api/src/ai/claude.test.ts, apps/api/eval/claude/check.eval.ts, docs/plans/2026-12-04-claude-provider.md
+size: 90 lines
+```
+
+**Found by the check with the owner's key (4 Dec 2026, `claude-sonnet-5-5`):** three of the four calls passed. The CV
+import's answer format was refused in 0.3 s with HTTP 400, "The compiled grammar is too large". Claude compiles an
+answer format before it answers and has a size limit on the compiled form that is not published, so the count made
+for the Decisions above (unions and optional properties) could not see it: the import's format has 80 properties and
+no union at all. Without a fix, a CV import fails on Claude.
+
+**Goal:** a JSON call whose format Claude refuses is still answered by Claude.
+
+- `claude.ts`, inside one attempt: when the request with the format comes back as HTTP 400, the same question is sent
+  once more without the format. The strict schema goes into the instructions as text ("one JSON object and nothing
+  else … must match this JSON Schema"), and the JSON object is taken out of the answer (Claude can still put a code
+  fence or a few words around it). The caller's checks on the answer (JSON, then zod) hold the shape, as they do for
+  every provider.
+- The trigger is the status, never the message: HTTP 400 says Claude did not take the request as it was sent. If the
+  cause was something else (a prompt that is too long, a file it cannot read), the second request is refused too, and
+  the attempt fails with `HTTP 400` exactly as before, about 0.3 s later.
+- One attempt in the log, as before: the refused request costs nothing and has no tokens.
+- `check.eval.ts`: a step that passed after a refused request says so in its note.
+
+**Acceptance tests** (`claude.test.ts`):
+1. HTTP 400, then an answer wrapped in a code fence with words before it: the parsed answer is returned; the second
+   request has no `format`, keeps effort `low`, the same messages, and instructions that hold the app's own text and
+   the strict schema; one `ok` log row with the token counts of the answer;
+2. HTTP 400 twice: `AiUnavailableError`, two requests, one log row `HTTP 400`, nothing of the prompt in the log;
+3. with a PDF, HTTP 400 twice is still `AiInputRejectedError`;
+4. HTTP 401, 402 and 404 are still one request.
+
 ## Not in this change
 
 - The live server gets nothing new until the owner sends a Claude key to it (workspace tool `tools/claude-key.ps1`).

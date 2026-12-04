@@ -52,9 +52,12 @@ it("Claude accepts what the app sends", async () => {
   let calls: AiCallLog[] = [];
   /** What Claude said when it refused a request. The app never logs this; the check may, since nothing here is private. */
   let refusal = "";
+  /** Claude refused a request as sent (HTTP 400): the app then asks once more without the answer format. */
+  let refusedAsSent = false;
   const tracing: typeof fetch = async (input, init) => {
     const res = await fetch(input, init);
     if (!res.ok) refusal = (await res.clone().text().catch(() => "")).slice(0, 400);
+    if (res.status === 400) refusedAsSent = true;
     return res;
   };
   const deps: ModelDeps = { providers, fetch: tracing, logCall: async (entry) => void calls.push(entry) };
@@ -64,10 +67,13 @@ it("Claude accepts what the app sends", async () => {
   const step = async (name: string, run: () => Promise<{ ok: boolean; note: string }>) => {
     calls = [];
     refusal = "";
+    refusedAsSent = false;
     const started = Date.now();
     let result: { ok: boolean; note: string };
     try {
       result = await run();
+      // Claude refuses an answer format that is too large; the app then asks without one. Worth seeing in the report.
+      if (refusedAsSent) result = { ...result, note: `${result.note} (asked again without the answer format, after: ${refusal.slice(0, 160)})` };
     } catch (err) {
       const logged = calls.at(-1)?.error ?? (err instanceof Error ? err.message : String(err));
       result = { ok: false, note: [logged, refusal].filter(Boolean).join(" | ") };
