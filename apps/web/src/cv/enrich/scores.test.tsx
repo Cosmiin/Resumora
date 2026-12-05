@@ -2,7 +2,7 @@ import { useReducer, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { analysisFingerprint, emptyCv, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
+import { analysisFingerprint, emptyCv, fingerprint, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
 import { ApiClientError } from "../../lib/api-error.ts";
 import type { SaveStatus } from "../useAutosave.ts";
 
@@ -96,6 +96,17 @@ describe("useRoleScores", () => {
     rerender({ cv: cvOf(r1), status: "saved", paused: false });
     await wait(2100);
     expect(api.analyzeRole).toHaveBeenCalledExactlyOnceWith("r1", print(r1));
+  });
+
+  it("shows a score/15 result still stored as outdated, and analyses the role again", async () => {
+    const r1 = role(1);
+    api.getScores.mockResolvedValue([{ ...result(r1, 62, fingerprint(r1, "en")), policy: "score/15" }]);
+    api.analyzeRole.mockResolvedValue(result(r1, 70));
+    const { result: hook } = await mount(cvOf(r1));
+    expect(hook.current.scores.get("r1")).toMatchObject({ state: "previous", result: { score: 62 } });
+    await wait(2100);
+    expect(api.analyzeRole).toHaveBeenCalledExactlyOnceWith("r1", print(r1));
+    expect(hook.current.scores.get("r1")).toMatchObject({ state: "ready", result: { score: 70 } });
   });
 
   it("does not request while the CV is unsaved", async () => {

@@ -83,6 +83,16 @@ describe("a role's score, clicked in the Contents column", () => {
     expect(screen.getByRole("heading", { name: "Operations Analyst: the score" })).toBeInTheDocument();
   });
 
+  it("under score/16 counts the analysis's questions and names what the biggest one is about", async () => {
+    const q = (id: string, criterion: "result" | "size") => ({ id, lineId: "b1", reason: "", topic: "t", text: "T?", gain: 10, parts: [{ criterion, lineId: "b1", prompt: "P?", options: [] }] });
+    const blank = { mark: "missing" as const, lines: [], why: "" };
+    list({ score: 60, coverage: undefined, bullets: [], nextStep: null, roleQuestions: [],
+      analysis: { lines: [], marks: { what: blank, result: blank, tools: blank, size: blank, form: blank }, questions: [q("q1", "result"), q("q2", "size")] } });
+    await userEvent.click(screen.getByRole("button", { name: /Operations Analyst, score 60/ }));
+    expect(screen.getByText("Next: Add what changed thanks to your work.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Answer 2 questions" })).toBeInTheDocument();
+  });
+
   it("the next step is the first of: a core parameter not shown, the score's tip, nothing", () => {
     expect(nextStepOf({ ...result, coverage: { ...result.coverage!, marks: { ...marks, tools: "applies" } } })).toBe("name the tools you used, where you used them.");
     expect(nextStepOf(result)).toBe("Say who used the report.");

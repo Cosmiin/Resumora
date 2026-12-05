@@ -2,7 +2,8 @@ import { useReducer, useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { emptyCv, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
+import { ANALYSIS_POLICY, emptyCv, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
+import { ScoreExplain } from "./ScoreExplain.tsx";
 import { EditablePage } from "../edit/EditablePage.tsx";
 import { cvReducer } from "../edit/cvReducer.ts";
 import { useFocusAfterRender } from "../edit/useFocusAfterRender.ts";
@@ -176,6 +177,67 @@ const cvOf = (...roles: Experience[]): CvContent => ({
   ...emptyCv(),
   basics: { ...emptyCv().basics, fullName: "Ada Lovelace", email: "ada@example.com", summary: "Maker." },
   experience: roles,
+});
+
+const analysed = (over: Partial<RoleResult> = {}): RoleResult => ({
+  roleId: "r1", policy: ANALYSIS_POLICY, fingerprint: "x", score: 64, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false,
+  analysis: {
+    lines: [
+      { id: "b1", own: "vague", size: "no", tool: "none" }, { id: "b2", own: "yes", size: "yes", tool: "n/a" },
+      { id: "b3", own: "yes", size: "no", tool: "generic" }, { id: "b4", own: "yes", size: "yes", tool: "named" },
+      { id: "b5", own: "yes", size: "yes", tool: "generic" },
+    ],
+    marks: {
+      what: { mark: "partial", lines: ["b1"], why: "" }, result: { mark: "partial", lines: ["b2"], why: "" },
+      tools: { mark: "partial", lines: ["b1", "b3", "b5"], why: "" }, size: { mark: "clear", lines: ["b1", "b3"], why: "" },
+      form: { mark: "clear", lines: [], why: "" },
+    },
+    questions: [
+      { id: "q1", lineId: "b1", reason: "", topic: "tasks", text: "About the tasks: what did you do?", gain: 20, parts: [{ criterion: "what", lineId: "b1", prompt: "What did you do?", options: [] }] },
+      { id: "q2", lineId: "b3", reason: "", topic: "rota", text: "About the rota: which tool?", gain: 8, parts: [{ criterion: "tools", lineId: "b3", prompt: "Which tool?", options: [] }] },
+    ],
+  },
+  ...over,
+});
+
+describe("a score/16 result (the six-step enrichment)", () => {
+  it("marks each line with its own gaps instead of a grade: own work, and the tool while tools aren't clear (size is)", async () => {
+    render(<Harness initial={cvOf(role())} scores={new Map([["r1", ready(analysed())]])} />);
+    await userEvent.click(screen.getByRole("textbox", { name: "Role title" }));
+    const marks = screen.getAllByRole("button", { name: "Weak bullet" });
+    expect(marks.map((m) => m.getAttribute("title"))).toEqual([
+      "Say what you did yourself. Name the program or tool you used.",
+      "Name the program or tool you used.",
+      "Name the program or tool you used.",
+    ]);
+    expect(marks[0]).not.toHaveClass("mid");
+    expect(marks[1]).toHaveClass("mid");
+  });
+
+  it("leaves out a criterion the person said doesn't apply", async () => {
+    render(<Harness initial={cvOf(role({ skipped: ["tools"] }))} scores={new Map([["r1", ready(analysed())]])} />);
+    await userEvent.click(screen.getByRole("textbox", { name: "Role title" }));
+    expect(screen.getAllByRole("button", { name: "Weak bullet" }).map((m) => m.getAttribute("title"))).toEqual(["Say what you did yourself."]);
+  });
+
+  it("gives the next step from its biggest question", () => {
+    card(ready(analysed()));
+    expect(screen.getByText("Say what you did yourself in each line.")).toBeInTheDocument();
+    // No line is graded, so there is no count of clear lines.
+    expect(screen.queryByText(/bullets clear/)).toBeNull();
+  });
+
+  it("explains the score by its five criteria, with the lines each gap points to", () => {
+    render(<ScoreExplain open onClose={vi.fn()} name="Dev" role={role({ skipped: ["size"] })} result={analysed()} />);
+    const list = screen.getByRole("list", { name: "What makes the number" });
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Missing: What you did · 30%: partly · line 1",
+      "Missing: The result · 25%: partly",
+      "Missing: Tools · 15%: partly · lines 1, 3, 5",
+      "Not counted: How much · 15% · you said it doesn't apply",
+      "Shown: Clean lines · 15%",
+    ]);
+  });
 });
 
 describe("weak bullet markers", () => {

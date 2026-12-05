@@ -67,7 +67,10 @@ function RoleNext({ role, name, state, onAnswer, onRetry }: { role: Experience; 
   }
   const next = nextStepOf(result);
   const answered = new Set(role.notes.map((note) => questionKey(note.question)));
-  const questions = Math.min(RUN_MAX, buildRun(result, { thin: role.bullets.length <= 1 || result.thin, answered, known: answeredTopics(role) }).length);
+  // score/16: the analysis's own questions (at most 4 per role); an older score: the questions of its run.
+  const questions = result.analysis
+    ? result.analysis.questions.length
+    : Math.min(RUN_MAX, buildRun(result, { thin: role.bullets.length <= 1 || result.thin, answered, known: answeredTopics(role) }).length);
   return (
     <>
       <p className="role-num"><b>{n}</b> <span>{name}</span></p>

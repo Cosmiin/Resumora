@@ -1,5 +1,6 @@
 import type { AtsTip, Issue, RoleResult } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
+import { nextQuestionTip } from "./analysis-view.ts";
 
 /** The model's tip for a bullet, or the plain tip for its issue when the model gave none. */
 export function issueTip(issue: Issue, tip: string | null): string {
@@ -18,8 +19,9 @@ function tipOf(issue: Issue, tip: string | null, said: Line["said"]): string {
 
 export const lineTip = (bullet: Line): string => tipOf(bullet.issue, bullet.tip, bullet.said);
 
-/** The tip of a role's next step, which knows from its line whether the line says a number again. */
-export function nextStepTip(result: Pick<RoleResult, "bullets" | "nextStep">): string | null {
+/** The tip of a role's next step, which knows from its line whether the line says a number again. Under score/16: what its biggest question is about. */
+export function nextStepTip(result: RoleResult): string | null {
+  if (result.analysis) return nextQuestionTip(result);
   const next = result.nextStep;
   return next ? tipOf(next.issue, next.tip, result.bullets.find((b) => b.id === next.bulletId)?.said) : null;
 }

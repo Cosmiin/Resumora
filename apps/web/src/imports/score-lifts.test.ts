@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCoverage, type Grade, type RoleResult } from "@resumora/shared";
+import { ANALYSIS_POLICY, buildCoverage, type Grade, type RoleResult } from "@resumora/shared";
 import { scoreLifts } from "./score-lifts.ts";
 
 type G = { contribution?: Grade; clarity?: Grade; specificity?: Grade; impact?: Grade; concise?: Grade; issue?: RoleResult["bullets"][number]["issue"] };
@@ -15,6 +15,40 @@ function role(id: string, bullets: G[], model: { tools?: "shown" | "applies"; sc
   });
   return { roleId: id, policy: "score/12", fingerprint: "x", score: 50, bullets: full, nextStep: null, questions: [], roleQuestions: [], thin: false, coverage };
 }
+
+const analysed = (over: Partial<RoleResult> = {}): RoleResult => ({
+  roleId: "r1", policy: ANALYSIS_POLICY, fingerprint: "x", score: 64, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false,
+  analysis: {
+    lines: [
+      { id: "b1", own: "vague", size: "no", tool: "none" }, { id: "b2", own: "yes", size: "yes", tool: "n/a" },
+      { id: "b3", own: "yes", size: "no", tool: "generic" }, { id: "b4", own: "yes", size: "yes", tool: "named" },
+      { id: "b5", own: "yes", size: "yes", tool: "generic" },
+    ],
+    marks: {
+      what: { mark: "partial", lines: ["b1"], why: "" }, result: { mark: "partial", lines: ["b2"], why: "" },
+      tools: { mark: "partial", lines: ["b1", "b3", "b5"], why: "" }, size: { mark: "clear", lines: ["b1", "b3"], why: "" },
+      form: { mark: "clear", lines: [], why: "" },
+    },
+    questions: [
+      { id: "q1", lineId: "b1", reason: "", topic: "tasks", text: "About the tasks: what did you do?", gain: 20, parts: [{ criterion: "what", lineId: "b1", prompt: "What did you do?", options: [] }] },
+      { id: "q2", lineId: "b3", reason: "", topic: "rota", text: "About the rota: which tool?", gain: 8, parts: [{ criterion: "tools", lineId: "b3", prompt: "Which tool?", options: [] }] },
+    ],
+  },
+  ...over,
+});
+
+describe("scoreLifts with score/16 results", () => {
+  it("counts what each role's questions could add, by criterion and by the role's weight, with the lines each gap points to", () => {
+    const two = new Map([["r1", analysed()], ["r2", analysed({ roleId: "r2" })]]);
+    expect(scoreLifts(two, new Map([["r1", 1], ["r2", 1]]))).toEqual([
+      { kind: "contribution", step: "questions", points: 20, count: 2, of: 10 },
+      { kind: "tools", step: "questions", points: 8, count: 2, of: 2 },
+    ]);
+    // A role whose questions are all answered adds nothing.
+    const done = analysed({ analysis: { ...analysed().analysis!, questions: [] } });
+    expect(scoreLifts(new Map([["r1", done]]), new Map([["r1", 1]]))).toEqual([]);
+  });
+});
 
 describe("scoreLifts", () => {
   it("a role with nothing missing loses no points", () => {

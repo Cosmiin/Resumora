@@ -51,7 +51,13 @@ export function CvFacts({ cv, scores, template, onTemplate, templateFailed, onAn
     const s = scores.get(item.id);
     return [item.id, s?.state === "ready" ? (s.result?.score ?? null) : null];
   })), strengthWeights(cv));
-  const waitingItems = items.filter(({ item }) => scores.get(item.id)?.state === "ready" && belowTarget(scores.get(item.id)));
+  // Under score/16 a role is waiting while its analysis still has questions; an older score, while it is below the target.
+  const waitingItems = items.filter(({ item }) => {
+    const s = scores.get(item.id);
+    if (s?.state !== "ready") return false;
+    const questions = s.result?.analysis?.questions;
+    return questions ? questions.length > 0 : belowTarget(s);
+  });
   const waiting = waitingItems.length;
   const [all, setAll] = useState(false);
   return (
