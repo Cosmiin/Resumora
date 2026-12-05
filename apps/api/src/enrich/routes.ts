@@ -30,6 +30,7 @@ import { checkSummary, rewriteEvents } from "./rewrite.ts";
 import { rewriteSummarySystemPrompt, rewriteSummaryUserMessage } from "./rewrite-prompts.ts";
 import { shapeRole } from "./v2/shape.ts";
 import { analyzeRole } from "./v2/analyze.ts";
+import { WriteRoleBodySchema, writeRole } from "./v2/write.ts";
 
 const RoleBody = z.object({ roleId: z.string().min(1).max(64) });
 
@@ -48,6 +49,17 @@ const BrainDumpBody = ScoreBody.extend({ source: z.enum(["ramble", "answers"]).d
 
 /** Enrich bodies are tiny ({ roleId, fingerprint } or nothing), so anything bigger is refused before it is read. */
 const MAX_BODY_BYTES = 16 * 1024;
+/** /write-role carries the person's answers: up to 12 of up to 2,000 characters each. */
+const WRITE_BODY_BYTES = 64 * 1024;
+const limit = (maxSize: number) =>
+  bodyLimit({
+    maxSize,
+    onError: () => {
+      throw new ApiError(413, "content_too_large", "This request is too large.");
+    },
+  });
+const smallBody = limit(MAX_BODY_BYTES);
+const writeBody = limit(WRITE_BODY_BYTES);
 
 export function enrichRoutes(deps: {
   cvRepo(user: AuthUser): CvRepo;
@@ -58,14 +70,7 @@ export function enrichRoutes(deps: {
   voice?(user: AuthUser): VoiceDeps;
 }) {
   const app = new Hono<AppEnv>();
-  app.use(
-    bodyLimit({
-      maxSize: MAX_BODY_BYTES,
-      onError: () => {
-        throw new ApiError(413, "content_too_large", "This request is too large.");
-      },
-    }),
-  );
+  app.use((c, next) => (c.req.path.endsWith("/write-role") ? writeBody(c, next) : smallBody(c, next)));
 
   app.get("/scores", async (c) => c.json({ items: await deps.insightsRepo(c.get("user")).list() }));
 
@@ -186,6 +191,17 @@ export function enrichRoutes(deps: {
     if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
     const user = c.get("user");
     return c.json(await analyzeRole(
+      { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
+      body.data,
+    ));
+  });
+
+  // Steps 5 and 6: the answers written into the role's lines and checked; nothing is saved until the person approves.
+  app.post("/write-role", async (c) => {
+    const body = WriteRoleBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId, a fingerprint and 1 to 12 answers.");
+    const user = c.get("user");
+    return c.json(await writeRole(
       { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
       body.data,
     ));

@@ -191,7 +191,7 @@ Good: "Scanned and tagged the photos of the local archive as part of the library
 Bad: "Led the digitisation of the local archive." (the person never said they led it)`;
 }
 
-export type WriterAnswer = { id: string; criterion: string; question: string; text: string };
+export type WriterAnswer = { id: string; criterion: string; question: string; answer: string };
 
 export function step5User(role: RoleText, answersByLine: Record<string, readonly WriterAnswer[]>, formIssues: Record<string, readonly string[]>): string {
   return JSON.stringify({

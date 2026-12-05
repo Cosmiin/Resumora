@@ -185,6 +185,22 @@ describe("POST /v1/enrich/analyze", () => {
   });
 });
 
+describe("POST /v1/enrich/write-role", () => {
+  const post = (body: unknown) => app.request("/v1/enrich/write-role", { method: "POST", headers: auth, body: JSON.stringify(body) });
+  const answer = { questionId: "q1", criterion: "result", lineId: "b1", text: "x", kind: "free" };
+
+  it("refuses a body without answers, and answers not_saved for an old fingerprint", async () => {
+    expect((await post({ roleId: role.id, fingerprint: fp, answers: [] })).status).toBe(400);
+    expect(await code(await post({ roleId: role.id, fingerprint: fp, answers: [answer] }))).toBe("not_saved");
+  });
+
+  it("takes 12 long answers (over 16 KB), and still refuses a body over 64 KB", async () => {
+    const long = Array.from({ length: 12 }, (_, i) => ({ ...answer, questionId: `q${i}`, text: "ă".repeat(2000) }));
+    expect(await code(await post({ roleId: role.id, fingerprint: fp, answers: long }))).toBe("not_saved");
+    expect((await post({ roleId: role.id, fingerprint: fp, answers: [answer], pad: "x".repeat(70 * 1024) })).status).toBe(413);
+  });
+});
+
 describe("POST /v1/enrich/check-changes", () => {
   const post = (body: unknown) => app.request("/v1/enrich/check-changes", { method: "POST", headers: auth, body: JSON.stringify(body) });
 
