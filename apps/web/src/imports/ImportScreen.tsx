@@ -6,7 +6,7 @@ import { conflictFrom, isConflict, type Conflict } from "../cv/useAutosave.ts";
 import { CvDocument } from "../cv/page/CvDocument.tsx";
 import { saveCv } from "../cv/cv-api.ts";
 import { FocusBar } from "../cv/enrich/FocusBar.tsx";
-import { PathSteps } from "../cv/enrich/PathStart.tsx";
+import { FlowCounter } from "../cv/enrich/flow/FlowCounter.tsx";
 import { ImportWaiting, type ScoreProgress } from "./ImportWaiting.tsx";
 import { applyImport, getImport } from "./imports-api.ts";
 import { ImportSummary } from "./ImportSummary.tsx";
@@ -184,7 +184,7 @@ export function ImportScreen(props: {
     >
       <FocusBar context={imp?.fileName} onClose={close} closeLabel={t("import.cancel")} />
       <section className="fm-path-start">
-        <PathSteps current={0} />
+        <FlowCounter counter={{ step: "import" }} />
         {query.isError && <p role="alert" className="ui-notice ui-notice--bad">{t("import.loadError")}</p>}
         {!done && !query.isError && (slow ? <p role="alert" className="ui-notice">{t("import.slow")}</p> : <ImportWaiting stage="reading" />)}
         {scoring && <ImportWaiting stage="scoring" progress={scoreProgress ?? undefined} />}

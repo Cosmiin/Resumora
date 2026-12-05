@@ -65,4 +65,13 @@ export const flowEn = {
   "flow.a.roleOld": "Keep the old role",
   "flow.a.saving": "We're saving the role…",
   "flow.a.approve": "Approve the whole role",
+  "flow.final.title": "Final",
+  "flow.final.cv": "CV score: {before} → {after}",
+  "flow.final.same": "score {n}, unchanged",
+  "flow.final.change": "score {before} → {after}",
+  "flow.final.retake": "Ask the questions again",
+  "flow.final.olderTitle": "Older roles",
+  "flow.final.possible": "+{n} possible points",
+  "flow.final.pick": "Answer its questions",
+  "flow.final.done": "Back to the CV",
 } as const;

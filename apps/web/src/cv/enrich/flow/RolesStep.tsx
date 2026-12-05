@@ -34,7 +34,7 @@ export function RolesStep({ cv, roleIds, proposals, dispatch, onContinue }: Prop
     const found = findGraded(cv, id);
     return found ? [{ role: found.item, list: found.kind === "role" ? ("experience" as const) : ("volunteering" as const) }] : [];
   });
-  if (roleIds.some((id) => proposals[id] === null)) return <p className="fm-lead" aria-live="polite">{t("flow.roles.loading")}</p>;
+  if (roleIds.some((id) => proposals[id] === null)) return <h2 className="fm-q" id="fm-step-title" aria-live="polite">{t("flow.roles.loading")}</h2>;
 
   const key = (roleId: string, p: ShapeProposal) => `${roleId}/${p.id}`;
   const open = (r: Experience) => asked.has(r.id);

@@ -24,15 +24,14 @@ import { BottomSheet, type SheetState } from "./panel/BottomSheet.tsx";
 import { useMediaQuery } from "../hooks/useMediaQuery.ts";
 import { Overview } from "./panel/Overview.tsx";
 import { useRoleScores, type Ahead } from "./enrich/useRoleScores.ts";
-import { prepareSteps, type Prepared } from "./enrich/prepared.ts";
 import { FocusOpenProvider, type FocusTarget } from "./enrich/focus-context.ts";
 import { FocusMode } from "./enrich/FocusMode.tsx";
-import { RoleRun } from "./enrich/RoleRun.tsx";
 import { ProjectRun, isProjectTarget } from "./enrich/ProjectRun.tsx";
-import { EnrichPath, averageScore, strengthWeights } from "./enrich/EnrichPath.tsx";
-import { PathSteps } from "./enrich/PathStart.tsx";
+import { averageScore, strengthWeights } from "./enrich/EnrichPath.tsx";
+import { EnrichFlow } from "./enrich/flow/EnrichFlow.tsx";
+import { FlowCounter } from "./enrich/flow/FlowCounter.tsx";
 import { CvFacts, isBlankCv, useStartTemplate } from "./CvFacts.tsx";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { LeaveLink } from "../layout/LeaveLink.tsx";
 
 const statusLabel: Record<SaveStatus, MessageKey> = {
@@ -106,9 +105,6 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
   // An import that is read but not used yet: its scores, companies and tools are asked for while it is looked at,
   // so the questions are ready when "Start with the questions" is pressed.
   const [ahead, setAhead] = useState<Ahead | null>(null);
-  const [prepared, setPrepared] = useState<Prepared | null>(null);
-  // The path opened straight from an import: that screen was its start.
-  const [pathFromImport, setPathFromImport] = useState(false);
   const roleScores = useRoleScores({ cv: isTailored ? NO_ROLES : content, status, ahead });
   const scores = isTailored ? undefined : roleScores.scores;
   const retry = roleScores.retry;
@@ -121,15 +117,12 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   // 1A: the guided path. "/cv?enrich=1" (Enrich first, from a job) opens it too; the parameter is then removed.
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const [pathOpen, setPathOpen] = useState(() => !isTailored && params.get("enrich") === "1");
   useEffect(() => {
     if (params.has("enrich")) setParams((p) => { p.delete("enrich"); return p; }, { replace: true });
   }, [params, setParams]);
   const closePath = useCallback(() => {
     setPathOpen(false);
-    setPathFromImport(false);
-    setPrepared(null);
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) focusPage();
     });
@@ -293,7 +286,6 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
       onClose={() => {
         setImportId(null);
         setAhead(null);
-        setPrepared(null);
       }}
       score={(ahead && roleScores.aheadScores && averageScore(roleScores.aheadScores, strengthWeights(ahead.cv))) ?? undefined}
       lifts={(ahead && roleScores.aheadResults && scoreLifts(roleScores.aheadResults, strengthWeights(ahead.cv))) ?? undefined}
@@ -302,27 +294,19 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
       onFound={(cv) => {
         if (gradedItems(cv).length === 0) return;
         setAhead({ importId, cv });
-        setPrepared(prepareSteps(importId));
       }}
       onApplied={(cv, next) => {
         autosave.reset(cv);
         clearOpened();
         setImportId(null);
         setAhead(null);
-        if (next === "questions") {
-          setPathFromImport(true);
-          setPathOpen(true);
-        } else {
-          // The CV may be edited before the questions are started: the steps then ask for themselves.
-          setPrepared(null);
-          setQuestionsWaiting(cv.content.experience.length > 0);
-        }
+        if (next === "questions") setPathOpen(true);
+        else setQuestionsWaiting(cv.content.experience.length > 0);
       }}
       onConflict={(c) => {
         autosave.reportConflict(c);
         setImportId(null);
         setAhead(null);
-        setPrepared(null);
       }}
     />
   );
@@ -333,7 +317,7 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
       <AppShell inert={importId !== null}>
         <main className="ui-page cv-start-page">
           <div className="ui-wrap cv-start" inert={importId !== null}>
-            <PathSteps current={0} />
+            <FlowCounter counter={{ step: "import" }} />
             <h1 className="ui-title">{t("cv.start.title")}</h1>
             <p className="ui-lead">{t("cv.start.line")}</p>
             <UploadDrop onStarted={setImportId} />
@@ -429,16 +413,17 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
         </Dialog>
       )}
       {pathOpen && !focusTarget && !historyOpen && !isTailored && (
-        <EnrichPath cv={content} dispatch={dispatch} scores={roleScores.scores} waitForSave={waitForSave} onClose={closePath} onScore={roleScores.put} prepared={prepared} autoStart={pathFromImport}
-          onDownload={() => void waitForSave().then(() => { closePath(); void navigate("/cv/export"); }).catch(() => undefined)} />
+        <EnrichFlow cv={content} dispatch={dispatch} waitForSave={waitForSave} roleIds={gradedItems(content).map(({ item }) => item.id)}
+          scores={roleScores.scores} onScore={roleScores.put} onClose={closePath} />
       )}
-      {/* A whole role to improve gets the run of questions; one bullet (✨) and "Make it stand out" keep the short flow. */}
+      {/* A whole role to improve gets the six-step run for that role; one bullet (✨) and "Make it stand out" keep the short flow. */}
       {/* A project gets its own short flow instead of the role run. */}
       {focusTarget && isProjectTarget(content, focusTarget) && !historyOpen && !isTailored && (
         <ProjectRun key={focusTarget.roleId} target={focusTarget} cv={content} dispatch={dispatch} waitForSave={waitForSave} onClose={closeFocus} />
       )}
       {focusTarget && !focusTarget.bulletId && focusTarget.mode === "improve" && !isProjectTarget(content, focusTarget) && !historyOpen && !isTailored && (
-        <RoleRun key={focusTarget.roleId} target={focusTarget} cv={content} dispatch={dispatch} scores={roleScores.scores} waitForSave={waitForSave} onClose={closeFocus} onScore={roleScores.put} />
+        <EnrichFlow key={focusTarget.roleId} cv={content} dispatch={dispatch} waitForSave={waitForSave} roleIds={[focusTarget.roleId]}
+          scores={roleScores.scores} onScore={roleScores.put} onClose={closeFocus} />
       )}
       {focusTarget && (focusTarget.bulletId || focusTarget.mode !== "improve") && !historyOpen && !isTailored && (
         <FocusMode

@@ -28,6 +28,7 @@ export type EnrichFlow = {
   approve(roleId: string, actions: readonly CvAction[]): Promise<void>;
   retryAnalysis(roleId: string): void;
   pickOlder(roleId: string): void;
+  retake(roleId: string): void;
 };
 
 const notSaved = (err: unknown) => err instanceof ApiClientError && err.status === 409;
@@ -159,5 +160,7 @@ export function useEnrichFlow({ cv, dispatch, waitForSave, roleIds }: Props): En
 
   const pickOlder = useCallback((roleId: string) => flow({ type: "pickOlder", roleId }), []);
 
-  return { state, busy, accept, sendAnswers, approve, retryAnalysis, pickOlder };
+  const retake = useCallback((roleId: string) => flow({ type: "retake", roleId }), []);
+
+  return { state, busy, accept, sendAnswers, approve, retryAnalysis, pickOlder, retake };
 }

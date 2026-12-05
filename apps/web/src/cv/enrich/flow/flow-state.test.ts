@@ -73,6 +73,20 @@ describe("flowReducer", () => {
     expect(olderRoles(s)).toEqual([]);
   });
 
+  it("goes straight to Final for a CV with no roles", () => {
+    expect(flowReducer(initialFlow([]), { type: "rolesDone" }).stage).toEqual({ kind: "final" });
+  });
+
+  it("asks a skipped role again from Final", () => {
+    let s = run(analysed(), { type: "skipRole", roleId: "r1" }, { type: "skipRole", roleId: "r2" });
+    s = run(s, { type: "retake", roleId: "r1" });
+    expect(s.stage).toEqual({ kind: "questions", roleId: "r1" });
+    expect(s.outcome.r1).toBeUndefined();
+    expect(counter(s)).toEqual({ step: "improve", index: 1, total: 2, phase: "questions" });
+    s = run(s, { type: "skipRole", roleId: "r1" });
+    expect(s.stage).toEqual({ kind: "final" });
+  });
+
   it("analyses a role again after a 409 on write, and shows its questions once the new analysis is in", () => {
     let s = run(analysed(), { type: "writing", roleId: "r1", answers: [] }, { type: "reanalyse", roleId: "r1" });
     expect(s.stage).toEqual({ kind: "questions", roleId: "r1" });

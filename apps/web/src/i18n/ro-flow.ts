@@ -67,4 +67,13 @@ export const flowRo: Record<keyof typeof flowEn, string> = {
   "flow.a.roleOld": "Păstrează rolul vechi",
   "flow.a.saving": "Salvăm rolul…",
   "flow.a.approve": "Aprob tot rolul",
+  "flow.final.title": "Final",
+  "flow.final.cv": "Scorul CV-ului: {before} → {after}",
+  "flow.final.same": "scor {n}, neschimbat",
+  "flow.final.change": "scor {before} → {after}",
+  "flow.final.retake": "Reia întrebările",
+  "flow.final.olderTitle": "Roluri mai vechi",
+  "flow.final.possible": "+{n} puncte posibile",
+  "flow.final.pick": "Răspunde la întrebări",
+  "flow.final.done": "Înapoi la CV",
 };

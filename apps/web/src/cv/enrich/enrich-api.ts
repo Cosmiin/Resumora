@@ -260,6 +260,11 @@ export function analyzeRole(roleId: string, fingerprint: string, fresh?: boolean
   return apiFetch("/v1/enrich/analyze", { method: "POST", json: { roleId, fingerprint, ...(fresh ? { fresh } : {}) }, schema: RoleResultSchema });
 }
 
+/** Step 3 for a role of an import that is ready but not used yet, so its score is there when the import is used. */
+export function analyzeAhead(importId: string, roleId: string, fingerprint: string): Promise<RoleResult> {
+  return apiFetch("/v1/enrich/analyze", { method: "POST", json: { roleId, fingerprint, importId }, schema: RoleResultSchema });
+}
+
 /** Steps 5 and 6: the answers written into the role and checked. Nothing is saved: the person approves each line. */
 export function writeRole(body: WriteRoleBody): Promise<WriteRoleAnswer> {
   return apiFetch("/v1/enrich/write-role", { method: "POST", json: body, schema: WriteRoleAnswerSchema });

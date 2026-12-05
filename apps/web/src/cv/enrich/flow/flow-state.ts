@@ -52,7 +52,9 @@ export type FlowAction =
   | { type: "approved"; roleId: string; result: RoleResult }
   /** Approved and saved, but the score after could not be had: the role shows "Încearcă din nou" on Final. */
   | { type: "approvedUnscored"; roleId: string }
-  | { type: "pickOlder"; roleId: string };
+  | { type: "pickOlder"; roleId: string }
+  /** "Reia întrebările" on Final: a role whose questions were all skipped is asked again. */
+  | { type: "retake"; roleId: string };
 
 export function initialFlow(roleIds: readonly string[]): FlowState {
   return {
@@ -82,7 +84,8 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
     case "shaped":
       return { ...state, proposals: { ...state.proposals, [action.roleId]: action.proposals } };
     case "rolesDone":
-      return { ...state, stage: { kind: "analysis" }, analyses: Object.fromEntries(state.roleIds.map((id) => [id, { state: "loading" }])) };
+      // A CV with no roles has nothing to analyse: Final comes straight away.
+      return afterAnalysis({ ...state, stage: { kind: "analysis" }, analyses: Object.fromEntries(state.roleIds.map((id) => [id, { state: "loading" }])) });
     case "analysed": {
       const before = action.roleId in state.before ? state.before : { ...state.before, [action.roleId]: action.result.score };
       return afterAnalysis({ ...state, before, analyses: { ...state.analyses, [action.roleId]: { state: "ready", result: action.result } } });
@@ -112,6 +115,9 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
         ...state, analyses: { ...state.analyses, [action.roleId]: { state: "failed" } },
         outcome: { ...state.outcome, [action.roleId]: "approved" }, drafts: without(state.drafts, action.roleId),
       });
+    case "retake":
+      if (state.outcome[action.roleId] !== "skipped") return state;
+      return { ...state, outcome: without(state.outcome, action.roleId), stage: { kind: "questions", roleId: action.roleId } };
     case "pickOlder":
       if (state.queue.includes(action.roleId)) return state;
       return { ...state, queue: [...state.queue, action.roleId], stage: { kind: "questions", roleId: action.roleId } };
@@ -126,6 +132,7 @@ export function olderRoles(state: FlowState): { roleId: string; gain: number }[]
 }
 
 export type Counter =
+  | { step: "import" }
   | { step: "roles" }
   | { step: "improve"; index?: number; total?: number; phase?: "questions" | "approval" }
   | { step: "final" };

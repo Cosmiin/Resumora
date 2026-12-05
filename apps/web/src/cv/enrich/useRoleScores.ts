@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fingerprint, gradedItems, type CvContent, type Experience, type Locale, type RoleResult } from "@resumora/shared";
+import { analysisFingerprint, gradedItems, type CvContent, type Experience, type Locale, type RoleResult } from "@resumora/shared";
 import { ApiClientError } from "../../lib/api-error.ts";
 import type { SaveStatus } from "../useAutosave.ts";
 import { getLanguage } from "../../i18n/language.ts";
-import { getScores, scoreAhead, scoreRole } from "./enrich-api.ts";
+import { analyzeAhead, analyzeRole, getScores } from "./enrich-api.ts";
 
 /** A stored score is current when it is for this text and its questions are in the language the person uses now. */
 function isCurrent(result: RoleResult | undefined, print: string): result is RoleResult {
@@ -29,11 +29,11 @@ export type Ahead = { importId: string; cv: CvContent };
 type Props = { cv: CvContent; status: SaveStatus; ahead?: Ahead | null };
 
 const prints = new WeakMap<Experience, { locale: Locale; value: string }>();
-/** Roles are replaced, never changed in place, so a role's fingerprint is worked out once. */
+/** Roles are replaced, never changed in place, so a role's fingerprint is worked out once. Scores are score/16 (/analyze). */
 function printOf(role: Experience, locale: Locale): string {
   const known = prints.get(role);
   if (known && known.locale === locale) return known.value;
-  const value = fingerprint(role, locale);
+  const value = analysisFingerprint(role, locale);
   prints.set(role, { locale, value });
   return value;
 }
@@ -114,7 +114,7 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
     busy.current = true;
     setInFlight({ roleId, fingerprint: print });
     try {
-      const result = await (importId ? scoreAhead(importId, roleId, print) : scoreRole(roleId, print));
+      const result = await (importId ? analyzeAhead(importId, roleId, print) : analyzeRole(roleId, print));
       if (!alive.current) return;
       // The import may have become the CV while this was on its way: the role is then one of the CV's.
       const { experience: now, aheadItems: coming } = current.current;
