@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import type { Bullet, Experience } from "./cv.ts";
+import { ExperienceSchema } from "./cv.ts";
+import { RoleResultSchema, analysisFingerprint, fingerprint } from "./enrich.ts";
+import {
+  ANALYSIS_POLICY, formIssues, formMark, roleMarks, scoreV2,
+  type LineFact, type Marks, type ResultMark,
+} from "./enrich-v2.ts";
+
+const TEXTS = [
+  "Triaged patients arriving at the emergency desk.",
+  "Prepared medication trolleys for the morning round.",
+  "Trained new nurses on the infusion pumps.",
+  "Kept the ward's supply inventory in order.",
+];
+const bullets = (n: number): Bullet[] => TEXTS.slice(0, n).map((text, i) => ({ id: `b${i + 1}`, text }));
+const fact = (id: string, over: Partial<LineFact> = {}): LineFact => ({ id, own: "yes", size: "no", tool: "named", ...over });
+const result = (mark: ResultMark["mark"]): ResultMark => ({ mark, lines: [], why: "" });
+
+describe("roleMarks", () => {
+  it("marks size clear from half of the lines, partial from one, missing from none", () => {
+    const bs = bullets(3);
+    const at = (k: number) => roleMarks(bs.map((b, i) => fact(b.id, { size: i < k ? "yes" : "no" })), result("clear"), bs).size.mark;
+    expect([at(2), at(1), at(0)]).toEqual(["clear", "partial", "missing"]);
+    expect(roleMarks(bs.map((b, i) => fact(b.id, { size: i < 1 ? "yes" : "no" })), result("clear"), bs).size.lines).toEqual(["b2", "b3"]);
+  });
+
+  it("marks what clear only when every line shows own work, and lists the vague lines", () => {
+    const bs = bullets(3);
+    expect(roleMarks(bs.map((b) => fact(b.id)), result("clear"), bs).what.mark).toBe("clear");
+    const some = roleMarks(bs.map((b, i) => fact(b.id, { own: i === 1 ? "vague" : "yes" })), result("clear"), bs);
+    expect(some.what).toMatchObject({ mark: "partial", lines: ["b2"] });
+    expect(roleMarks(bs.map((b) => fact(b.id, { own: "vague" })), result("clear"), bs).what.mark).toBe("missing");
+  });
+
+  it("marks tools from the lines a program fits: 1 named of 3 partial, 2 of 3 clear, all n/a out of the score", () => {
+    const bs = bullets(3);
+    const tools = (kinds: LineFact["tool"][]) => roleMarks(bs.map((b, i) => fact(b.id, { tool: kinds[i] })), result("clear"), bs).tools;
+    expect(tools(["named", "none", "none"]).mark).toBe("partial");
+    expect(tools(["named", "named", "none"]).mark).toBe("clear");
+    expect(tools(["n/a", "n/a", "n/a"]).mark).toBe("n/a");
+    expect(tools(["generic", "none", "n/a"])).toMatchObject({ mark: "partial", lines: ["b1", "b2"] });
+    expect(tools(["none", "none", "n/a"]).mark).toBe("missing");
+  });
+
+  it("takes the result mark from the model and ignores facts about lines the role doesn't have", () => {
+    const bs = bullets(2);
+    const marks = roleMarks([fact("b1"), fact("b2"), fact("zz", { own: "vague" })], { mark: "partial", lines: ["b2"], why: "no number" }, bs);
+    expect(marks.result).toEqual({ mark: "partial", lines: ["b2"], why: "no number" });
+    expect(marks.what.mark).toBe("clear");
+  });
+
+  it("reads every criterion as missing when the model judged no line", () => {
+    const marks = roleMarks([], result("missing"), bullets(2));
+    expect([marks.what.mark, marks.size.mark, marks.tools.mark]).toEqual(["missing", "missing", "missing"]);
+  });
+});
+
+describe("form", () => {
+  it("flags a line over 500 characters, a line that repeats one above, and an empty line", () => {
+    const bs: Bullet[] = [
+      { id: "b1", text: "Ran the weekly stock count for the pharmacy and ordered medicines from 4 suppliers." },
+      { id: "b2", text: "Ran the weekly stock count for the pharmacy and ordered medicines from 4 suppliers too." },
+      { id: "b3", text: "x".repeat(501) },
+      { id: "b4", text: "  " },
+    ];
+    expect(formIssues(bs)).toEqual({ b2: ["repeats line 1"], b3: ["too long"], b4: ["empty"] });
+  });
+
+  it("is clear with no issue, partial when some lines have one, missing when all do", () => {
+    const ok = bullets(2);
+    expect(formMark(ok).mark).toBe("clear");
+    expect(formMark([ok[0]!, { id: "b2", text: "y".repeat(501) }])).toMatchObject({ mark: "partial", lines: ["b2"] });
+    expect(formMark([{ id: "b1", text: "y".repeat(501) }]).mark).toBe("missing");
+    expect(formMark([ok[0]!, { id: "b2", text: ok[0]!.text }])).toMatchObject({ mark: "partial", lines: ["b2"] });
+  });
+});
+
+describe("scoreV2", () => {
+  const all = (mark: "clear" | "partial" | "missing", over: Partial<Marks> = {}, bs = bullets(2)): Marks => {
+    const base = roleMarks(bs.map((b) => fact(b.id, { own: mark === "clear" ? "yes" : "vague", size: mark === "clear" ? "yes" : "no" })), result(mark), bs);
+    return { ...base, ...over };
+  };
+
+  it("leaves a role with no lines unscored", () => {
+    expect(scoreV2(roleMarks([], result("missing"), []), [], [])).toBeNull();
+  });
+
+  it("weighs what 30, result 25, tools 15, size 15, form 15", () => {
+    const bs = bullets(2);
+    expect(scoreV2(all("clear"), bs, [])).toBe(100);
+    const m: Marks = { ...all("clear"), result: result("missing"), size: { mark: "missing", lines: [], why: "" } };
+    expect(scoreV2(m, bs, [])).toBe(60);
+    const half: Marks = { ...all("clear"), result: result("partial") };
+    expect(scoreV2(half, bs, [])).toBe(88);
+  });
+
+  it("scales the rest to 100 when a criterion is skipped or marked n/a", () => {
+    const bs = bullets(2);
+    const m: Marks = { ...all("clear"), result: result("missing"), size: { mark: "missing", lines: [], why: "" } };
+    expect(scoreV2(m, bs, ["size"])).toBe(71);
+    expect(scoreV2({ ...m, size: { mark: "n/a", lines: [], why: "" } }, bs, [])).toBe(71);
+  });
+
+  it("counts form as the share of lines without a form issue", () => {
+    const bs: Bullet[] = [bullets(1)[0]!, { id: "b2", text: "z".repeat(501) }];
+    expect(scoreV2(all("clear", {}, bs), bs, [])).toBe(93);
+  });
+});
+
+describe("stored results and fingerprints", () => {
+  const role: Experience = {
+    id: "r1", company: "Clinica Sf. Ana", title: "Asistentă medicală", location: "Cluj", startDate: "2021-03", endDate: "", current: true,
+    description: "", notes: [], bullets: bullets(2),
+  };
+
+  it("parses a score/15 result and a score/16 result with its analysis", () => {
+    const old = { roleId: "r1", policy: "score/15", fingerprint: "f", score: 60, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false };
+    expect(RoleResultSchema.parse(old)).toEqual(old);
+    const bs = role.bullets;
+    const marks = roleMarks(bs.map((b) => fact(b.id)), result("partial"), bs);
+    const v2 = {
+      ...old, policy: ANALYSIS_POLICY, score: scoreV2(marks, bs, []),
+      analysis: {
+        lines: bs.map((b) => fact(b.id)), marks,
+        questions: [{ id: "q1", lineId: "b1", reason: "Rezultatul lipsește", topic: "triajul pacienților", text: "Despre triajul pacienților: ce s-a schimbat?", gain: 13,
+          parts: [{ criterion: "result", lineId: "b1", prompt: "Ce s-a schimbat?", options: ["timpul de așteptare a scăzut cu 20%"] }] }],
+      },
+    };
+    expect(RoleResultSchema.parse(v2)).toEqual(v2);
+  });
+
+  it("keeps Nu se aplică on the role and changes the analysis fingerprint with it", () => {
+    expect(ExperienceSchema.parse({ ...role, skipped: ["size"] }).skipped).toEqual(["size"]);
+    expect(() => ExperienceSchema.parse({ ...role, skipped: ["result"] })).toThrow();
+    expect(analysisFingerprint({ ...role, skipped: ["size"] }, "ro")).not.toBe(analysisFingerprint(role, "ro"));
+    expect(analysisFingerprint({ ...role, skipped: ["size", "tools"] }, "ro")).toBe(analysisFingerprint({ ...role, skipped: ["tools", "size"] }, "ro"));
+    expect(analysisFingerprint(role, "ro")).not.toBe(fingerprint(role, "ro"));
+  });
+});
