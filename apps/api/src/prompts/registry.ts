@@ -8,7 +8,7 @@
  * - the code makes an AI call whose task is not in this list, or the list names a task the code no longer makes;
  * - a file writes a system prompt (a `…Prompt` constant or function) and has no version here.
  * So a prompt never changes unnoticed, and an eval report can name the versions it ran (`promptVersions`).
- * A file that holds its prompt next to the call (`enrich/tools.ts`, `tailor/layout-pass.ts`) is hashed whole: a
+ * A file that holds its prompt next to the call (`tailor/layout-pass.ts`) is hashed whole: a
  * change of its code asks for the new hash too; raise the version only when the prompt's text changed.
  *
  * Tiers. "base" is the provider's everyday model (calls that ask for the cheap tier or for none), "strong" is the
@@ -42,9 +42,6 @@ export const PROMPT_FILES: PromptFile[] = [
   { path: "imports/prompts.ts", version: 2, hash: "9e638915e4b2" },
   { path: "jobs/prompts.ts", version: 1, hash: "da96203de96b" },
   { path: "enrich/prompts.ts", version: 2, hash: "0b52702674c0" },
-  { path: "enrich/tools.ts", version: 1, hash: "86db50c89e39" },
-  { path: "enrich/use-answers.ts", version: 1, hash: "2b7593cbd475" },
-  { path: "enrich/whole-role.ts", version: 2, hash: "2c5b84761dcd" },
   { path: "enrich/item-lines.ts", version: 1, hash: "57adc7ef6c19" },
   { path: "enrich/achievements.ts", version: 1, hash: "cc8d0843cc42" },
   { path: "enrich/focus-prompts.ts", version: 2, hash: "0cd33b7e7535" },
@@ -78,21 +75,9 @@ export const PROMPTS: PromptEntry[] = [
   { task: "enrich_score", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
     purpose: "Grades each line of a role on five checks, marks what the role shows, and writes the questions that would raise it.",
     checks: "Schema; the line ids must be the ones sent; the score is computed in code from the grades, never taken from the model." },
-  { task: "enrich_tools", flow: "enrich", tier: "base", files: ["enrich/tools.ts", "enrich/prompts.ts"],
-    purpose: "Suggests the tools each role likely used, for the person to tick.",
-    checks: "Schema; unknown roles dropped, repeats removed, at most 8 a role; nothing is added until ticked." },
   { task: "enrich_role_facts", flow: "enrich", tier: "base", files: ["enrich/focus-prompts.ts", "enrich/prompts.ts"],
     purpose: "Turns the person's answers about a role into facts the writer may use.",
     checks: "Schema; a fact must rest on an answer or on the role's own text." },
-  { task: "enrich_use_answers", flow: "enrich", tier: "base", files: ["enrich/use-answers.ts", "enrich/prompts.ts"],
-    purpose: "Writes a role's lines again with the person's answers placed in them.",
-    checks: "Schema; a line with a number or a name no answer or source gives is dropped; each change is graded before it is offered." },
-  { task: "enrich_whole_role", flow: "enrich", tier: "base", files: ["enrich/whole-role.ts", "enrich/prompts.ts"],
-    purpose: "At the end of a role's questions, writes the role as a whole: each fact once, three lines when it can, four at most, with one sentence on what changed.",
-    checks: "Schema; one to four lines of at most 440 characters; every number kept and none added; no two lines the same; the new role is scored and refused when it scores lower; a line read as a repeat or a number said twice brings one more try and the better answer is used (the first one when that extra try cannot run); with no usable answer after two tries the line changes stay as they were." },
-  { task: "enrich_better_line", flow: "enrich", tier: "base", files: ["enrich/focus-prompts.ts", "enrich/prompts.ts"],
-    purpose: "Rewrites a held line that has no question, from its grades and the rubric.",
-    checks: "Schema; the new text is graded and offered only when it beats what the line had to reach." },
   { task: "enrich_improve_bullet", flow: "enrich", tier: "base", files: ["enrich/focus-prompts.ts", "enrich/prompts.ts"],
     purpose: "Improves one line the person opened in the editor.",
     checks: "Schema; the facts check (numbers, names) against the role's text and the person's answer." },

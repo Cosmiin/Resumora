@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { ItemLinesBodySchema, ProjectQuestionsBodySchema, ProjectWriteBodySchema, RewriteEventSchemas, CheckChangesBodySchema, UseAnswersBodySchema, WholeRoleBodySchema, VOICE, type Locale, type RewriteEvent } from "@resumora/shared";
+import { ItemLinesBodySchema, ProjectQuestionsBodySchema, ProjectWriteBodySchema, RewriteEventSchemas, VOICE, type Locale, type RewriteEvent } from "@resumora/shared";
 import { z } from "zod";
 import type { AppEnv } from "../app.ts";
 import type { ModelDeps } from "../ai/call-model.ts";
@@ -20,11 +20,7 @@ import { itemLines } from "./item-lines.ts";
 import { projectQuestions } from "./project-questions.ts";
 import { projectWrite } from "./project-write.ts";
 import { suggestAchievements } from "./achievements.ts";
-import { suggestTools } from "./tools.ts";
 import { suggestSkills } from "./skills.ts";
-import { checkChanges } from "./check-changes.ts";
-import { placeAnswers } from "./use-answers.ts";
-import { wholeRole } from "./whole-role.ts";
 import { streamModel } from "../ai/stream-model.ts";
 import { checkSummary, rewriteEvents } from "./rewrite.ts";
 import { rewriteSummarySystemPrompt, rewriteSummaryUserMessage } from "./rewrite-prompts.ts";
@@ -43,8 +39,6 @@ const ImproveBody = ScoreBody.extend({ bulletId: z.string().min(1).max(64) });
  * Any other field (such as an older client's `focus`) is dropped by the schema and has no effect.
  */
 const ScoreRequestBody = ScoreBody.extend({ fresh: z.boolean().optional(), more: z.boolean().optional(), importId: z.uuid().optional() });
-/** importId: read an import that is ready but not used yet instead of the saved CV, to prepare the path ahead. */
-const AheadBody = z.object({ importId: z.uuid().optional() });
 const BrainDumpBody = ScoreBody.extend({ source: z.enum(["ramble", "answers"]).default("ramble") });
 
 /** Enrich bodies are tiny ({ roleId, fingerprint } or nothing), so anything bigger is refused before it is read. */
@@ -122,61 +116,6 @@ export function enrichRoutes(deps: {
     }
   });
 
-  // A role's change set, checked before it is applied: only changed lines graded, what would lower the score held,
-  // the predicted result stored under the new fingerprint (score/9).
-  app.post("/check-changes", async (c) => {
-    const body = CheckChangesBodySchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId, a fingerprint, the changes and hold.");
-    const user = c.get("user");
-    try {
-      return c.json(await checkChanges(
-        { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
-        body.data,
-      ));
-    } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
-        console.error(JSON.stringify({ msg: "check changes failed", code: err.code, requestId: c.get("requestId") }));
-      }
-      throw err;
-    }
-  });
-
-  // After the rewrites: the facts from this round's answers still missing from the page, placed on it (score/9).
-  app.post("/use-answers", async (c) => {
-    const body = UseAnswersBodySchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId, a fingerprint, the changes and the questions.");
-    const user = c.get("user");
-    try {
-      return c.json(await placeAnswers(
-        { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
-        body.data,
-      ));
-    } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
-        console.error(JSON.stringify({ msg: "use answers failed", code: err.code, requestId: c.get("requestId") }));
-      }
-      throw err;
-    }
-  });
-
-  // At the end of a role's questions: the role read as a whole, as a change set with its explanation (score/14).
-  app.post("/whole-role", async (c) => {
-    const body = WholeRoleBodySchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId, a fingerprint, the changes and the questions.");
-    const user = c.get("user");
-    try {
-      return c.json(await wholeRole(
-        { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
-        body.data,
-      ));
-    } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
-        console.error(JSON.stringify({ msg: "whole role failed", code: err.code, requestId: c.get("requestId") }));
-      }
-      throw err;
-    }
-  });
-
   // Six-step enrichment (5 Dec 2026), step 2: merges, splits and shortens proposed for one role, checked by the code.
   app.post("/shape", async (c) => {
     const body = ScoreBody.safeParse(await c.req.json().catch(() => null));
@@ -208,23 +147,6 @@ export function enrichRoutes(deps: {
       { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
       body.data,
     ));
-  });
-
-  // The short path's tools screen: one call for the whole CV.
-  app.post("/tools", async (c) => {
-    const body = AheadBody.safeParse(await c.req.json().catch(() => ({})));
-    if (!body.success) throw new ApiError(400, "invalid_request", "Send nothing, or an importId.");
-    const user = c.get("user");
-    const { importId } = body.data;
-    const cv = importId ? importAsCv(deps.cvRepo(user), deps.importRepo(user), importId) : deps.cvRepo(user);
-    try {
-      return c.json(await suggestTools({ cv, insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") }));
-    } catch (err) {
-      if (err instanceof ApiError && err.status >= 500) {
-        console.error(JSON.stringify({ msg: "tools failed", code: err.code, requestId: c.get("requestId") }));
-      }
-      throw err;
-    }
   });
 
   app.post("/achievements", async (c) => {

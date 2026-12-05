@@ -17,7 +17,6 @@ const enrichApi = vi.hoisted(() => ({
   analyzeRole: vi.fn(() => new Promise(() => {})),
   analyzeAhead: vi.fn(() => new Promise(() => {})),
   shapeRole: vi.fn(() => new Promise(() => {})),
-  suggestTools: vi.fn(() => new Promise(() => {})),
   createVoiceSession: vi.fn(),
   streamRewrite: vi.fn(),
   getSkillSuggestions: vi.fn(),

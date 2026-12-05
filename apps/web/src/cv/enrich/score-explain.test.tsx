@@ -77,7 +77,8 @@ describe("a role's score, clicked in the Contents column", () => {
     expect(screen.getByText("Next: Say who used the report.")).toBeInTheDocument();
     // The full score card is gone from here: no ring text, no tips list.
     expect(screen.queryByText("How clearly this role tells a recruiter what you did.")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Answer 1 question" }));
+    // An older score has no questions to count until it is analysed again: the button only opens the role.
+    await userEvent.click(screen.getByRole("button", { name: "Improve this role" }));
     expect(openFocus).toHaveBeenCalledWith({ roleId: "r1", mode: "improve" });
     await userEvent.click(screen.getByRole("button", { name: "Understand the score" }));
     expect(screen.getByRole("heading", { name: "Operations Analyst: the score" })).toBeInTheDocument();

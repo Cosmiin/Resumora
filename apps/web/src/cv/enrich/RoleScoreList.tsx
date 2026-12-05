@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { CORE_PARAMETERS, answeredTopics, band, type Experience, type RoleResult, type ScoredKind } from "@resumora/shared";
+import { CORE_PARAMETERS, band, type Experience, type RoleResult, type ScoredKind } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
 import { SCORED_LIST, type RoleList } from "../edit/lists.ts";
 import { roleName } from "../edit/sections/RoleItem.tsx";
 import { useOpenFocus } from "./focus-context.ts";
-import { RUN_MAX, buildRun, questionKey } from "./run.ts";
 import { ScoreExplain } from "./ScoreExplain.tsx";
 import { nextStepTip } from "./tips.ts";
 import { ScorePillBadge } from "./ScorePill.tsx";
@@ -66,11 +65,8 @@ function RoleNext({ role, name, state, onAnswer, onRetry }: { role: Experience; 
     );
   }
   const next = nextStepOf(result);
-  const answered = new Set(role.notes.map((note) => questionKey(note.question)));
-  // score/16: the analysis's own questions (at most 4 per role); an older score: the questions of its run.
-  const questions = result.analysis
-    ? result.analysis.questions.length
-    : Math.min(RUN_MAX, buildRun(result, { thin: role.bullets.length <= 1 || result.thin, answered, known: answeredTopics(role) }).length);
+  // The analysis's own questions (at most 4 per role); an older score has none to count until it is analysed again.
+  const questions = result.analysis?.questions.length ?? 0;
   return (
     <>
       <p className="role-num"><b>{n}</b> <span>{name}</span></p>

@@ -3,7 +3,7 @@ import { findGraded, gradedItems, type CvContent, type Experience, type RoleResu
 import type { CvAction } from "../../edit/cvReducer.ts";
 import { useT } from "../../../i18n/t.ts";
 import { FocusBar } from "../FocusBar.tsx";
-import { averageScore, strengthWeights } from "../EnrichPath.tsx";
+import { averageScore, strengthWeights } from "../strength.ts";
 import type { RoleScoreState } from "../useRoleScores.ts";
 import { AnalysisWait } from "./AnalysisWait.tsx";
 import { ApprovalStep } from "./ApprovalStep.tsx";

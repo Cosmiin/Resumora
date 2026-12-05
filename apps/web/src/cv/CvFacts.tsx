@@ -4,7 +4,7 @@ import { gradedItems, type CvContent } from "@resumora/shared";
 import { getPreferences, preferencesKey, savePreferences } from "../account/account-api.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { t } from "../i18n/t.ts";
-import { averageScore, belowTarget, strengthWeights } from "./enrich/EnrichPath.tsx";
+import { averageScore, belowTarget, strengthWeights } from "./enrich/strength.ts";
 import type { RoleScoreState } from "./enrich/useRoleScores.ts";
 import { TEMPLATES, type TemplateId } from "./page/templates.ts";
 import { SCORED_LIST } from "./edit/lists.ts";
