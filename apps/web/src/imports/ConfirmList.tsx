@@ -3,10 +3,10 @@ import type { CvContent } from "@resumora/shared";
 import { t } from "../i18n/t.ts";
 
 /** What a "thing to confirm" is about. The reader tags each one; an untagged one (older imports, our own notes) is "other". */
-export type ConfirmTopic = "name" | "contact" | "languages" | "certifications" | "other";
-const EDITABLE: readonly ConfirmTopic[] = ["name", "contact", "languages", "certifications"];
+export type ConfirmTopic = "contact" | "languages" | "certifications" | "other";
+const EDITABLE: readonly ConfirmTopic[] = ["contact", "languages", "certifications"];
 
-/** "[name] The first and last name need confirming" → the topic and the sentence without its tag. */
+/** "[languages] English is listed without a level" → the topic and the sentence without its tag. */
 export function parseWarning(warning: string): { topic: ConfirmTopic; text: string } {
   const tag = /^\[([a-z]+)\]\s*/.exec(warning);
   if (!tag) return { topic: "other", text: warning };
@@ -14,11 +14,16 @@ export function parseWarning(warning: string): { topic: ConfirmTopic; text: stri
   return { topic, text: warning.slice(tag[0].length) };
 }
 
-/** A full name split at its last word, as a starting point the person corrects: never used without their Save. */
-function splitName(fullName: string): { firstName: string; lastName: string } {
-  const words = fullName.trim().split(/\s+/).filter(Boolean);
-  if (words.length < 2) return { firstName: words[0] ?? "", lastName: "" };
-  return { firstName: words.slice(0, -1).join(" "), lastName: words[words.length - 1]! };
+/** Wording kept as it was, or something the reader could not check: that is what an import does, nothing to confirm. */
+const KEPT_AS_WRITTEN =
+  /\b(as written|word for word|verbatim|copied|kept (unchanged|as is)|left unchanged|unchanged)\b|\b(could ?n[o'’]t|cannot|can[’']t) (be (checked|verified)|check|verify)\b|\bnot (checked|verified)\b|a[șş]a cum|cum (era|este|e|apare) scris|copiat|neschimbat|nu (a|au|s-a|s-au) putut (fi )?verifica|nu am putut verifica|neverificat/i;
+
+/**
+ * Whether a reader's note is shown as a thing to confirm. Never the name (the reader fills in first and last name
+ * itself) and never a note that only says the wording was kept or could not be checked.
+ */
+export function worthConfirming(warning: string): boolean {
+  return !/^\[name\]/.test(warning) && !KEPT_AS_WRITTEN.test(warning);
 }
 
 const DATE = /^(\d{4}(-(0[1-9]|1[0-2]))?)?$/;
@@ -29,7 +34,8 @@ type State = "open" | "editing" | "confirmed" | "later";
  * right here. A change goes into the CV being imported; nothing is saved until the import is used.
  */
 export function ConfirmList(props: { warnings: readonly string[]; cv: CvContent; onChange(change: (cv: CvContent) => CvContent): void }) {
-  const { warnings, cv, onChange } = props;
+  const { cv, onChange } = props;
+  const warnings = props.warnings.filter(worthConfirming);
   // Kept by position: the reader may give the same sentence twice, and each one is its own item.
   const [states, setStates] = useState<Record<number, State>>({});
   if (warnings.length === 0) return null;
@@ -75,24 +81,13 @@ export function ConfirmList(props: { warnings: readonly string[]; cv: CvContent;
   );
 }
 
-/** `stored` is what the CV holds when it differs from the value offered (the name's starting split). */
-type Field = { key: string; label: string; value: string; stored?: string; date?: boolean };
+type Field = { key: string; label: string; value: string; date?: boolean };
 
 /**
  * The fields a topic can change, read from the CV being imported, and how the edited values go back into it.
  * `apply` gets only the fields the person changed, so two open forms never overwrite each other's saved values.
  */
 function fieldsFor(topic: ConfirmTopic, cv: CvContent): { fields: Field[]; apply(values: Record<string, string>): (cv: CvContent) => CvContent } {
-  if (topic === "name") {
-    const guess = cv.basics.firstName || cv.basics.lastName ? cv.basics : splitName(cv.basics.fullName);
-    return {
-      fields: [
-        { key: "firstName", label: t("import.confirm.firstName"), value: guess.firstName, stored: cv.basics.firstName },
-        { key: "lastName", label: t("import.confirm.lastName"), value: guess.lastName, stored: cv.basics.lastName },
-      ],
-      apply: (v) => (c) => ({ ...c, basics: { ...c.basics, firstName: (v.firstName ?? c.basics.firstName).trim(), lastName: (v.lastName ?? c.basics.lastName).trim() } }),
-    };
-  }
   if (topic === "contact") {
     const keys = ["email", "phone", "location"] as const;
     return {
@@ -128,7 +123,7 @@ function ConfirmForm(props: { topic: ConfirmTopic; cv: CvContent; onSave(change:
   const { fields, apply } = fieldsFor(props.topic, props.cv);
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, f.value])));
   // What the CV held when the form opened: a field counts as changed against this, not against a later save by another form.
-  const [opened] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, f.stored ?? f.value])));
+  const [opened] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, f.value])));
   // A field that joined the list after the form opened (a section moved into it) shows the CV's value.
   const valueOf = (f: Field) => values[f.key] ?? f.value;
   const badDate = fields.some((f) => f.date && !DATE.test(valueOf(f).trim()));
@@ -136,7 +131,7 @@ function ConfirmForm(props: { topic: ConfirmTopic; cv: CvContent; onSave(change:
     <form className="import-confirm-form" onSubmit={(e) => {
       e.preventDefault();
       if (badDate) return;
-      props.onSave(apply(Object.fromEntries(fields.filter((f) => valueOf(f) !== (opened[f.key] ?? f.stored ?? f.value)).map((f) => [f.key, valueOf(f)]))));
+      props.onSave(apply(Object.fromEntries(fields.filter((f) => valueOf(f) !== (opened[f.key] ?? f.value)).map((f) => [f.key, valueOf(f)]))));
     }}>
       {fields.map((f) => (
         <label key={f.key}>

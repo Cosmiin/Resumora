@@ -103,7 +103,9 @@ describe("prompts", () => {
 
   it("keeps the owner's rules from the old app", () => {
     for (const rule of [
-      "cultural assumptions",
+      // Since 5 Dec 2026 the reader splits the name itself (owner's choice): nobody is asked to confirm it.
+      "Never add a warning about the name",
+      "Never add a warning that only says something was kept, copied or placed as written",
       "infer a URL from the email",
       "employer website",
       "Keep an absent summary absent",

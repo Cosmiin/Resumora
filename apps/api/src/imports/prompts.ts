@@ -32,7 +32,7 @@ COPY WORD FOR WORD
 
 NAME AND CONTACT
 - basics.fullName: the complete name exactly as written.
-- basics.firstName / basics.lastName: only when the given and family names are unambiguous from the name line or its context; literal labels are not required. Labels such as Prenume / Nume de familie or Given name / Surname are explicit evidence. Respect Romanian family-name-first order when the CV establishes it. Preserve compound names and their exact spelling. Never guess the parts from word order, capitalization, the email or cultural assumptions. If only a full name is available or the parts are ambiguous, leave both empty and add a warning that the first and last name need confirming.
+- basics.firstName / basics.lastName: always fill both when the name has two or more words; the person is never asked to confirm them. Labels such as Prenume / Nume de familie or Given name / Surname decide. Otherwise read the name line and its context: a family name written in capitals, the Romanian family-name-first order when the CV establishes it, the email. When nothing tells, the last word is the family name. Preserve compound names and their exact spelling. Never add a warning about the name.
 - basics.titles: at most 2 professional titles shown near the name.
 - basics.email, basics.phone, basics.location, basics.linkedin: as printed.
 - basics.website: a personal website, portfolio or personal domain, never in experience or a custom section. Keep the exact URL or domain as printed; never fetch it, infer a URL from the email, or mistake an employer website for a personal contact.
@@ -66,7 +66,8 @@ LANGUAGE
 WARNINGS
 - Never add a warning about a description (of a role, project or any other entry). A missing or empty description is normal, and so is one you were unsure about, separated from the bullets or found split across a page break: decide, place the text as a description or as bullets, and say nothing about it. The person never needs to confirm a description.
 - Add a short warning for anything you could not place, left empty because it was unclear, or had to leave out. If content does not fit the fields, report the omission instead of shortening it silently.
-- Start every warning with one tag saying what it is about, so the app can offer the right fields to correct: [name] for the first and last name, [contact] for email, phone or location, [languages] for a spoken language or its level, [certifications] for a certification's name, issuer or date, [other] for anything else. Use exactly one tag, in English and in square brackets, then the warning: "[languages] English is listed without a level."
+- Never add a warning that only says something was kept, copied or placed as written, or that something (a date, an entry, a heading) could not be checked or verified. Keeping the person's wording is the normal result, not something to confirm.
+- Start every warning with one tag saying what it is about, so the app can offer the right fields to correct: [contact] for email, phone or location, [languages] for a spoken language or its level, [certifications] for a certification's name, issuer or date, [other] for anything else. Use exactly one tag, in English and in square brackets, then the warning: "[languages] English is listed without a level."
 
 ${common}`;
 
