@@ -1,5 +1,7 @@
 import { z } from "zod";
-import type { Bullet, Locale } from "./cv.ts";
+import { newId, type Bullet, type Experience, type Locale } from "./cv.ts";
+import { numbersIn } from "./enrich-checks.ts";
+import type { Change } from "./enrich-shape.ts";
 
 /**
  * The role analysis decided on 5 Dec 2026 (six-step enrichment, fixes P1–P22). The model judges each line; the code
@@ -334,4 +336,122 @@ export function composeText(q: Pick<ModelQuestion, "topic" | "text" | "parts">, 
 /** A criterion that still counts is not clear and no question was written (P22): the analysis is asked once more. */
 export function gapWithoutQuestion(marks: Marks, questions: readonly unknown[], skipped: readonly Skippable[] = []): boolean {
   return open(marks, skipped).size > 0 && questions.length === 0;
+}
+
+// ---------------------------------------------------------------- step 2 (A3): proposals for a role's lines
+
+export const ProposalKindSchema = z.enum(["merge", "split", "shorten", "closest"]);
+export type ProposalKind = z.infer<typeof ProposalKindSchema>;
+
+/**
+ * One proposal for a role, checked by the code: `lines` are ids of the role as saved, `newLines` replace them. A merge
+ * or "closest" takes 2+ lines into one; a split takes one line into 2+; a shorten takes one line into one.
+ */
+export const ShapeProposalSchema = z
+  .object({
+    id,
+    kind: ProposalKindSchema,
+    lines: z.array(id).min(1),
+    newLines: z.array(z.string().min(1).max(LINE_MAX_CHARS)).min(1),
+    reason: z.string(),
+  })
+  .strict();
+export type ShapeProposal = z.infer<typeof ShapeProposalSchema>;
+export const ShapeAnswerSchema = z.object({ proposals: z.array(ShapeProposalSchema) }).strict();
+export type ShapeAnswer = z.infer<typeof ShapeAnswerSchema>;
+
+const BOUND_ABOVE = /(?:over|more than|peste|above|at least|cel puțin|minimum)\s+$/i;
+const BOUND_BELOW = /(?:up to|până la|pana la|under|sub)\s+$/i;
+const NUMBER_RUN = /\d+(?:[.,]\d+)*/g;
+
+/** What a number counts: the first two words of four letters or more after it, cut to five letters. */
+function wordsAfter(text: string, end: number): string[] {
+  return [...text.slice(end).matchAll(/\p{L}+/gu)].map((w) => w[0]).filter((w) => w.length >= 4).slice(0, 2).map((w) => w.toLowerCase().slice(0, 5));
+}
+
+/** The words after each place `n` stands in `text` (a number can stand in several places). */
+function wordsOf(n: string, text: string): string[] {
+  const t = plain(text);
+  return [...t.matchAll(NUMBER_RUN)].filter((m) => numbersIn(m[0])[0] === n).flatMap((m) => wordsAfter(t, m.index + m[0].length));
+}
+
+/**
+ * A number dropped by a merge is kept when the new text holds it in a range or under a bound (P10) that is built only
+ * from the merged lines' numbers and counts the same thing (a word in common after both).
+ */
+function heldBy(n: string, sourceText: string, known: ReadonlySet<string>, text: string): boolean {
+  const x = Number(n);
+  const counts = new Set(wordsOf(n, sourceText));
+  if (!counts.size) return false;
+  const same = (end: number) => wordsAfter(t, end).some((w) => counts.has(w));
+  const t = plain(text);
+  for (const m of t.matchAll(/(\d+(?:[.,]\d+)*)\s*-\s*(\d+(?:[.,]\d+)*)/g)) {
+    const lo = numbersIn(m[1]!)[0]!;
+    const hi = numbersIn(m[2]!)[0]!;
+    if (known.has(lo) && known.has(hi) && x >= Number(lo) && x <= Number(hi) && same(m.index + m[0].length)) return true;
+  }
+  for (const m of t.matchAll(NUMBER_RUN)) {
+    const bound = numbersIn(m[0])[0]!;
+    if (!known.has(bound) || !same(m.index + m[0].length)) continue;
+    const before = t.slice(0, m.index);
+    if (BOUND_ABOVE.test(before) && x >= Number(bound)) return true;
+    if (BOUND_BELOW.test(before) && x <= Number(bound)) return true;
+  }
+  return false;
+}
+
+/**
+ * Names in a text: words in capitals ("SAP", "HR"), words with a capital after their first letter ("HubSpot"), letters
+ * mixed with digits ("GA4"), and capitalised words that don't start a sentence ("Asana", "Cluj"), except in German, where
+ * every noun is capitalised. As written, each once whatever its case.
+ */
+export function namesIn(text: string, locale?: Locale): string[] {
+  const out = new Map<string, string>();
+  for (const m of text.matchAll(/(?<![\p{L}\p{N}])[\p{L}\p{N}][\p{L}\p{N}+#&]*/gu)) {
+    const w = m[0];
+    if (!/\p{L}/u.test(w)) continue;
+    const start = !text.slice(0, m.index).trim() || /[.!?:;]\s*$/.test(text.slice(0, m.index));
+    const caps = w.length >= 2 && w === w.toUpperCase() && /\p{Lu}/u.test(w);
+    const inner = /^\p{L}.*\p{Lu}/u.test(w) && /\p{Ll}/u.test(w);
+    const glued = /\p{L}/u.test(w) && /\p{N}/u.test(w);
+    const capital = locale !== "de" && /^\p{Lu}/u.test(w) && !start;
+    if ((caps || inner || glued || capital) && !out.has(w.toLowerCase())) out.set(w.toLowerCase(), w);
+  }
+  return [...out.values()];
+}
+
+/**
+ * What a new text loses from its sources: every number (as `numbersIn` reads it) not in the new text and not held by a
+ * range or bound there, and every name (`namesIn`) not in it.
+ */
+export function lostFacts(sources: readonly string[], text: string, locale?: Locale): string[] {
+  const have = new Set(numbersIn(text));
+  const known = new Set(sources.flatMap(numbersIn));
+  const lower = text.toLowerCase();
+  const lost = new Set<string>();
+  for (const s of sources) {
+    for (const n of numbersIn(s)) if (!have.has(n) && !heldBy(n, s, known, text)) lost.add(n);
+    for (const name of namesIn(s, locale)) if (!lower.includes(name.toLowerCase())) lost.add(name);
+  }
+  return [...lost];
+}
+
+/**
+ * The changes that apply an accepted proposal to the role (with `applyChanges`): the first line of a merge takes the
+ * merged text and the others are removed; a split's first line replaces the line and the rest follow it; a shorten
+ * replaces the line. `newIdOf` names new lines (tests pass a counter). With several accepted proposals, pass the role with
+ * the earlier ones already applied: a split's order change lists the role's lines as they are then.
+ */
+export function proposalChanges(role: Pick<Experience, "bullets">, p: ShapeProposal, newIdOf: () => string = newId): Change[] {
+  const [first, ...rest] = p.lines;
+  if (!first || !role.bullets.some((b) => b.id === first)) return [];
+  const changes: Change[] = [{ id: newIdOf(), kind: "bullet", bulletId: first, text: p.newLines[0]! }];
+  for (const other of rest) changes.push({ id: newIdOf(), kind: "remove", bulletId: other });
+  const added = p.newLines.slice(1).map((text) => ({ id: newIdOf(), kind: "new" as const, text }));
+  if (added.length) {
+    changes.push(...added);
+    const order = role.bullets.flatMap((b) => (b.id === first ? [b.id, ...added.map((a) => a.id)] : rest.includes(b.id) ? [] : [b.id]));
+    changes.push({ id: newIdOf(), kind: "order", ids: order });
+  }
+  return changes;
 }

@@ -170,9 +170,10 @@ describe("/v1/enrich", () => {
 });
 
 describe("POST /v1/enrich/shape", () => {
-  it("is gone: the whole-role step took its place", async () => {
+  it("answers not_saved for a fingerprint of another version of the role", async () => {
     const res = await app.request("/v1/enrich/shape", { method: "POST", headers: auth, body: JSON.stringify({ roleId: role.id, fingerprint: fp }) });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(409);
+    expect(await code(res)).toBe("not_saved");
   });
 });
 

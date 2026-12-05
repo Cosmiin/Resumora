@@ -28,6 +28,7 @@ import { wholeRole } from "./whole-role.ts";
 import { streamModel } from "../ai/stream-model.ts";
 import { checkSummary, rewriteEvents } from "./rewrite.ts";
 import { rewriteSummarySystemPrompt, rewriteSummaryUserMessage } from "./rewrite-prompts.ts";
+import { shapeRole } from "./v2/shape.ts";
 
 const RoleBody = z.object({ roleId: z.string().min(1).max(64) });
 
@@ -168,6 +169,14 @@ export function enrichRoutes(deps: {
       }
       throw err;
     }
+  });
+
+  // Six-step enrichment (5 Dec 2026), step 2: merges, splits and shortens proposed for one role, checked by the code.
+  app.post("/shape", async (c) => {
+    const body = ScoreBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
+    const user = c.get("user");
+    return c.json(await shapeRole({ cv: deps.cvRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") }, body.data));
   });
 
   // The short path's tools screen: one call for the whole CV.

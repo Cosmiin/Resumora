@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Bullet, Experience } from "./cv.ts";
 import { ExperienceSchema } from "./cv.ts";
 import { RoleResultSchema, analysisFingerprint, fingerprint } from "./enrich.ts";
+import { applyChanges } from "./enrich-shape.ts";
 import {
-  ANALYSIS_POLICY, cleanOptions, composeText, dropContradicting, formIssues, formMark, gapWithoutQuestion, orderQuestions, roleMarks, scoreV2,
+  ANALYSIS_POLICY, cleanOptions, composeText, dropContradicting, formIssues, formMark, gapWithoutQuestion, lostFacts, namesIn, orderQuestions,
+  proposalChanges, roleMarks, scoreV2,
   type LineFact, type MarkV2, type Marks, type ModelQuestion, type QuestionPart, type ResultMark,
 } from "./enrich-v2.ts";
 
@@ -231,5 +233,62 @@ describe("question shaping", () => {
     expect(gapWithoutQuestion(marksOf({ result: "missing", size: "clear" }), [q([{ criterion: "result" }])])).toBe(false);
     expect(gapWithoutQuestion(marksOf({ result: "clear", size: "missing" }), [], ["size"])).toBe(false);
     expect(gapWithoutQuestion(marksOf({ result: "clear", size: "n/a" }), [])).toBe(false);
+  });
+});
+
+describe("proposal checks and changes", () => {
+  it("finds names: capitals, inner capitals, letters with digits, capitalised words inside a sentence", () => {
+    expect(namesIn("Kept the books in Xero and HubSpot, tracked GA4 and SAP FI for clients in Cluj.")).toEqual(["Xero", "HubSpot", "GA4", "SAP", "FI", "Cluj"]);
+    expect(namesIn("Ich habe die Buchhaltung in DATEV geführt.", "de")).toEqual(["DATEV"]);
+  });
+
+  it("loses nothing when numbers move into a range or a bound, and names what a new line drops", () => {
+    expect(lostFacts(["Managed 40 clients.", "Renewed contracts for 55 clients."], "Managed 40–55 clients and renewed their contracts.")).toEqual([]);
+    expect(lostFacts(["Managed 40 clients.", "Renewed contracts for 55 clients."], "Managed over 40 clients and renewed their contracts.")).toEqual([]);
+    expect(lostFacts(["Am gestionat un buget de 1.200.000 lei în SAP."], "Am gestionat un buget de 1.200.000 lei.")).toEqual(["SAP"]);
+    expect(lostFacts(["Handled 1,100 tickets in Zendesk."], "Handled tickets in Zendesk.")).toEqual(["1100"]);
+    expect(lostFacts(["Kept the books for 40 small clients.", "Filed VAT returns for over 55 clients a year."], "Kept the books for 40–55 small clients and filed their VAT returns.")).toEqual([]);
+  });
+
+  it("counts a number as lost when the range or bound is about something else or isn't built from the merged numbers", () => {
+    expect(lostFacts(["Handled 300 tickets a day.", "Supported 40 clients."], "Supported over 40 clients and handled tickets.")).toEqual(["300"]);
+    expect(lostFacts(["Ordered from 50 suppliers.", "Managed 40 clients and 55 clients."], "Managed 40–55 clients and ordered from suppliers.")).toEqual(["50"]);
+    expect(lostFacts(["Managed 45 clients."], "Managed 40–55 clients.")).toEqual(["45"]);
+  });
+
+  it("turns a merge into the merged text on its first line and removes the others", () => {
+    const role = { bullets: [{ id: "b1", text: "One" }, { id: "b2", text: "Two" }, { id: "b3", text: "Three" }] };
+    let n = 0;
+    const next = () => `c${++n}`;
+    expect(proposalChanges(role, { id: "p1", kind: "merge", lines: ["b1", "b3"], newLines: ["One and three"], reason: "" }, next)).toEqual([
+      { id: "c1", kind: "bullet", bulletId: "b1", text: "One and three" },
+      { id: "c2", kind: "remove", bulletId: "b3" },
+    ]);
+  });
+
+  it("puts a split's new lines right after the line it splits", () => {
+    const role = { bullets: [{ id: "b1", text: "One" }, { id: "b2", text: "Two and more" }, { id: "b3", text: "Three" }] };
+    let n = 0;
+    const changes = proposalChanges(role, { id: "p1", kind: "split", lines: ["b2"], newLines: ["Two", "More"], reason: "" }, () => `c${++n}`);
+    expect(changes).toEqual([
+      { id: "c1", kind: "bullet", bulletId: "b2", text: "Two" },
+      { id: "c2", kind: "new", text: "More" },
+      { id: "c3", kind: "order", ids: ["b1", "b2", "c2", "b3"] },
+    ]);
+    expect(proposalChanges(role, { id: "p2", kind: "shorten", lines: ["zz"], newLines: ["x"], reason: "" })).toEqual([]);
+  });
+});
+
+describe("two accepted splits", () => {
+  it("keeps each split's new line right after its own line when applied one after the other", () => {
+    let role: Experience = {
+      id: "r1", company: "", title: "", location: "", startDate: "", endDate: "", current: false, description: "", notes: [],
+      bullets: [{ id: "b1", text: "A and B" }, { id: "b2", text: "C and D" }],
+    };
+    let n = 0;
+    const next = () => `c${++n}`;
+    role = applyChanges(role, proposalChanges(role, { id: "p1", kind: "split", lines: ["b1"], newLines: ["A", "B"], reason: "" }, next));
+    role = applyChanges(role, proposalChanges(role, { id: "p2", kind: "split", lines: ["b2"], newLines: ["C", "D"], reason: "" }, next));
+    expect(role.bullets.map((b) => b.text)).toEqual(["A", "B", "C", "D"]);
   });
 });
