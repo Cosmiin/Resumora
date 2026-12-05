@@ -21,3 +21,19 @@
 .flow-still { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-3); border-radius: var(--radius-field); background: var(--color-warn-soft); }
 .flow-still p { margin: 0; margin-inline-end: var(--space-2); font-weight: var(--weight-semibold); }
 .flow-still input { min-height: var(--control-h-sm); padding: 0 var(--space-3); border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-field); background: var(--color-paper); }
+
+/* ── Analysis wait ────────────────────────────────────────────────────── */
+.flow-ticks { margin: 0; padding: 0; list-style: none; font-weight: var(--weight-semibold); }
+.flow-ticks li { padding: var(--space-2) 0; color: var(--color-muted); }
+.flow-ticks li.is-ready { color: var(--color-ink); }
+.flow-ticks li.is-ready > span:first-child { color: var(--color-good); }
+.flow-ticks li.is-failed > span:first-child { color: var(--color-bad); }
+
+/* ── Questions ────────────────────────────────────────────────────────── */
+.flow-question { margin: 0 0 var(--space-6); max-width: 620px; }
+.flow-question h3 { margin: 0; font: var(--weight-semibold) var(--text-coach) / var(--leading-coach) var(--font-coach); color: var(--color-coach); }
+.flow-gain { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-small); font-weight: var(--weight-bold); color: var(--color-good); }
+.flow-part + .flow-part { margin-top: var(--space-4); }
+.flow-part-prompt { margin: 0 0 var(--space-2); font-weight: var(--weight-semibold); }
+.flow-part-foot { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.flow-noted { margin: var(--space-2) 0 0; font-size: var(--text-small); font-weight: var(--weight-semibold); color: var(--color-good); }
