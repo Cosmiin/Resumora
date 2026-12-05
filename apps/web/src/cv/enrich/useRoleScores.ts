@@ -26,7 +26,11 @@ export type RoleScoreState = {
 /** An import that is read but not used yet: its roles are scored ahead, so the scores are there when it is used. */
 export type Ahead = { importId: string; cv: CvContent };
 
-type Props = { cv: CvContent; status: SaveStatus; ahead?: Ahead | null };
+type Props = {
+  cv: CvContent; status: SaveStatus; ahead?: Ahead | null;
+  /** The enrichment is open and analyses the roles itself (handing each result to `put`): no request is started meanwhile. */
+  paused?: boolean;
+};
 
 const prints = new WeakMap<Experience, { locale: Locale; value: string }>();
 /** Roles are replaced, never changed in place, so a role's fingerprint is worked out once. Scores are score/16 (/analyze). */
@@ -44,7 +48,7 @@ function sameEntry(a: RoleScoreState | undefined, b: RoleScoreState): boolean {
   return !!a && a.state === b.state && a.result === b.result;
 }
 
-export function useRoleScores({ cv, status, ahead = null }: Props): {
+export function useRoleScores({ cv, status, ahead = null, paused = false }: Props): {
   scores: Map<string, RoleScoreState>;
   retry(roleId: string): void;
   /** Takes a score asked for elsewhere (a role's run), so every place shows the same number. */
@@ -145,7 +149,7 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
   // One request at a time: the first role whose score is missing or out of date.
   // The saved CV's roles come first; then the roles of an import not used yet, with no wait (nobody is typing in it).
   useEffect(() => {
-    if (!loaded || busy.current) return;
+    if (!loaded || busy.current || paused) return;
     const next = status !== "saved" ? undefined : experience.find((r) => {
       if (!hasBullets(r) || waiting.current.has(r.id)) return false;
       const print = printOf(r, locale);
@@ -172,7 +176,7 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
     }
     const timer = setTimeout(go, RESCORE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [loaded, status, experience, locale, results, failed, round, request, ahead, aheadItems]);
+  }, [loaded, status, experience, locale, results, failed, round, request, ahead, aheadItems, paused]);
 
   const retry = useCallback((roleId: string) => {
     waiting.current.delete(roleId);

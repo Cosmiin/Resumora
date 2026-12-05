@@ -105,9 +105,6 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
   // An import that is read but not used yet: its scores, companies and tools are asked for while it is looked at,
   // so the questions are ready when "Start with the questions" is pressed.
   const [ahead, setAhead] = useState<Ahead | null>(null);
-  const roleScores = useRoleScores({ cv: isTailored ? NO_ROLES : content, status, ahead });
-  const scores = isTailored ? undefined : roleScores.scores;
-  const retry = roleScores.retry;
   // A tailored CV opens editable by clicking, like the base CV; "Show changes" is the option.
   const [showChanges, setShowChanges] = useState(false);
   const phone = useMediaQuery("(max-width: 899px)");
@@ -128,6 +125,11 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
     });
   }, [focusPage]);
   const covered = focusTarget !== null || pathOpen;
+  // While the enrichment is open it analyses the roles itself; the editor's scores wait, so no role is analysed twice.
+  const flowOpen = (pathOpen && !focusTarget) || (focusTarget !== null && !focusTarget.bulletId && focusTarget.mode === "improve" && !isProjectTarget(content, focusTarget));
+  const roleScores = useRoleScores({ cv: isTailored ? NO_ROLES : content, status, ahead, paused: flowOpen });
+  const scores = isTailored ? undefined : roleScores.scores;
+  const retry = roleScores.retry;
   // Focus mode hands focus back to its opener; if the opener is gone by then (the score card's
   // button disappears at 100), the page takes it, so keyboard focus is never left on <body>.
   const closeFocus = useCallback(() => {

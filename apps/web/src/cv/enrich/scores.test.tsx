@@ -36,9 +36,9 @@ function result(r: Experience, score: number | null = 80, fp = print(r)): RoleRe
 }
 const conflict = () => new ApiClientError(409, "not_saved", "not saved");
 
-type HookProps = { cv: CvContent; status: SaveStatus; ahead?: { importId: string; cv: CvContent } | null };
+type HookProps = { cv: CvContent; status: SaveStatus; ahead?: { importId: string; cv: CvContent } | null; paused?: boolean };
 async function mount(cv: CvContent, status: SaveStatus = "saved") {
-  const view = renderHook((p: HookProps) => useRoleScores(p), { initialProps: { cv, status } });
+  const view = renderHook((p: HookProps) => useRoleScores(p), { initialProps: { cv, status } as HookProps });
   await act(async () => {}); // let GET /scores settle
   return view;
 }
@@ -84,6 +84,18 @@ describe("useRoleScores", () => {
     await act(async () => gates[0]!(result(r1, 70)));
     expect(api.analyzeRole).toHaveBeenCalledTimes(2);
     expect(api.analyzeRole).toHaveBeenLastCalledWith("r2", print(r2));
+  });
+
+  it("starts no request while paused (the enrichment analyses the roles itself), and catches up once it closes", async () => {
+    const r1 = role(1);
+    api.analyzeRole.mockResolvedValue(result(r1, 70));
+    const { rerender } = await mount(cvOf(r1), "dirty");
+    rerender({ cv: cvOf(r1), status: "saved", paused: true });
+    await wait(5000);
+    expect(api.analyzeRole).not.toHaveBeenCalled();
+    rerender({ cv: cvOf(r1), status: "saved", paused: false });
+    await wait(2100);
+    expect(api.analyzeRole).toHaveBeenCalledExactlyOnceWith("r1", print(r1));
   });
 
   it("does not request while the CV is unsaved", async () => {
