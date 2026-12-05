@@ -18,6 +18,7 @@ import "./styles/panel.css";
 import "./styles/enrich.css";
 import "./styles/jobs.css";
 import "./styles/focus.css";
+import "./styles/flow.css";
 import "./styles/ui.css";
 import "./styles/shell.css";
 import "./styles/public.css";

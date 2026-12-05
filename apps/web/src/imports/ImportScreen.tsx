@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { gradedItems, moveOtherTo, PATH_BUDGET, SCAN_WARNING, type CvResponse, type SaveResponse, type ImportResult, type MoveTarget } from "@resumora/shared";
+import { gradedItems, moveOtherTo, SCAN_WARNING, type CvResponse, type SaveResponse, type ImportResult, type MoveTarget } from "@resumora/shared";
 import { t } from "../i18n/t.ts";
 import { conflictFrom, isConflict, type Conflict } from "../cv/useAutosave.ts";
 import { CvDocument } from "../cv/page/CvDocument.tsx";
@@ -198,7 +198,7 @@ export function ImportScreen(props: {
               <div className="import-right">
                 {result.isScan && <p role="alert" className="ui-notice import-gap">{t("import.scan")}</p>}
                 <div inert={applying}><ConfirmList warnings={confirms} cv={cv} onChange={change} /></div>
-                {roles.length > 0 && <p className="ui-coach import-next">{t("import.found.next", { k: PATH_BUDGET })}</p>}
+                {roles.length > 0 && <p className="ui-coach import-next">{t("import.found.next")}</p>}
                 {replaces && <p className="fm-fine">{t("import.summary.kept")}</p>}
                 {applyFailed && <p role="alert" className="ui-notice ui-notice--bad">{t("import.applyError")}</p>}
                 {movesFailed && <p role="alert" className="ui-notice ui-notice--bad">{t("import.movesError")}</p>}

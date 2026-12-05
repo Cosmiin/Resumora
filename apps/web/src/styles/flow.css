@@ -1,0 +1,23 @@
+/* The six-step enrichment (Import → Roluri → Îmbunătățire → Final), inside focus mode. */
+
+/* ── Counter ──────────────────────────────────────────────────────────── */
+.flow-counter { margin-bottom: var(--space-6); }
+.flow-counter ol { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--text-small); font-weight: var(--weight-semibold); color: var(--color-muted); }
+.flow-counter li + li::before { content: "→"; margin-inline-end: var(--space-2); color: var(--color-line); }
+.flow-counter li.is-done { color: var(--color-good); }
+.flow-counter li.is-now { color: var(--color-ink); }
+.flow-sub { margin: var(--space-1) 0 0; font-size: var(--text-small); color: var(--color-coach); }
+
+/* ── Roluri ───────────────────────────────────────────────────────────── */
+.flow-role { margin: 0 0 var(--space-5); padding: var(--space-4) var(--space-5); max-width: 720px; border: 1px solid var(--color-line); border-radius: var(--radius-block); background: var(--color-paper); }
+.flow-role legend { padding: 0 var(--space-2); font-weight: var(--weight-bold); }
+.flow-proposal + .flow-proposal { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--color-line); }
+.flow-label { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-label); font-weight: var(--weight-bold); text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-muted); }
+.flow-proposal ul { margin: 0; padding-inline-start: var(--space-5); }
+.flow-old { color: var(--color-muted); }
+.flow-new { color: var(--color-ink); }
+.flow-choice { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); font-weight: var(--weight-semibold); }
+.flow-choice label { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.flow-still { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-3); border-radius: var(--radius-field); background: var(--color-warn-soft); }
+.flow-still p { margin: 0; margin-inline-end: var(--space-2); font-weight: var(--weight-semibold); }
+.flow-still input { min-height: var(--control-h-sm); padding: 0 var(--space-3); border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-field); background: var(--color-paper); }

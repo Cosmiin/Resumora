@@ -172,7 +172,7 @@ describe("CV import", () => {
     expect(within(dialog).getAllByText("Ana Popescu")).toHaveLength(1);
     expect(within(dialog).queryByText("2019 – Mar 2024, 1 bullet")).toBeNull();
     // The next steps no longer mention the companies.
-    expect(within(dialog).getByText(/^Next: we tidy your lines and name your tools/)).toBeInTheDocument();
+    expect(within(dialog).getByText("First you check them: where it helps, we propose merging lines about the same work. Then, for your 2 most recent roles, we ask you a few questions (at most 4 per role), write the role and you approve it. You can pick the older roles at the end.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/companies/)).toBeNull();
     expect(within(dialog).getByText("Senior Product Manager")).toBeInTheDocument();
     expect(within(dialog).getByText("Check the dates of Acme SRL.")).toBeInTheDocument();
@@ -275,7 +275,7 @@ describe("CV import", () => {
     await chooseFile(pdf());
     const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
     expect(await within(dialog).findByText("This doesn't look like a CV. Upload your CV as PDF or Word.")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Start with the questions" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Skip for now" })).not.toBeInTheDocument();
   });
 
@@ -503,7 +503,7 @@ describe("the start of the base CV flow", () => {
     // The score is not known yet: no number, and its place is kept so nothing moves when it arrives.
     expect(within(dialog).queryByText(/Your CV:/)).toBeNull();
     expect(dialog.querySelector(".import-score")).toBeEmptyDOMElement();
-    await user.click(within(dialog).getByRole("button", { name: "Start with the questions" }));
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
     expect(importsApi.applyImport).toHaveBeenCalledWith("imp-1", 1);
     expect(await screen.findByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
     // No second start screen: the path waits for the role's score, then goes on by itself (no score arrives in this test).
@@ -528,7 +528,7 @@ describe("the start of the base CV flow", () => {
     expect(enrichApi.scoreAhead).toHaveBeenCalledWith("imp-1", "e1", print);
     // The score shows on the import screen itself, next to what was found.
     expect(await within(dialog).findByText("Your CV: 80")).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Start with the questions" }));
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
     const path = await screen.findByRole("dialog", { name: "Enrich your CV" });
     // The score is there already: no second start screen, straight into the steps.
     expect(within(path).queryByRole("button", { name: "Start" })).toBeNull();
@@ -596,7 +596,7 @@ describe("the start of the base CV flow", () => {
     await chooseFile(pdf());
     await user.click(await useThisCv(await screen.findByRole("dialog", { name: "Import your CV" })));
     const notice = await screen.findByText("Your CV is imported as it was. The questions are waiting whenever you have 10 minutes.");
-    await user.click(within(notice.parentElement!).getByRole("button", { name: "Start with the questions" }));
+    await user.click(within(notice.parentElement!).getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
     expect(screen.queryByText("Your CV is imported as it was. The questions are waiting whenever you have 10 minutes.")).toBeNull();
   });
