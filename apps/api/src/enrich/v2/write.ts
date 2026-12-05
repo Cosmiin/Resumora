@@ -53,6 +53,13 @@ type Graded = z.infer<typeof GradeSchema>;
 const WRITE_TOKENS = (lines: number) => Math.min(8000, 1200 + 300 * Math.max(lines, 4));
 
 /** changedUntouched: lines the writer changed though they had no answer and no form problem (asked again, then ignored). */
+/**
+ * Answers are in the app's language and the writer puts them into the CV's: a plain capitalised word an answer brings
+ * ("București", "January") may come back translated ("Bucharest", "ianuarie"), so it is not counted as lost then. Acronyms,
+ * names with an inner capital or digits ("SAP", "HubSpot", "S4") stay required, and so does any name the line already had.
+ */
+const translatable = (fact: string, line: string) => /^\p{Lu}\p{Ll}+$/u.test(fact) && !line.toLowerCase().includes(fact.toLowerCase());
+
 type Check = { structure: boolean; lost: Record<string, string[]>; tooLong: string[]; changedUntouched: string[] };
 type Line = Bullet & { before?: string; usedAnswers: string[]; kept?: string };
 
@@ -117,7 +124,7 @@ export async function writeRole(deps: AnalyzeDeps, input: z.infer<typeof WriteRo
     for (const l of w.lines) {
       const b = role.bullets.find((x) => x.id === l.id);
       const sources = b ? [b.text, ...answerTexts(b.id)] : [];
-      const lost = b ? lostFacts(sources, l.text, locale) : [];
+      const lost = b ? lostFacts(sources, l.text, locale).filter((f) => appLang === locale || !translatable(f, b.text)) : [];
       const invented = b && hasUnknownNumber(l.text, [...sources, ...answerTexts("")]);
       if (lost.length || invented) res.lost[l.id] = invented ? [...lost, "?"] : lost;
       if (l.text.length > LINE_MAX_CHARS) res.tooLong.push(l.id);
@@ -125,7 +132,7 @@ export async function writeRole(deps: AnalyzeDeps, input: z.infer<typeof WriteRo
     }
     if (empty) {
       const all = answers.map((a) => a.answer);
-      const lost = lostFacts(all, w.lines.map((l) => l.text).join(" "), locale);
+      const lost = lostFacts(all, w.lines.map((l) => l.text).join(" "), locale).filter((f) => appLang === locale || !translatable(f, ""));
       if (lost.length || w.lines.some((l) => hasUnknownNumber(l.text, all))) res.lost.all = lost;
       if (!w.lines.length || w.lines.length > 4) res.structure = false;
     }

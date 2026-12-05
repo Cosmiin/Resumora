@@ -33,6 +33,11 @@ export function fixExplanation(
   const withAns = bullets.flatMap((b, i) => (b.before && answeredIds.has(b.id) ? [i + 1] : []));
   const other = bullets.flatMap((b, i) => (b.before && !answeredIds.has(b.id) ? [i + 1] : []));
   const out: string[] = [];
+  // a role that had no lines: every line is new
+  if (!before.length && bullets.length) {
+    const n = bullets.length;
+    return ro ? `Am scris ${n === 1 ? "un rând" : `${n} rânduri`} din răspunsurile tale.` : `I wrote ${n === 1 ? "1 line" : `${n} lines`} from your answers.`;
+  }
   if (withAns.length) out.push(ro ? `Am adăugat răspunsurile tale în ${lst(withAns)}.` : `I added your answers to ${lst(withAns)}.`);
   if (other.length) out.push(ro ? `Am rescris ${lst(other)}.` : `I rewrote ${lst(other)}.`);
   return out.join(" ") || (ro ? "Rândurile au rămas cum erau." : "The lines stayed as they were.");

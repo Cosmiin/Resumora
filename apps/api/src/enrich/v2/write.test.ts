@@ -89,6 +89,25 @@ describe("writeRole", () => {
     expect(out.explanation).toContain("Rândul 1: l-am păstrat ca să nu pierd SAP.");
   });
 
+  it("takes a place name the writer translated into the CV's language, but not a lost tool", async () => {
+    const shop: Experience = { ...depot, id: "r2", company: "Shop", title: "Store manager", bullets: [{ id: "b1", text: "Opened stores for the chain." }] };
+    await cv.save({ ...emptyCv("en"), experience: [shop] }, (await cv.get()).version);
+    const en = analysisFingerprint(shop, "en");
+    const deps = (m: ReturnType<typeof fakeModel>) => ({ cv, insights, model: m.deps, userId: "u", questionLanguage: "ro" as const });
+    const shopAnalysis = { ...analysis(shop), questions: [{ lineId: "b1", reason: "", topic: "magazinele", text: "", parts: [{ criterion: "size", lineId: "b1", prompt: "Câte?", options: ["3 magazine"] }] }] };
+    await analyzeRole(deps(sequence(shopAnalysis)), { roleId: shop.id, fingerprint: en });
+    const one = (text: string) => ({ lines: [{ id: "b1", text, usedAnswers: ["a1"] }], explanation: "Am adăugat numărul de magazine." });
+    const answers: WriteAnswer[] = [{ questionId: "q1", criterion: "size", lineId: "b1", text: "am deschis 3 magazine în București cu SAP", kind: "free" }];
+    const translated = "Opened 3 stores for the chain in Bucharest with SAP.";
+    const m = sequence(one(translated), graded({ b1: translated }));
+    const out = await writeRole(deps(m), { roleId: shop.id, fingerprint: en, answers });
+    expect(m.requests).toHaveLength(2);
+    expect(out.lines[0]!.text).toBe(translated);
+    const noTool = "Opened 3 stores for the chain in Bucharest.";
+    const lost = await writeRole(deps(sequence(one(noTool), one(noTool), graded({ b1: "" }))), { roleId: shop.id, fingerprint: en, answers });
+    expect(lost.lines[0]!.kept).toBe("l-am păstrat ca să nu pierd SAP");
+  });
+
   it("asks again when the writer changes a line that had no answer, and keeps that line as it was", async () => {
     await prepared();
     const touched = "Am gestionat cu atenție stocurile depozitului în SAP.";
@@ -139,6 +158,11 @@ describe("fixExplanation", () => {
   it("names an imported line id by its position", () => {
     const imported = [{ id: "icb1", text: "x" }, { id: "icb4", text: "y", before: "z" }];
     expect(fixExplanation("Am adăugat rezultatul în linia icb4.", imported, imported, new Set(["icb4"]), "ro")).toBe("Am adăugat rezultatul în rândul 2.");
+  });
+  it("says the lines are new when the role had none", () => {
+    const fresh = [{ id: "n1", text: "x" }, { id: "n2", text: "y" }];
+    expect(fixExplanation("x", fresh, [], new Set([""]), "ro")).toBe("Am scris 2 rânduri din răspunsurile tale.");
+    expect(fixExplanation("", fresh.slice(0, 1), [], new Set([""]), "en")).toBe("I wrote 1 line from your answers.");
   });
   it("writes the explanation itself when the writer's is under 15 characters", () => {
     expect(fixExplanation("x", lines, lines, new Set(["b2"]), "ro")).toBe("Am adăugat răspunsurile tale în rândul 2.");

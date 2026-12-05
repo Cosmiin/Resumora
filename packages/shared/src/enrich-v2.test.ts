@@ -174,6 +174,12 @@ describe("question shaping", () => {
     expect(out[0]!.parts[1]!.options).toEqual(["absențele au scăzut cu 15%"]);
   });
 
+  it("keeps a result option that gives a change in a unit the role counts", () => {
+    const bs = [{ id: "b1", text: "Am procesat facturile furnizorilor în 10 zile." }];
+    const out = dropContradicting([q([{ criterion: "result", options: ["plățile au ajuns cu 3 zile mai devreme", "erorile au scăzut cu 30%"] }])], bs);
+    expect(out[0]!.parts[0]!.options).toEqual(["plățile au ajuns cu 3 zile mai devreme", "erorile au scăzut cu 30%"]);
+  });
+
   it("reads amounts with thousands separators as one number", () => {
     const bs: Bullet[] = [{ id: "b1", text: "Am gestionat un buget de 1.200.000 lei pentru 1,100 users." }];
     const out = dropContradicting([q([

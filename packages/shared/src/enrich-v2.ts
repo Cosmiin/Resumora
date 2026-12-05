@@ -239,8 +239,9 @@ function contradicts(option: string, prompt: string, facts: readonly Amount[]): 
 }
 
 /**
- * Drops every option that contradicts an amount the role already states about the same thing (same unit), such as
- * "20–30 members" when the role says 40 members. A part left with no option is dropped, and a question with no part.
+ * Drops every size option that contradicts an amount the role already states about the same thing (same unit), such as
+ * "20–30 members" when the role says 40 members. Only size parts: a result option gives a change ("3 days sooner"), not a
+ * count. A part left with no option is dropped, and a question with no part.
  */
 export function dropContradicting(questions: readonly ModelQuestion[], bullets: readonly Bullet[]): ModelQuestion[] {
   const facts = amountsIn(bullets.map((b) => b.text).join(" "));
@@ -248,7 +249,7 @@ export function dropContradicting(questions: readonly ModelQuestion[], bullets: 
   const out: ModelQuestion[] = [];
   for (const q of questions) {
     const parts = q.parts
-      .map((p) => ({ ...p, options: p.options.filter((o) => !contradicts(o, p.prompt, facts)) }))
+      .map((p) => (p.criterion === "size" ? { ...p, options: p.options.filter((o) => !contradicts(o, p.prompt, facts)) } : p))
       .filter((p) => p.options.length);
     if (parts.length) out.push({ ...q, parts });
   }
