@@ -124,7 +124,7 @@ export function useEnrichFlow({ cv, dispatch, waitForSave, roleIds }: Props): En
       flow({ type: "skipRole", roleId });
       return;
     }
-    flow({ type: "writing", roleId });
+    flow({ type: "writing", roleId, answers: [...answers] });
     const found = now(roleId);
     try {
       if (!found) throw new ApiClientError(404, "not_found", "The role is gone.");
@@ -141,7 +141,7 @@ export function useEnrichFlow({ cv, dispatch, waitForSave, roleIds }: Props): En
   }, [now, limit, analyse]);
 
   const approve = useCallback(async (roleId: string, actions: readonly CvAction[]) => {
-    actions.forEach(dispatch);
+    for (const a of actions) dispatch(a);
     try {
       await waitForSave();
       // Unedited lines: the server has the result stored as pending, so this makes no AI call.

@@ -1,4 +1,4 @@
-import type { RoleResult, ShapeProposal, WriteRoleAnswer } from "@resumora/shared";
+import type { RoleResult, ShapeProposal, WriteAnswer, WriteRoleAnswer } from "@resumora/shared";
 
 /**
  * The six-step enrichment (5 Dec 2026) for a list of roles, as pure state: Roluri (proposals) → analysis → per role
@@ -32,6 +32,8 @@ export type FlowState = {
   outcome: Record<string, "approved" | "skipped">;
   /** The written role waiting for approval. */
   drafts: Record<string, WriteRoleAnswer>;
+  /** The answers sent for each role's latest write: the approval screen shows each change's source and saves them as notes. */
+  sent: Record<string, WriteAnswer[]>;
   /** Roles whose last write failed ("Încearcă din nou"). */
   writeFailed: Record<string, true>;
 };
@@ -44,7 +46,7 @@ export type FlowAction =
   /** The role changed since its analysis (409 on write), or the person asked again: a new analysis is on its way. */
   | { type: "reanalyse"; roleId: string }
   | { type: "skipRole"; roleId: string }
-  | { type: "writing"; roleId: string }
+  | { type: "writing"; roleId: string; answers: WriteAnswer[] }
   | { type: "written"; roleId: string; answer: WriteRoleAnswer }
   | { type: "writeFailed"; roleId: string }
   | { type: "approved"; roleId: string; result: RoleResult }
@@ -55,7 +57,7 @@ export type FlowAction =
 export function initialFlow(roleIds: readonly string[]): FlowState {
   return {
     roleIds: [...roleIds], stage: { kind: "roles" }, proposals: Object.fromEntries(roleIds.map((id) => [id, null])),
-    analyses: {}, queue: [], before: {}, outcome: {}, drafts: {}, writeFailed: {},
+    analyses: {}, queue: [], before: {}, outcome: {}, drafts: {}, sent: {}, writeFailed: {},
   };
 }
 
@@ -95,7 +97,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
     case "skipRole":
       return next({ ...state, outcome: { ...state.outcome, [action.roleId]: "skipped" } });
     case "writing":
-      return { ...state, stage: { kind: "writing", roleId: action.roleId }, writeFailed: without(state.writeFailed, action.roleId) };
+      return { ...state, stage: { kind: "writing", roleId: action.roleId }, sent: { ...state.sent, [action.roleId]: action.answers }, writeFailed: without(state.writeFailed, action.roleId) };
     case "written":
       return { ...state, stage: { kind: "approval", roleId: action.roleId }, drafts: { ...state.drafts, [action.roleId]: action.answer } };
     case "writeFailed":

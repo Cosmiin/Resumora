@@ -46,12 +46,12 @@ describe("flowReducer", () => {
     expect(s.queue).toEqual(["r1", "r2"]);
     expect(s.stage).toEqual({ kind: "questions", roleId: "r1" });
     expect(counter(s)).toEqual({ step: "improve", index: 1, total: 2, phase: "questions" });
-    s = run(s, { type: "writing", roleId: "r1" }, { type: "written", roleId: "r1", answer: written("r1") });
+    s = run(s, { type: "writing", roleId: "r1", answers: [] }, { type: "written", roleId: "r1", answer: written("r1") });
     expect(s.stage).toEqual({ kind: "approval", roleId: "r1" });
     expect(counter(s)).toEqual({ step: "improve", index: 1, total: 2, phase: "approval" });
     s = run(s, { type: "approved", roleId: "r1", result: result("r1", 85, []) });
     expect(s.stage).toEqual({ kind: "questions", roleId: "r2" });
-    s = run(s, { type: "writing", roleId: "r2" }, { type: "written", roleId: "r2", answer: written("r2") }, { type: "approved", roleId: "r2", result: result("r2", 85, []) });
+    s = run(s, { type: "writing", roleId: "r2", answers: [] }, { type: "written", roleId: "r2", answer: written("r2") }, { type: "approved", roleId: "r2", result: result("r2", 85, []) });
     expect(s.stage).toEqual({ kind: "final" });
     expect(s.before).toEqual({ r1: 60, r2: 70, r3: 100, r4: 40 });
     expect(s.outcome).toEqual({ r1: "approved", r2: "approved" });
@@ -74,7 +74,7 @@ describe("flowReducer", () => {
   });
 
   it("analyses a role again after a 409 on write, and shows its questions once the new analysis is in", () => {
-    let s = run(analysed(), { type: "writing", roleId: "r1" }, { type: "reanalyse", roleId: "r1" });
+    let s = run(analysed(), { type: "writing", roleId: "r1", answers: [] }, { type: "reanalyse", roleId: "r1" });
     expect(s.stage).toEqual({ kind: "questions", roleId: "r1" });
     expect(s.analyses.r1).toEqual({ state: "loading" });
     s = run(s, { type: "analysed", roleId: "r1", result: result("r1", 55, [question("q1", 25)]) });
@@ -84,17 +84,17 @@ describe("flowReducer", () => {
   });
 
   it("moves on after an approval whose new score could not be had, and marks that analysis failed", () => {
-    const s = run(analysed(), { type: "writing", roleId: "r1" }, { type: "written", roleId: "r1", answer: written("r1") }, { type: "approvedUnscored", roleId: "r1" });
+    const s = run(analysed(), { type: "writing", roleId: "r1", answers: [] }, { type: "written", roleId: "r1", answer: written("r1") }, { type: "approvedUnscored", roleId: "r1" });
     expect(s.stage).toEqual({ kind: "questions", roleId: "r2" });
     expect(s.analyses.r1).toEqual({ state: "failed" });
     expect(s.outcome.r1).toBe("approved");
   });
 
   it("goes back to the questions when writing fails, with the error kept", () => {
-    const s = run(analysed(), { type: "writing", roleId: "r1" }, { type: "writeFailed", roleId: "r1" });
+    const s = run(analysed(), { type: "writing", roleId: "r1", answers: [] }, { type: "writeFailed", roleId: "r1" });
     expect(s.stage).toEqual({ kind: "questions", roleId: "r1" });
     expect(s.writeFailed.r1).toBe(true);
-    expect(run(s, { type: "writing", roleId: "r1" }).writeFailed.r1).toBeUndefined();
+    expect(run(s, { type: "writing", roleId: "r1", answers: [] }).writeFailed.r1).toBeUndefined();
   });
 
   it("goes straight to the final screen when no role has questions, and when an analysis failed it still finishes", () => {

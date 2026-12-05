@@ -77,6 +77,21 @@ describe("useEnrichFlow", () => {
     expect(h.result.current.state.analyses.r1).toMatchObject({ state: "ready" });
   });
 
+  it("saves the approval's actions, asks for the score once, and goes to the next role", async () => {
+    api.writeRole.mockResolvedValue({ lines: [], flaggedUnclear: [], flaggedSupport: [], explanation: "", skipped: [], scoreBefore: 60, scoreAfter: 85, drop: false, result: result("r1", []) });
+    const h = mount();
+    await toQuestions(h);
+    await act(() => h.result.current.sendAnswers("r1", [{ ...skip, text: "cu 10% mai repede", kind: "option" }]));
+    expect(h.result.current.state.stage).toEqual({ kind: "approval", roleId: "r1" });
+    expect(h.result.current.state.sent.r1).toEqual([{ ...skip, text: "cu 10% mai repede", kind: "option" }]);
+    const edit = { type: "applyRoleChanges" as const, roleId: "r1", changes: [{ id: "c1", kind: "bullet" as const, bulletId: "r1b1", text: "Am coordonat livrările zilnice." }] };
+    await act(() => h.result.current.approve("r1", [edit]));
+    expect(h.dispatch).toHaveBeenCalledWith(edit);
+    expect(api.analyzeRole).toHaveBeenCalledTimes(3);
+    expect(h.result.current.state.stage).toEqual({ kind: "questions", roleId: "r2" });
+    expect(h.result.current.state.outcome.r1).toBe("approved");
+  });
+
   it("asks again while the AI is busy, and shows the role's error when write fails otherwise", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.analyzeRole
