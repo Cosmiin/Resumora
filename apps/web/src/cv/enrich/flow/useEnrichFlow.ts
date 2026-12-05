@@ -5,7 +5,7 @@ import {
 import type { CvAction } from "../../edit/cvReducer.ts";
 import { ApiClientError } from "../../../lib/api-error.ts";
 import { analyzeRole, shapeRole, writeRole } from "../enrich-api.ts";
-import { PATH_PARALLEL, askAgainWhenBusy, createLimiter } from "../prepare.ts";
+import { PATH_PARALLEL, askAgainWhenBusy, createLimiter } from "./limiter.ts";
 import { flowReducer, initialFlow, type FlowState } from "./flow-state.ts";
 
 type Props = {

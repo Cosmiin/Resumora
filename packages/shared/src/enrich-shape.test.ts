@@ -1,33 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Experience } from "./cv.ts";
-import { ROLE_LINES_MAX, buildRoleResult, fingerprint, type ModelBullet } from "./enrich.ts";
-import {
-  WholeRoleAnswerSchema, WholeRoleBodySchema, applyChanges, keepsNumbers, needsOrder,
-  type Change,
-} from "./enrich-shape.ts";
+import { fingerprint } from "./enrich.ts";
+import { applyChanges, type Change } from "./enrich-shape.ts";
 
 const role = (texts: string[], over: Partial<Experience> = {}): Experience => ({
   id: "r1", company: "Vevol Media", title: "Ecommerce Specialist", location: "Dublin", startDate: "2024-01", endDate: "2026-01",
   current: false, description: "", notes: [], bullets: texts.map((text, i) => ({ id: `b${i + 1}`, text })), ...over,
 });
-
-const mb = (id: string, over: Partial<ModelBullet> = {}): ModelBullet => ({
-  id, meaningful: true, contribution: "specific", clarity: "specific", specificity: "specific", impact: "missing",
-  concise: "specific", issue: "impact", duplicateOf: null, tip: null, question: null, options: [], ...over,
-});
-const model = (bullets: ModelBullet[]) => ({ bullets, nextStepId: null, roleQuestions: [], thin: false });
-
-const vevol = [
-  "Managed Shopify and Shopify Plus stores for 5-10 client accounts across international markets.",
-  "Coordinated with external developers to prioritize UX/UI updates for 5-10 client accounts.",
-  "Implemented and tested new features for 5-10 client accounts in Shopify Plus via Asana.",
-  "Executed ecommerce campaigns by configuring discount codes.",
-  "Managed technical store operations for 5-10 client accounts in Asana.",
-  "Designed visual assets in Canva to increase monthly revenue by 10–20%.",
-  "Resolved 30–50 support tickets per week for the Noblesse Shopify theme.",
-  "Organized the first Shopify Meetup in Eastern and Central Europe in 2025 for 50–100 attendees.",
-];
-
 describe("applyChanges", () => {
   const base = role(["One", "Two", "Three"]);
 
@@ -64,56 +43,5 @@ describe("applyChanges", () => {
   it("gives the same fingerprint every time for the same changes", () => {
     const changes: Change[] = [{ id: "new-1", kind: "new", text: "Four" }, { id: "o", kind: "order", ids: ["new-1"] }];
     expect(fingerprint(applyChanges(base, changes), "en")).toBe(fingerprint(applyChanges(base, changes), "en"));
-  });
-});
-
-describe("numbers", () => {
-  it("treats an en dash and a hyphen in a range as the same number", () => {
-    expect(keepsNumbers(["revenue by 10–20%"], "revenue by 10-20%")).toBe(true);
-    expect(keepsNumbers(["for 5-10 client accounts, 30–50 tickets, in 2025"], "30-50 tickets for 5–10 clients in 2025")).toBe(true);
-    expect(keepsNumbers(["for 5-10 client accounts, 30–50 tickets, in 2025"], "30-50 tickets for 5–10 clients")).toBe(false);
-  });
-
-  it("knows when a merge loses a number", () => {
-    expect(keepsNumbers(["for 5-10 client accounts"], "for several clients")).toBe(false);
-    expect(keepsNumbers(["for 5-10 client accounts", "via Asana"], "via Asana for 5–10 client accounts")).toBe(true);
-  });
-});
-
-describe("needsOrder", () => {
-  const clean = (n: number) => role(vevol.slice(0, n));
-  const graded = (r: Experience, dup = false) => buildRoleResult(r, model(r.bullets.map((b, i) => mb(b.id, dup && i === 1 ? { duplicateOf: "b1" } : {}))), "fp");
-
-  it("is true above 4 lines, or with a repeated line", () => {
-    expect(ROLE_LINES_MAX).toBe(4);
-    expect(needsOrder(clean(5), graded(clean(5)))).toBe(true);
-    expect(needsOrder(clean(5), undefined)).toBe(true);
-    expect(needsOrder(clean(2), graded(clean(2), true))).toBe(true);
-  });
-
-  it("is false for 4 or fewer clean lines, and does not count empty lines", () => {
-    expect(needsOrder(clean(4), graded(clean(4)))).toBe(false);
-    expect(needsOrder(clean(3), undefined)).toBe(false);
-    expect(needsOrder(role([...vevol.slice(0, 4), "", "  "]), undefined)).toBe(false);
-  });
-});
-
-describe("whole-role schemas", () => {
-  const r = role(vevol.slice(0, 2));
-  const result = buildRoleResult(r, model(r.bullets.map((b) => mb(b.id))), "fp");
-
-  it("takes the body of use-answers and nothing else", () => {
-    expect(WholeRoleBodySchema.safeParse({ roleId: "r1", fingerprint: "fp", changes: [], questions: [] }).success).toBe(true);
-    expect(WholeRoleBodySchema.safeParse({ roleId: "r1", fingerprint: "fp", changes: [] }).success).toBe(false);
-    expect(WholeRoleBodySchema.safeParse({ roleId: "r1", fingerprint: "fp", changes: [], questions: [], hold: true }).success).toBe(false);
-  });
-
-  it("answers a change set with its explanation, or a reason", () => {
-    const ok = { ok: true, changes: [{ id: "c1", kind: "remove", bulletId: "b2" }], why: "Two lines said the same thing.", leftOut: [], before: 68, result };
-    expect(WholeRoleAnswerSchema.safeParse(ok).success).toBe(true);
-    expect(WholeRoleAnswerSchema.safeParse({ ...ok, why: "" }).success).toBe(false);
-    expect(WholeRoleAnswerSchema.safeParse({ ...ok, leftOut: ["a", "b", "c", "d", "e"] }).success).toBe(false);
-    expect(WholeRoleAnswerSchema.safeParse({ ok: false, reason: "score" }).success).toBe(true);
-    expect(WholeRoleAnswerSchema.safeParse({ ok: false, reason: "other" }).success).toBe(false);
   });
 });

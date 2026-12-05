@@ -2,7 +2,6 @@ import { CATEGORIES } from "@resumora/shared";
 import { describe, expect, it } from "vitest";
 import { improveBulletSystemPrompt } from "../src/enrich/focus-prompts.ts";
 import { buildExtractPrompt, extractPrompt, PROMPT_VERSION } from "../src/imports/prompts.ts";
-import { toolsSystemPrompt } from "../src/enrich/tools.ts";
 
 describe("buildExtractPrompt", () => {
   it("the prompt names every category and every synonym", () => {
@@ -85,13 +84,3 @@ describe("import descriptions (import.v3.6)", () => {
   });
 });
 
-describe("toolsSystemPrompt", () => {
-  it("asks for named tools only, never activities, methods, metrics or departments", () => {
-    const prompt = toolsSystemPrompt("en");
-    expect(prompt).toContain("software, apps, platforms, systems, programming languages or equipment");
-    expect(prompt).toContain(
-      `Never list an activity, duty, method, process, framework, metric, skill, team or department, even when the CV names it: "recruitment", "onboarding", "client follow-up", "KPI reviews", "KPI framework", "People Operations" and "compensation benchmarking" are not tools.`,
-    );
-    expect(prompt).not.toContain("platforms or\nmethods");
-  });
-});

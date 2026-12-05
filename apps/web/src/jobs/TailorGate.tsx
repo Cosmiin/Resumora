@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { CvContent } from "@resumora/shared";
 import { useMyCv } from "../cv/CvPage.tsx";
 import { useRoleScores } from "../cv/enrich/useRoleScores.ts";
-import { ENRICHED_AT, averageScore, strengthWeights } from "../cv/enrich/EnrichPath.tsx";
+import { ENRICHED_AT, averageScore, strengthWeights } from "../cv/enrich/strength.ts";
 import { useT } from "../i18n/t.ts";
 import { Dialog } from "../ui/Dialog.tsx";
 

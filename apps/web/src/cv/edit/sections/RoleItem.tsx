@@ -17,6 +17,7 @@ import { ScorePill } from "../../enrich/ScorePill.tsx";
 import type { RoleScoreState } from "../../enrich/useRoleScores.ts";
 import { focusField } from "../focus.ts";
 import { lineTip } from "../../enrich/tips.ts";
+import { lineGaps } from "../../enrich/analysis-view.ts";
 import { useOpenFocus } from "../../enrich/focus-context.ts";
 
 type Props = {
@@ -45,9 +46,13 @@ export function roleName(role: Experience, list: RoleList): string {
   return role.title || role.company || t(`edit.role.untitled.${list}`);
 }
 
-/** Bullets scored below 75 with the tip for each, once the score matches the text. */
-function weakBullets(score: RoleScoreState | undefined): ReadonlyMap<string, WeakMark> | undefined {
+/**
+ * Bullets scored below 75 with the tip for each, once the score matches the text. Under score/16 a line has no grade:
+ * it shows its own gaps (own work, size, tool) instead.
+ */
+function weakBullets(score: RoleScoreState | undefined, role: Experience): ReadonlyMap<string, WeakMark> | undefined {
   if (score?.state !== "ready" || !score.result) return undefined;
+  if (score.result.analysis) return lineGaps(score.result, role);
   const weak = score.result.bullets.filter((b) => b.score < CLEAR_AT);
   return weak.length ? new Map(weak.map((b) => [b.id, { tip: lineTip(b), mid: b.score >= 40 }])) : undefined;
 }
@@ -79,7 +84,7 @@ export const RoleItem = memo(function RoleItem({ role, list, locale, dispatch, s
     focusLater(`bullet-${id}`);
   }, [dispatch, owner, focusLater]);
 
-  const marks = useMemo(() => (toolsOpen ? weakBullets(score) : undefined), [toolsOpen, score]);
+  const marks = useMemo(() => (toolsOpen ? weakBullets(score, role) : undefined), [toolsOpen, score, role]);
 
   // Tailored CV: at most four lines a role (a project has no such rule), and the person's own lines left out of it.
   const lines = useContext(RoleLinesContext);

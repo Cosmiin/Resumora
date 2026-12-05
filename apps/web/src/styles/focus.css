@@ -376,6 +376,7 @@
 .se-ticks .se-tick { display: flex; align-items: baseline; gap: var(--space-2); }
 .se-tick::before { content: "✓"; flex: none; width: 1em; font-weight: var(--weight-bold); color: var(--color-good); }
 .se-tick.is-no::before { content: "○"; color: var(--color-bad); }
+.se-tick.is-partly::before { content: "◐"; color: var(--color-warning, #b7791f); }
 .se-tick.is-na { color: var(--color-muted); }
 .se-tick.is-na::before { content: "–"; color: var(--color-muted); }
 .se-sub { margin-top: var(--space-3); font: var(--weight-display) 1.125rem / 1.2 var(--font-display); }

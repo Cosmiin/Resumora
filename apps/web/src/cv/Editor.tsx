@@ -27,7 +27,7 @@ import { useRoleScores, type Ahead } from "./enrich/useRoleScores.ts";
 import { FocusOpenProvider, type FocusTarget } from "./enrich/focus-context.ts";
 import { FocusMode } from "./enrich/FocusMode.tsx";
 import { ProjectRun, isProjectTarget } from "./enrich/ProjectRun.tsx";
-import { averageScore, strengthWeights } from "./enrich/EnrichPath.tsx";
+import { averageScore, strengthWeights } from "./enrich/strength.ts";
 import { EnrichFlow } from "./enrich/flow/EnrichFlow.tsx";
 import { FlowCounter } from "./enrich/flow/FlowCounter.tsx";
 import { CvFacts, isBlankCv, useStartTemplate } from "./CvFacts.tsx";

@@ -17,7 +17,6 @@ export * from "./tailor.ts";
 export * from "./account.ts";
 export * from "./role-description.ts";
 export * from "./projects.ts";
-export * from "./enrich-path.ts";
 export * from "./enrich-shape.ts";
 export * from "./enrich-v2.ts";
 export type { Flag } from "./flags.ts";

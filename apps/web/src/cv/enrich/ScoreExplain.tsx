@@ -1,6 +1,7 @@
 import { CORE_PARAMETERS, type Experience, type Grade, type RoleResult } from "@resumora/shared";
 import { t } from "../../i18n/t.ts";
 import { RoleChecklist } from "./Checklist.tsx";
+import { criterionRows } from "./analysis-view.ts";
 import { Dialog } from "../../ui/Dialog.tsx";
 import { Progress } from "../../ui/Progress.tsx";
 
@@ -12,12 +13,12 @@ export function canExplain(result: RoleResult | undefined): result is RoleResult
 }
 
 const CHECKS = ["contribution", "clarity", "specificity", "impact", "concise"] as const;
-type TickState = "yes" | "no" | "na";
+type TickState = "yes" | "no" | "na" | "partly";
 
 function Tick({ state, children }: { state: TickState; children: string }) {
   return (
     <li className={`se-tick is-${state}`}>
-      <span className="visually-hidden">{t(`enrich.explain.state.${state}`)} </span>
+      <span className="visually-hidden">{t(`enrich.explain.state.${state === "partly" ? "no" : state}`)} </span>
       {children}
     </li>
   );
@@ -29,6 +30,25 @@ function Tick({ state, children }: { state: TickState; children: string }) {
  * Opens only when asked.
  */
 export function ScoreExplain({ open, onClose, name, role, result }: Props) {
+  if (result.analysis) {
+    // score/16: the five criteria with their marks, and the lines each gap points to.
+    return (
+      <Dialog open={open} onClose={onClose} title={t("enrich.explain.title", { name })}
+        actions={<button type="button" className="ui-btn" onClick={onClose}>{t("enrich.explain.close")}</button>}>
+        <div className="se">
+          <p className="se-num"><b>{result.score}</b> <small>{t("enrich.end.of100")}</small></p>
+          <h3 className="se-sub">{t("enrich.explain.makes")}</h3>
+          <ul className="se-ticks" aria-label={t("enrich.explain.makes")}>
+            {criterionRows(result, role).map((row) => (
+              <Tick key={row.key} state={row.state}>
+                {[row.state === "partly" ? t("enrich.explain.partly", { label: row.label }) : row.label, row.note].filter(Boolean).join(" · ")}
+              </Tick>
+            ))}
+          </ul>
+        </div>
+      </Dialog>
+    );
+  }
   const texts = new Map(role.bullets.map((b) => [b.id, b.text.trim()]));
   // The strongest bullet still on the page; the first one wins a tie.
   const best = result.bullets.filter((b) => texts.get(b.id)).reduce<RoleResult["bullets"][number] | undefined>((top, b) => (!top || b.score > top.score ? b : top), undefined);

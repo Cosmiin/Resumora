@@ -4,7 +4,7 @@ import { gradedItems, type CvContent } from "@resumora/shared";
 import { getPreferences, preferencesKey, savePreferences } from "../account/account-api.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { t } from "../i18n/t.ts";
-import { averageScore, belowTarget, strengthWeights } from "./enrich/EnrichPath.tsx";
+import { averageScore, belowTarget, strengthWeights } from "./enrich/strength.ts";
 import type { RoleScoreState } from "./enrich/useRoleScores.ts";
 import { TEMPLATES, type TemplateId } from "./page/templates.ts";
 import { SCORED_LIST } from "./edit/lists.ts";
@@ -51,7 +51,13 @@ export function CvFacts({ cv, scores, template, onTemplate, templateFailed, onAn
     const s = scores.get(item.id);
     return [item.id, s?.state === "ready" ? (s.result?.score ?? null) : null];
   })), strengthWeights(cv));
-  const waitingItems = items.filter(({ item }) => scores.get(item.id)?.state === "ready" && belowTarget(scores.get(item.id)));
+  // Under score/16 a role is waiting while its analysis still has questions; an older score, while it is below the target.
+  const waitingItems = items.filter(({ item }) => {
+    const s = scores.get(item.id);
+    if (s?.state !== "ready") return false;
+    const questions = s.result?.analysis?.questions;
+    return questions ? questions.length > 0 : belowTarget(s);
+  });
   const waiting = waitingItems.length;
   const [all, setAll] = useState(false);
   return (

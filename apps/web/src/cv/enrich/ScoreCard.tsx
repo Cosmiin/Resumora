@@ -53,7 +53,8 @@ export function ScoreCard({ role, score, onImprove, onRetry }: Props) {
         </div>
         <div className="score-meta">
           <strong>{t(`enrich.band.${b}`)}</strong>
-          <span>{t("enrich.card.clearCount", { clear, total })}</span>
+          {/* score/16 grades no line: there is no count of clear lines to give. */}
+          {!result.analysis && <span>{t("enrich.card.clearCount", { clear, total })}</span>}
           <span>{t("enrich.card.about")}</span>
         </div>
       </div>

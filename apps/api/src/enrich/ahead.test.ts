@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ANALYSIS_POLICY, RoleResultSchema, ToolsAnswerSchema, analysisFingerprint, emptyCv, fingerprint, type Experience } from "@resumora/shared";
+import { ANALYSIS_POLICY, RoleResultSchema, analysisFingerprint, emptyCv, fingerprint, type Experience } from "@resumora/shared";
 import { createApp } from "../app.ts";
 import { memoryCvRepo } from "../cv/memory-repo.ts";
 import { memoryImports } from "../imports/memory-repo.ts";
@@ -134,18 +134,11 @@ describe("POST /v1/enrich/analyze with an importId", () => {
   });
 });
 
-describe("POST /v1/enrich/tools with an importId", () => {
-  it("tools reads the import's roles", async () => {
-    answer = () => ({ roles: [{ roleId: found.id, tools: ["SAP"] }, { roleId: saved.id, tools: ["Excel"] }] });
-    const res = await post("tools", { importId: IMPORT_ID });
-    expect(res.status).toBe(200);
-    expect(ToolsAnswerSchema.parse(await res.json()).roles).toEqual([{ roleId: found.id, tools: ["SAP"] }]);
-  });
-
-  it("409 not_saved for an import that cannot be read, 400 for a bad id, and the companies route is gone", async () => {
-    expect((await post("tools", { importId: IMPORT_ID }, "user-2")).status).toBe(409);
-    expect((await post("companies", {})).status).toBe(404);
-    expect((await post("tools", { importId: "nope" })).status).toBe(400);
+describe("the old enrichment chain", () => {
+  it("its routes are gone", async () => {
+    for (const route of ["tools", "check-changes", "use-answers", "whole-role", "companies"]) {
+      expect((await post(route, { importId: IMPORT_ID })).status, route).toBe(404);
+    }
     expect(model.requests).toHaveLength(0);
   });
 });

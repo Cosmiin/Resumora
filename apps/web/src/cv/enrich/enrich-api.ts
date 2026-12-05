@@ -1,13 +1,5 @@
 import { z } from "zod";
 import {
-  CheckChangesAnswerSchema,
-  UseAnswersAnswerSchema,
-  type UseAnswersAnswer,
-  type UseAnswersBody,
-  type CheckChangesAnswer,
-  type CheckChangesBody,
-  ToolsAnswerSchema,
-  type ToolsAnswer,
   BrainDumpAnswerSchema,
   ItemLinesAnswerSchema,
   ProjectQuestionsAnswerSchema,
@@ -27,9 +19,6 @@ import {
   type AchievementsAnswer,
   type RoleFactsAnswer,
   type RoleResult,
-  WholeRoleAnswerSchema,
-  type WholeRoleAnswer,
-  type WholeRoleBody,
   ShapeAnswerSchema,
   type ShapeAnswer,
   WriteRoleAnswerSchema,
@@ -37,7 +26,6 @@ import {
   type WriteRoleBody,
 } from "@resumora/shared";
 import { ApiClientError, apiFetch, authedFetch, errorOf } from "../../lib/api.ts";
-import { reportError } from "../../lib/report-error.ts";
 
 const ScoresSchema = z.object({ items: z.array(RoleResultSchema) });
 
@@ -54,14 +42,6 @@ export async function getScores(): Promise<RoleResult[]> {
 export function scoreRole(roleId: string, fingerprint: string, fresh?: boolean, more?: boolean): Promise<RoleResult> {
   const json = { roleId, fingerprint, ...(fresh ? { fresh } : {}), ...(more ? { more } : {}) };
   return apiFetch("/v1/enrich/score", { method: "POST", json, schema: RoleResultSchema });
-}
-
-/**
- * Scores one role of an import that is read but not used yet, so its score and questions are there when it is used.
- * 409 `not_saved`: the import can't be read (not ready, or used in the meantime).
- */
-export function scoreAhead(importId: string, roleId: string, fingerprint: string): Promise<RoleResult> {
-  return apiFetch("/v1/enrich/score", { method: "POST", json: { roleId, fingerprint, importId }, schema: RoleResultSchema });
 }
 
 export function improveBullet(input: { roleId: string; bulletId: string; fingerprint: string }): Promise<ImproveAnswer> {
@@ -186,14 +166,6 @@ export function getSkillSuggestions(): Promise<SkillsAnswer> {
   return apiFetch("/v1/enrich/skills", { method: "POST", json: {}, schema: SkillsAnswerSchema });
 }
 
-/**
- * The short path's tools screen: the tools each role likely used.
- * importId: for an import that is read but not used yet, instead of the saved CV.
- */
-export function suggestTools(importId?: string): Promise<ToolsAnswer> {
-  return apiFetch("/v1/enrich/tools", { method: "POST", json: importId ? { importId } : {}, schema: ToolsAnswerSchema });
-}
-
 /** Key achievements suggestions (4A) from the saved CV's roles: up to 5, each naming its role. */
 export function suggestAchievements(): Promise<AchievementsAnswer> {
   return apiFetch("/v1/enrich/achievements", { method: "POST", json: {}, schema: AchievementsAnswerSchema });
@@ -212,40 +184,6 @@ export function projectQuestions(projectId: string): Promise<ProjectQuestionsAns
 /** One description sentence, at most two bullets and the extra tools for one saved project, from its own text and answers. */
 export function projectWrite(projectId: string): Promise<ProjectWriteAnswer> {
   return apiFetch("/v1/enrich/project-write", { method: "POST", json: { projectId }, schema: ProjectWriteAnswerSchema });
-}
-
-/** Checks a role's change set before it is applied: what would lower the score is held, the new score predicted (score/9). */
-export function checkChanges(body: CheckChangesBody): Promise<CheckChangesAnswer> {
-  return apiFetch("/v1/enrich/check-changes", { method: "POST", json: body, schema: CheckChangesAnswerSchema });
-}
-
-/** Places the facts from this round's answers still missing from a role's page (score/9). Not `use…`: React would read it as a hook. */
-export function placeAnswersOnCv(body: UseAnswersBody): Promise<UseAnswersAnswer> {
-  return apiFetch("/v1/enrich/use-answers", { method: "POST", json: body, schema: UseAnswersAnswerSchema });
-}
-
-/**
- * The whole-role step, at the end of a role's questions: the role written as a whole (each fact once, three lines when
- * it can, four at most), scored before it is shown. `ok` brings the change set that replaces the prepared changes.
- */
-export function orderRole(body: WholeRoleBody): Promise<WholeRoleAnswer> {
-  return apiFetch("/v1/enrich/whole-role", { method: "POST", json: body, schema: WholeRoleAnswerSchema });
-}
-
-/**
- * Records a failed step of preparing changes (which step, which role, why), so the cause can be found later. Never
- * throws: a failed record changes nothing for the person. No status means the request never came back.
- */
-export function reportFailure(step: string, roleId: string, err: unknown): void {
-  const api = err instanceof ApiClientError ? err : undefined;
-  const requestId = (api?.body as { error?: { requestId?: unknown } } | null)?.error?.requestId;
-  void reportError({
-    kind: "step", step, roleId,
-    ...(api && api.status > 0 ? { status: api.status } : {}),
-    ...(api ? { code: api.code } : {}),
-    message: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
-    ...(typeof requestId === "string" ? { requestId } : {}),
-  });
 }
 
 // Six-step enrichment (5 Dec 2026). 409 `not_saved`: the role isn't saved yet, or its text has moved on.

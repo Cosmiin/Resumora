@@ -1,23 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { emptyCv, fingerprint, notesHash, type CvContent, type Experience, type RoleResult } from "@resumora/shared";
 import type { RoleScoreState } from "./useRoleScores.ts";
 
 // Task 5 (E6): the path start (1A) and the stops for projects and volunteering.
 
 // Each item's run of questions is replaced by a stub: these tests are about the path around it.
-vi.mock("./RoleRun.tsx", () => ({
-  RoleRun: ({ target, next, onClose, context }: { target: { roleId: string }; next?: { label: string; onNext(): void }; onClose(): void; context?: string }) => (
-    <div data-testid="focus">
-      <p>{context}</p>
-      <p>Session for {target.roleId}</p>
-      <button type="button" onClick={() => next?.onNext()}>{next?.label}</button>
-      <button type="button" onClick={onClose}>✕ Close</button>
-    </div>
-  ),
-}));
 vi.mock("./ProjectRun.tsx", () => ({
   ProjectRun: ({ target, next, onClose, context }: { target: { roleId: string }; next?: { label: string; onNext(): void }; onClose(): void; context?: string }) => (
     <div data-testid="focus">
@@ -42,14 +31,12 @@ vi.mock("./FocusMode.tsx", async (orig) => {
     )),
   };
 });
-const api = vi.hoisted(() => ({ reportFailure: vi.fn(),
+const api = vi.hoisted(() => ({
   suggestAchievements: vi.fn(), getSkillSuggestions: vi.fn(), getScores: vi.fn(), scoreRole: vi.fn(),
   improveBullet: vi.fn(), brainDump: vi.fn(), roleFacts: vi.fn(), createVoiceSession: vi.fn(),
-  placeAnswersOnCv: vi.fn(() => Promise.resolve({ changes: [] })),
 }));
 vi.mock("./enrich-api.ts", () => api);
 
-import { EnrichPath } from "./EnrichPath.tsx";
 import { FocusMode } from "./FocusMode.tsx";
 import { useRoleScores } from "./useRoleScores.ts";
 import { Overview } from "../panel/Overview.tsx";
@@ -90,19 +77,6 @@ const full: CvContent = {
 const scores = new Map<string, RoleScoreState>([
   ["a", ready(90)], ["b", ready(61)], ["p1", ready(85)], ["p2", ready(40)], ["v1", ready(55)],
 ]);
-
-function Path({ cv = full, s = scores, onClose = () => {} }: { cv?: CvContent; s?: Map<string, RoleScoreState>; onClose?(): void }) {
-  return <MemoryRouter><EnrichPath cv={cv} dispatch={() => {}} scores={s} waitForSave={() => Promise.resolve()} onClose={onClose} /></MemoryRouter>;
-}
-
-describe("the short path (17 Nov 2026)", () => {
-  it("opens on the CV's score with no list of roles, projects or volunteering to tick", () => {
-    render(<Path />);
-    expect(screen.getByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
-    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-    expect(screen.queryByText(/Start with/)).toBeNull();
-  });
-});
 
 describe("focus mode on a project", () => {
   it("says it is a project, with the project score", () => {

@@ -47,6 +47,16 @@ describe("the facts beside the base CV", () => {
     expect(screen.getByText("English")).toBeInTheDocument();
   });
 
+  it("under score/16 counts a role as waiting while its analysis has questions, whatever its number", () => {
+    const analysed = (score: number, questions: number): RoleScoreState => {
+      const base = ready(score).result!;
+      const q = { id: "q1", lineId: "x", reason: "", topic: "t", text: "T?", gain: 10, parts: [] };
+      return { state: "ready", result: { ...base, analysis: { lines: [], marks: base.analysis?.marks as never, questions: Array.from({ length: questions }, () => q) } } };
+    };
+    show(new Map([["a", analysed(90, 1)], ["b", analysed(60, 0)], ["c", analysed(72, 0)]]));
+    expect(screen.getByText("1 role still has questions waiting.")).toBeInTheDocument();
+  });
+
   it("says so when every role reads clearly, and when nothing is scored yet", () => {
     const view = show(new Map([["a", ready(90)], ["b", ready(80)], ["c", ready(85)]]));
     expect(screen.getByText("Every role reads clearly.")).toBeInTheDocument();
