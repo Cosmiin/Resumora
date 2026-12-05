@@ -170,9 +170,34 @@ describe("/v1/enrich", () => {
 });
 
 describe("POST /v1/enrich/shape", () => {
-  it("is gone: the whole-role step took its place", async () => {
+  it("answers not_saved for a fingerprint of another version of the role", async () => {
     const res = await app.request("/v1/enrich/shape", { method: "POST", headers: auth, body: JSON.stringify({ roleId: role.id, fingerprint: fp }) });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(409);
+    expect(await code(res)).toBe("not_saved");
+  });
+});
+
+describe("POST /v1/enrich/analyze", () => {
+  it("refuses a body without a fingerprint, and answers not_saved for an old one", async () => {
+    const post = (body: unknown) => app.request("/v1/enrich/analyze", { method: "POST", headers: auth, body: JSON.stringify(body) });
+    expect((await post({ roleId: role.id })).status).toBe(400);
+    expect(await code(await post({ roleId: role.id, fingerprint: fp }))).toBe("not_saved");
+  });
+});
+
+describe("POST /v1/enrich/write-role", () => {
+  const post = (body: unknown) => app.request("/v1/enrich/write-role", { method: "POST", headers: auth, body: JSON.stringify(body) });
+  const answer = { questionId: "q1", criterion: "result", lineId: "b1", text: "x", kind: "free" };
+
+  it("refuses a body without answers, and answers not_saved for an old fingerprint", async () => {
+    expect((await post({ roleId: role.id, fingerprint: fp, answers: [] })).status).toBe(400);
+    expect(await code(await post({ roleId: role.id, fingerprint: fp, answers: [answer] }))).toBe("not_saved");
+  });
+
+  it("takes 12 long answers (over 16 KB), and still refuses a body over 64 KB", async () => {
+    const long = Array.from({ length: 12 }, (_, i) => ({ ...answer, questionId: `q${i}`, text: "ă".repeat(2000) }));
+    expect(await code(await post({ roleId: role.id, fingerprint: fp, answers: long }))).toBe("not_saved");
+    expect((await post({ roleId: role.id, fingerprint: fp, answers: [answer], pad: "x".repeat(70 * 1024) })).status).toBe(413);
   });
 });
 

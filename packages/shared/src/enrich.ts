@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_LONG_TEXT, RoleTopicSchema, type Experience, type Locale, type RoleTopic } from "./cv.ts";
 import { TOOLS_NOTE } from "./tools-note.ts";
 import { saidBefore } from "./enrich-checks.ts";
+import { ANALYSIS_POLICY, AnalysisSchema } from "./enrich-v2.ts";
 
 /** Names the weights and prompt behind a score. Bump it when either changes. */
 export const SCORE_POLICY = "score/15";
@@ -205,6 +206,8 @@ export const RoleResultSchema = z
     /** The average of the bullets (the role's score before Coverage). Absent on results older than score/6. */
     lines: z.number().int().min(0).max(100).nullable().optional(),
     coverage: CoverageSchema.optional(),
+    /** score/16: line facts, marks and questions of the six-step enrichment; bullets, questions and roleQuestions stay empty. */
+    analysis: AnalysisSchema.optional(),
   })
   .strict();
 export type RoleResult = z.infer<typeof RoleResultSchema>;
@@ -467,6 +470,13 @@ export function hashText(text: string): string {
  */
 export function fingerprint(role: Experience, locale: Locale): string {
   const parts = [SCORE_POLICY, locale, role.title, role.company, role.location, role.description, role.startDate, role.endDate, String(role.current), ...role.bullets.flatMap((b) => [b.id, b.text])];
+  return cyrb53(parts.join("\u0000")).toString(16);
+}
+
+/** The score/16 cache key: also covers the criteria the person marked "Nu se aplică", since they change the score. */
+export function analysisFingerprint(role: Experience, locale: Locale): string {
+  const skipped = [...(role.skipped ?? [])].sort().join(",");
+  const parts = [ANALYSIS_POLICY, locale, role.title, role.company, role.location, role.description, role.startDate, role.endDate, String(role.current), skipped, ...role.bullets.flatMap((b) => [b.id, b.text])];
   return cyrb53(parts.join("\u0000")).toString(16);
 }
 

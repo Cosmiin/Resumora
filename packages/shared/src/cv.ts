@@ -73,6 +73,8 @@ export const ExperienceSchema = z
         `At most ${MAX_JOB_NOTES} job notes are allowed`)
       .default([]),
     facts: RoleFactsSchema.nullable().optional(),
+    /** Criteria the person marked "Nu se aplică" (score/16): the score leaves them out from then on. */
+    skipped: z.array(z.enum(["tools", "size"])).max(2).optional(),
   })
   .strict();
 
