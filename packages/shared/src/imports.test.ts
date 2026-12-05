@@ -7,6 +7,19 @@ const job = (company: string, bullets: string[] = []) => ({
   company, title: "PM", location: "", startDate: "2020-01", endDate: "", current: true, description: "", bullets,
 });
 
+describe("the name on an import", () => {
+  const named = (fullName: string, firstName = "", lastName = "") => draftWith({ basics: { ...emptyDraft().basics, fullName, firstName, lastName } });
+
+  it("is split at the last word when the reader left both parts empty, so nobody is asked to confirm it", () => {
+    expect(toCvContent(named("Ana Maria Pop")).content.basics).toMatchObject({ firstName: "Ana Maria", lastName: "Pop" });
+  });
+
+  it("keeps the reader's own split, and leaves a one-word name unsplit", () => {
+    expect(toCvContent(named("POPESCU Ana", "Ana", "Popescu")).content.basics).toMatchObject({ firstName: "Ana", lastName: "Popescu" });
+    expect(toCvContent(named("Ana")).content.basics).toMatchObject({ firstName: "", lastName: "" });
+  });
+});
+
 describe("AI import drafts", () => {
   it("keeps photos out of the empty draft", () => {
     const draft = emptyDraft();

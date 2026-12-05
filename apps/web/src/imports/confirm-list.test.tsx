@@ -3,16 +3,16 @@ import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { emptyCv, type CvContent } from "@resumora/shared";
-import { ConfirmList, parseWarning } from "./ConfirmList.tsx";
+import { ConfirmList, parseWarning, worthConfirming } from "./ConfirmList.tsx";
 
 const base: CvContent = {
   ...emptyCv(),
-  basics: { ...emptyCv().basics, fullName: "Ana Maria Pop" },
+  basics: { ...emptyCv().basics, fullName: "Ana Maria Pop", phone: "0722" },
   languages: [{ id: "l1", name: "English", level: "" }],
   certifications: [{ id: "c1", name: "SOFTR", issuer: "SOFTR", date: "2026" }],
 };
 const warnings = [
-  "[name] The first and last name need confirming.",
+  "[contact] The phone number looks short.",
   "[languages] English is listed without a level.",
   "[certifications] SOFTR is listed as both name and issuer.",
   "A date in the second role was unclear.",
@@ -23,16 +23,16 @@ function Host({ list = warnings }: { list?: string[] }) {
   return (
     <>
       <ConfirmList warnings={list} cv={cv} onChange={(change) => setCv(change)} />
-      <output>{JSON.stringify({ first: cv.basics.firstName, last: cv.basics.lastName, level: cv.languages[0]!.level, cert: cv.certifications[0] })}</output>
+      <output>{JSON.stringify({ phone: cv.basics.phone, level: cv.languages[0]!.level, cert: cv.certifications[0] })}</output>
     </>
   );
 }
 const items = () => screen.getAllByRole("listitem");
-const state = () => JSON.parse(document.querySelector("output")!.textContent!) as { first: string; last: string; level: string; cert: { name: string; issuer: string; date: string } };
+const state = () => JSON.parse(document.querySelector("output")!.textContent!) as { phone: string; level: string; cert: { name: string; issuer: string; date: string } };
 
 describe("parseWarning", () => {
   it("reads the tag and removes it from the sentence; an unknown or missing tag is other", () => {
-    expect(parseWarning("[name] Check the name.")).toEqual({ topic: "name", text: "Check the name." });
+    expect(parseWarning("[contact] Check the phone.")).toEqual({ topic: "contact", text: "Check the phone." });
     expect(parseWarning("[dates] A date was unclear.")).toEqual({ topic: "other", text: "A date was unclear." });
     expect(parseWarning("No tag here.")).toEqual({ topic: "other", text: "No tag here." });
   });
@@ -49,7 +49,7 @@ describe("things to confirm", () => {
     expect(screen.getByRole("heading", { name: "4 things to confirm" })).toBeInTheDocument();
     expect(screen.getByText("0 of 4 confirmed")).toBeInTheDocument();
     expect(items().map((li) => li.querySelector("p")!.textContent)).toEqual([
-      "The first and last name need confirming.", "English is listed without a level.",
+      "The phone number looks short.", "English is listed without a level.",
       "SOFTR is listed as both name and issuer.", "A date in the second role was unclear.",
     ]);
     for (const li of items()) expect(within(li).getByRole("button", { name: "It's correct" })).toBeInTheDocument();
@@ -70,23 +70,44 @@ describe("things to confirm", () => {
     expect(screen.getByText("2 of 4 confirmed")).toBeInTheDocument();
   });
 
-  it("the name opens as first and last name, split as a starting point, and saves what the person wrote", async () => {
+  it("contact details open with what the CV holds, and save what the person wrote", async () => {
     render(<Host />);
     await userEvent.click(within(items()[0]!).getByRole("button", { name: "Change it" }));
-    const first = screen.getByRole("textbox", { name: "First name" });
-    const last = screen.getByRole("textbox", { name: "Last name" });
-    expect(first).toHaveValue("Ana Maria");
-    expect(last).toHaveValue("Pop");
+    const phone = screen.getByRole("textbox", { name: "Phone" });
+    expect(phone).toHaveValue("0722");
+    await userEvent.type(phone, " 123 456");
     // Nothing is written until Save.
-    expect(state()).toMatchObject({ first: "", last: "" });
-    await userEvent.clear(first);
-    await userEvent.type(first, "Ana");
-    await userEvent.clear(last);
-    await userEvent.type(last, "Maria Pop");
+    expect(state().phone).toBe("0722");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(state()).toMatchObject({ first: "Ana", last: "Maria Pop" });
+    expect(state().phone).toBe("0722 123 456");
     expect(within(items()[0]!).getByText("Confirmed")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("never asks about the name, nor about wording kept as written or something that could not be checked", () => {
+    render(<Host list={[
+      "[name] The first and last name need confirming.",
+      "[other] The Key Achievements entry was copied as written.",
+      "[other] The dates couldn't be checked.",
+      "[other] Secțiunea a fost păstrată așa cum era scrisă.",
+      "[languages] English is listed without a level.",
+    ]} />);
+    expect(screen.getByRole("heading", { name: "1 thing to confirm" })).toBeInTheDocument();
+    expect(items().map((li) => li.querySelector("p")!.textContent)).toEqual(["English is listed without a level."]);
+  });
+
+  it("shows no card at all when only such notes are left", () => {
+    const { container } = render(<ConfirmList warnings={["[name] Check the name.", "[other] Dates were kept as written."]} cv={base} onChange={() => {}} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps notes about something left out or unclear", () => {
+    expect(worthConfirming("[other] A date in the second role wasn't clear, so it was left empty.")).toBe(true);
+    expect(worthConfirming("[certifications] SOFTR is listed as both name and issuer.")).toBe(true);
+    expect(worthConfirming("[other] Data din al doilea rol nu a putut fi verificată.")).toBe(false);
+    expect(worthConfirming("[other] Datele nu s-au putut verifica.")).toBe(false);
+    expect(worthConfirming("[other] The dates couldn’t be checked against each other.")).toBe(false);
+    expect(worthConfirming("[other] We could not check the dates.")).toBe(false);
   });
 
   it("Cancel leaves the CV as it was", async () => {

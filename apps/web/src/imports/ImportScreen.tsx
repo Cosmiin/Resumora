@@ -12,6 +12,7 @@ import { applyImport, getImport } from "./imports-api.ts";
 import { ImportSummary } from "./ImportSummary.tsx";
 import { ConfirmList } from "./ConfirmList.tsx";
 import type { Lift } from "./score-lifts.ts";
+import { liftText } from "./lift-text.ts";
 import type { CvContent } from "@resumora/shared";
 
 export const POLL_MS = 2000;
@@ -37,7 +38,7 @@ function ScoreLifts({ lifts }: { lifts: readonly Lift[] }) {
       <ul className="import-lifts">
         {lifts.slice(0, SHOWN_LIFTS).map((l) => (
           <li key={l.kind}>
-            <span>{t(l.count === l.of ? `import.lift.${l.kind}.all` : l.count === 1 ? `import.lift.${l.kind}.one` : `import.lift.${l.kind}`, { n: l.count, of: l.of })}</span>
+            <span>{liftText(l)}</span>
             <b className="import-lift-pts">{l.points === 1 ? t("import.lift.point") : t("import.lift.points", { n: l.points })}</b>
             <span className="import-lift-step">{t("import.lift.step", { step: t(STEP_NAME[l.step]) })}</span>
           </li>

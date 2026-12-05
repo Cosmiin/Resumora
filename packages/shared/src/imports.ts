@@ -107,6 +107,13 @@ function withoutField(degree: string, field: string): string {
   return rest && rest.length < d.length - f.length ? rest : degree;
 }
 
+/** "Ana Maria Pop" → first "Ana Maria", last "Pop". One word or none stays as it is: nothing to split. */
+export function splitName(fullName: string): { firstName: string; lastName: string } {
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return { firstName: "", lastName: "" };
+  return { firstName: words.slice(0, -1).join(" "), lastName: words[words.length - 1]! };
+}
+
 /**
  * Turns the model's draft into valid CV content: adds ids, keeps lists and texts within the CV
  * limits, removes duplicate skills, clears dates that aren't YYYY-MM or YYYY. Everything left out
@@ -135,10 +142,12 @@ export function toCvContent(draft: ImportDraft): ImportResult {
 
   const b = draft.basics;
   if (b.titles.length > MAX_TITLES) warn(`Only the first ${MAX_TITLES} titles were kept.`);
+  // The person is never asked to split their name: if the reader left both parts empty, the last word is the family name.
+  const name = b.firstName.trim() || b.lastName.trim() ? { firstName: b.firstName, lastName: b.lastName } : splitName(b.fullName);
   const basics: CvContent["basics"] = {
     fullName: clip(b.fullName, "your name"),
-    firstName: clip(b.firstName, "your name"),
-    lastName: clip(b.lastName, "your name"),
+    firstName: clip(name.firstName, "your name"),
+    lastName: clip(name.lastName, "your name"),
     titles: b.titles.filter((t) => t.trim()).slice(0, MAX_TITLES).map((t) => clip(t, "your titles")),
     email: clip(b.email, "your contact details"),
     phone: clip(b.phone, "your contact details"),
