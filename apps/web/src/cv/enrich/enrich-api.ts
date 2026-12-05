@@ -30,6 +30,11 @@ import {
   WholeRoleAnswerSchema,
   type WholeRoleAnswer,
   type WholeRoleBody,
+  ShapeAnswerSchema,
+  type ShapeAnswer,
+  WriteRoleAnswerSchema,
+  type WriteRoleAnswer,
+  type WriteRoleBody,
 } from "@resumora/shared";
 import { ApiClientError, apiFetch, authedFetch, errorOf } from "../../lib/api.ts";
 import { reportError } from "../../lib/report-error.ts";
@@ -241,4 +246,21 @@ export function reportFailure(step: string, roleId: string, err: unknown): void 
     message: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
     ...(typeof requestId === "string" ? { requestId } : {}),
   });
+}
+
+// Six-step enrichment (5 Dec 2026). 409 `not_saved`: the role isn't saved yet, or its text has moved on.
+
+/** Step 2: merges, splits and shortens proposed for one role, already checked by the server. */
+export function shapeRole(roleId: string, fingerprint: string): Promise<ShapeAnswer> {
+  return apiFetch("/v1/enrich/shape", { method: "POST", json: { roleId, fingerprint }, schema: ShapeAnswerSchema });
+}
+
+/** Step 3: the role's marks, score and questions (score/16). fresh: ask the AI again instead of the stored result. */
+export function analyzeRole(roleId: string, fingerprint: string, fresh?: boolean): Promise<RoleResult> {
+  return apiFetch("/v1/enrich/analyze", { method: "POST", json: { roleId, fingerprint, ...(fresh ? { fresh } : {}) }, schema: RoleResultSchema });
+}
+
+/** Steps 5 and 6: the answers written into the role and checked. Nothing is saved: the person approves each line. */
+export function writeRole(body: WriteRoleBody): Promise<WriteRoleAnswer> {
+  return apiFetch("/v1/enrich/write-role", { method: "POST", json: body, schema: WriteRoleAnswerSchema });
 }

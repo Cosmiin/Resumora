@@ -1,7 +1,7 @@
 import {
-  ANALYSIS_POLICY, AskedCriterionSchema, LINE_MAX_CHARS, LineFactSchema, ResultMarkSchema, SkippableSchema,
+  ANALYSIS_POLICY, LINE_MAX_CHARS, LineFactSchema, ResultMarkSchema, SkippableSchema, WriteRoleBodySchema,
   analysisFingerprint, formIssues, hasUnknownNumber, lostFacts, newId, roleMarks, scoreV2,
-  type Bullet, type Experience, type Locale, type Marks, type RoleResult, type Skippable,
+  type Bullet, type Experience, type Locale, type Marks, type RoleResult, type Skippable, type WriteRoleAnswer,
 } from "@resumora/shared";
 import { z } from "zod";
 import { callModel } from "../../ai/call-model.ts";
@@ -12,33 +12,7 @@ import { fixExplanation } from "./explain.ts";
 import { step5System, step5User, step6System, step6User, type WriterAnswer } from "./prompts.ts";
 import { savedRole } from "./shape.ts";
 
-const id = z.string().min(1).max(64);
-export const WriteAnswerSchema = z.object({
-  questionId: id,
-  criterion: AskedCriterionSchema,
-  /** The line the part is about; "" for a part about the role as a whole (a role with no lines). */
-  lineId: z.string().max(64),
-  text: z.string().max(2000),
-  /** option: a picked (maybe edited) option; free: typed or spoken; skip: "Sari peste"; na: "Nu se aplică". */
-  kind: z.enum(["option", "free", "skip", "na"]),
-});
-export type WriteAnswer = z.infer<typeof WriteAnswerSchema>;
-export const WriteRoleBodySchema = z.object({ roleId: id, fingerprint: z.string().min(1).max(64), answers: z.array(WriteAnswerSchema).min(1).max(12) });
-
-export type WrittenLine = { id: string; text: string; before?: string; usedAnswers: string[]; kept?: string };
-export type WriteRoleAnswer = {
-  lines: WrittenLine[];
-  flaggedUnclear: { id: string; why: string }[];
-  flaggedSupport: { id: string; old: string; new: string; why: string }[];
-  explanation: string;
-  /** Criteria the person marked "Nu se aplică", to keep on the role (with those it had). */
-  skipped: Skippable[];
-  scoreBefore: number | null;
-  scoreAfter: number | null;
-  drop: boolean;
-  /** The analysis of the role as proposed, stored as pending for its fingerprint. */
-  result: RoleResult;
-};
+export { WriteRoleBodySchema, type WriteAnswer } from "@resumora/shared";
 
 const WriterSchema = z.object({ lines: z.array(z.object({ id: z.string(), text: z.string(), usedAnswers: z.array(z.string()) })), explanation: z.string() });
 type Written = z.infer<typeof WriterSchema>;

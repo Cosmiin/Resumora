@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MAX_LONG_TEXT, RoleTopicSchema, type Experience, type Locale, type RoleTopic } from "./cv.ts";
 import { TOOLS_NOTE } from "./tools-note.ts";
 import { saidBefore } from "./enrich-checks.ts";
-import { ANALYSIS_POLICY, AnalysisSchema } from "./enrich-v2.ts";
+import { ANALYSIS_POLICY, AnalysisSchema, AskedCriterionSchema, SkippableSchema } from "./enrich-v2.ts";
 
 /** Names the weights and prompt behind a score. Bump it when either changes. */
 export const SCORE_POLICY = "score/15";
@@ -211,6 +211,39 @@ export const RoleResultSchema = z
   })
   .strict();
 export type RoleResult = z.infer<typeof RoleResultSchema>;
+
+const writeId = z.string().min(1).max(64);
+/** One part of a question as the person answered it (six-step enrichment, step 4). */
+export const WriteAnswerSchema = z.object({
+  questionId: writeId,
+  criterion: AskedCriterionSchema,
+  /** The line the part is about; "" for a part about the role as a whole (a role with no lines). */
+  lineId: z.string().max(64),
+  text: z.string().max(2000),
+  /** option: a picked (maybe edited) option; free: typed or spoken; skip: "Sari peste"; na: "Nu se aplică". */
+  kind: z.enum(["option", "free", "skip", "na"]),
+});
+export type WriteAnswer = z.infer<typeof WriteAnswerSchema>;
+export const WriteRoleBodySchema = z.object({ roleId: writeId, fingerprint: z.string().min(1).max(64), answers: z.array(WriteAnswerSchema).min(1).max(12) });
+export type WriteRoleBody = z.infer<typeof WriteRoleBodySchema>;
+
+/** Steps 5 and 6 for one role: the lines as written and checked, nothing saved yet. */
+export const WriteRoleAnswerSchema = z.object({
+  /** before: the old text of a changed line; kept: why a line stayed as it was. */
+  lines: z.array(z.object({ id: z.string(), text: z.string(), before: z.string().optional(), usedAnswers: z.array(z.string()), kept: z.string().optional() })),
+  flaggedUnclear: z.array(z.object({ id: z.string(), why: z.string() })),
+  flaggedSupport: z.array(z.object({ id: z.string(), old: z.string(), new: z.string(), why: z.string() })),
+  explanation: z.string(),
+  /** Criteria the person marked "Nu se aplică", to keep on the role (with those it had). */
+  skipped: z.array(SkippableSchema),
+  scoreBefore: z.number().nullable(),
+  scoreAfter: z.number().nullable(),
+  drop: z.boolean(),
+  /** The analysis of the role as proposed, stored as pending for its fingerprint. */
+  result: RoleResultSchema,
+});
+export type WriteRoleAnswer = z.infer<typeof WriteRoleAnswerSchema>;
+export type WrittenLine = WriteRoleAnswer["lines"][number];
 
 /** The model's answer does not match the bullets that were sent. */
 export class EnrichParseError extends Error {
