@@ -7,7 +7,7 @@ import { CvDocument } from "../cv/page/CvDocument.tsx";
 import { saveCv } from "../cv/cv-api.ts";
 import { FocusBar } from "../cv/enrich/FocusBar.tsx";
 import { PathSteps } from "../cv/enrich/PathStart.tsx";
-import { ImportWaiting } from "./ImportWaiting.tsx";
+import { ImportWaiting, type ScoreProgress } from "./ImportWaiting.tsx";
 import { applyImport, getImport } from "./imports-api.ts";
 import { ImportSummary } from "./ImportSummary.tsx";
 import { ConfirmList } from "./ConfirmList.tsx";
@@ -66,12 +66,14 @@ export function ImportScreen(props: {
    * coming), so the result shows complete. Left out, the result shows as soon as the CV is read.
    */
   scoreSettled?: boolean;
+  /** How many of the found CV's roles are scored so far, out of those with something to score. */
+  scoreProgress?: ScoreProgress | null;
   /** What pulls that score down, biggest first, once every role is scored. */
   lifts?: readonly Lift[];
   onApplied(cv: CvResponse, next: AfterImport): void;
   onConflict(conflict: Conflict): void;
 }) {
-  const { importId, canApply, replaces, currentVersion, onClose, onFound, score, scoreSettled, lifts, onApplied, onConflict } = props;
+  const { importId, canApply, replaces, currentVersion, onClose, onFound, score, scoreSettled, scoreProgress, lifts, onApplied, onConflict } = props;
   const [slow, setSlow] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applyFailed, setApplyFailed] = useState(false);
@@ -185,7 +187,7 @@ export function ImportScreen(props: {
         <PathSteps current={0} />
         {query.isError && <p role="alert" className="ui-notice ui-notice--bad">{t("import.loadError")}</p>}
         {!done && !query.isError && (slow ? <p role="alert" className="ui-notice">{t("import.slow")}</p> : <ImportWaiting stage="reading" />)}
-        {scoring && <ImportWaiting stage="scoring" />}
+        {scoring && <ImportWaiting stage="scoring" progress={scoreProgress ?? undefined} />}
         {imp?.status === "failed" && <p role="alert" className="ui-notice ui-notice--bad">{imp.error?.message ?? t("import.loadError")}</p>}
         {imp?.status === "applied" && <p className="ui-notice">{t("import.alreadyUsed")}</p>}
         {result && cv && (

@@ -298,6 +298,7 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
       score={(ahead && roleScores.aheadScores && averageScore(roleScores.aheadScores, strengthWeights(ahead.cv))) ?? undefined}
       lifts={(ahead && roleScores.aheadResults && scoreLifts(roleScores.aheadResults, strengthWeights(ahead.cv))) ?? undefined}
       scoreSettled={ahead?.importId === importId && !!roleScores.aheadSettled}
+      scoreProgress={ahead?.importId === importId ? roleScores.aheadProgress : null}
       onFound={(cv) => {
         if (gradedItems(cv).length === 0) return;
         setAhead({ importId, cv });

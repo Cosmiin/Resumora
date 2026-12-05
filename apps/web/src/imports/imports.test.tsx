@@ -539,6 +539,22 @@ describe("the start of the base CV flow", () => {
     expect(enrichApi.suggestTools).toHaveBeenCalledTimes(1);
   });
 
+  it("with more than one role, the scoring step counts the roles done", async () => {
+    const second = { ...imported.experience[0]!, id: "e2", company: "Beta SRL", bullets: [{ id: "b2", text: "Ran the launch." }] };
+    const two = { ...imported, experience: [imported.experience[0]!, second] };
+    importsApi.getImport.mockResolvedValue(imp("ready", { result: { content: two, warnings: [], sourceHeadings: [], unsourcedLines: [], isScan: false } }));
+    const gates: Array<(r: unknown) => void> = [];
+    enrichApi.scoreAhead.mockImplementation(() => new Promise((res) => gates.push(res)) as never);
+    renderPage();
+    await chooseFile(pdf());
+    const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
+    expect(await within(dialog).findByText("Scoring roles: 0 of 2 done")).toBeInTheDocument();
+    await waitFor(() => expect(gates).toHaveLength(1));
+    const done = (roleId: string, role: typeof second) => ({ roleId, policy: "score/8", fingerprint: fingerprint(role, two.locale), score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false });
+    await act(async () => gates[0]!(done("e1", two.experience[0]!)));
+    expect(await within(dialog).findByText("Scoring roles: 1 of 2 done")).toBeInTheDocument();
+  });
+
   it("closing the import without using it asks for nothing more", async () => {
     importsApi.getImport.mockResolvedValue(ready);
     let finish!: (r: unknown) => void;

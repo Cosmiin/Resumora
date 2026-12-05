@@ -438,6 +438,7 @@ export const basecvEn = {
   "import.wait.upload": "CV uploaded",
   "import.wait.read": "Reading it and sorting it into sections",
   "import.wait.score": "Scoring each role",
+  "import.wait.scoreCount": "Scoring roles: {done} of {total} done",
   "import.wait.done": "done",
   "import.wait.active": "in progress",
   "import.wait.todo": "next",
