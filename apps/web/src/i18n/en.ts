@@ -6,6 +6,7 @@ import { uiEn } from "./en-ui.ts";
 import { publicEn } from "./en-public.ts";
 import { accountEn } from "./en-account.ts";
 import { basecvEn } from "./en-basecv.ts";
+import { flowEn } from "./en-flow.ts";
 
 /** All UI copy. Romanian: ro.ts (the keys defined here are in ro-core.ts); a key added here needs its Romanian too. */
 export const en = {
@@ -301,6 +302,7 @@ export const en = {
   ...publicEn,
   ...accountEn,
   ...basecvEn,
+  ...flowEn,
 } as const;
 
 export type MessageKey = keyof typeof en;

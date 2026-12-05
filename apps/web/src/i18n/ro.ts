@@ -8,6 +8,7 @@ import { basecvRo } from "./ro-basecv.ts";
 import { jobsRo } from "./ro-jobs.ts";
 import { tailorRo } from "./ro-tailor.ts";
 import { cvsRo } from "./ro-cvs.ts";
+import { flowRo } from "./ro-flow.ts";
 
 /**
  * Romanian UI copy: every key English has. Each flow has its own `ro-<flow>.ts` with exactly the keys of its
@@ -24,4 +25,5 @@ export const ro: Record<MessageKey, string> = {
   ...jobsRo,
   ...tailorRo,
   ...cvsRo,
+  ...flowRo,
 };

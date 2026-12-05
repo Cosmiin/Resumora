@@ -630,7 +630,7 @@ describe("job page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Tailor my CV" }));
     await userEvent.click(await screen.findByRole("button", { name: "Enrich first" }));
     expect(router.state.location.pathname).toBe("/cv");
-    expect(await screen.findByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: "Steps" })).toBeInTheDocument();
   });
   it("with no scores yet the dialog says Not scored yet", async () => {
     vi.mocked(useRoleScores).mockReturnValue({ scores: new Map([["role", { state: "scoring" as const }]]), retry: vi.fn(), put: vi.fn() });

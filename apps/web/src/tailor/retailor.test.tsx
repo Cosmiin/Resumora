@@ -13,7 +13,7 @@ const jobsApi = vi.hoisted(() => ({ getJob: vi.fn() }));
 vi.mock("../jobs/jobs-api.ts", () => jobsApi);
 vi.mock("../cv/cv-api.ts", () => ({ getCv: vi.fn(), saveCv: vi.fn(), listHistory: vi.fn(), getHistoryItem: vi.fn(), restoreHistory: vi.fn() }));
 vi.mock("../cv/enrich/enrich-api.ts", () => ({
-  getScores: vi.fn(async () => []), scoreRole: vi.fn(() => new Promise(() => {})),
+  getScores: vi.fn(async () => []), analyzeRole: vi.fn(() => new Promise(() => {})),
   createVoiceSession: vi.fn(), streamRewrite: vi.fn(), getSkillSuggestions: vi.fn(),
 }));
 vi.mock("../auth/AuthProvider.tsx", () => ({ useAuth: () => ({ loading: false, session: { user: { id: "user-a" } } }) }));

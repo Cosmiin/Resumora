@@ -13,7 +13,7 @@ vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(() => new Promise(() => {}
 const cvApi = vi.hoisted(() => ({ getCv: vi.fn(), saveCv: vi.fn(), listHistory: vi.fn(), getHistoryItem: vi.fn(), restoreHistory: vi.fn() }));
 vi.mock("../cv/cv-api.ts", () => cvApi);
 const enrichApi = vi.hoisted(() => ({
-  getScores: vi.fn(async () => []), scoreRole: vi.fn(() => new Promise(() => {})),
+  getScores: vi.fn(async () => []), analyzeRole: vi.fn(() => new Promise(() => {})),
   createVoiceSession: vi.fn(), streamRewrite: vi.fn(), getSkillSuggestions: vi.fn(),
 }));
 vi.mock("../cv/enrich/enrich-api.ts", () => enrichApi);
@@ -55,7 +55,7 @@ function renderPage(entry = "/jobs/job-1/cv") {
 beforeEach(() => {
   vi.resetAllMocks();
   enrichApi.getScores.mockResolvedValue([]);
-  enrichApi.scoreRole.mockReturnValue(new Promise(() => {}));
+  enrichApi.analyzeRole.mockReturnValue(new Promise(() => {}));
   tailoredApi.listTailored.mockResolvedValue([{ id: "tc-1", language: "en", translatedFrom: null, updatedAt: tailored.updatedAt }]);
   tailoredApi.getTailored.mockResolvedValue(tailored);
   tailoredApi.saveTailored.mockResolvedValue({ version: 4, updatedAt: "2026-11-08T10:00:00Z" });
@@ -128,7 +128,7 @@ describe("TailoredCvPage", () => {
     expect(screen.queryByText("Improve with AI")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Improve this role/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Improve this bullet/ })).not.toBeInTheDocument();
-    expect(enrichApi.scoreRole).not.toHaveBeenCalled();
+    expect(enrichApi.analyzeRole).not.toHaveBeenCalled();
   });
 
   it("Use original wording restores the Base wording and autosaves to the tailored CV", async () => {

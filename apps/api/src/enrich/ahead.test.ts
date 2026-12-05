@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RoleResultSchema, ToolsAnswerSchema, emptyCv, fingerprint, type Experience } from "@resumora/shared";
+import { ANALYSIS_POLICY, RoleResultSchema, ToolsAnswerSchema, analysisFingerprint, emptyCv, fingerprint, type Experience } from "@resumora/shared";
 import { createApp } from "../app.ts";
 import { memoryCvRepo } from "../cv/memory-repo.ts";
 import { memoryImports } from "../imports/memory-repo.ts";
@@ -104,6 +104,33 @@ describe("POST /v1/enrich/score with an importId", () => {
 
   it("400 for an importId that is not an id", async () => {
     expect((await post("score", { roleId: found.id, fingerprint: fp(found), importId: "nope" })).status).toBe(400);
+  });
+});
+
+describe("POST /v1/enrich/analyze with an importId", () => {
+  const analysis = (r: Experience) => ({
+    lines: r.bullets.map((b) => ({ id: b.id, own: "yes", size: "yes", tool: "named" })),
+    result: { mark: "clear", lines: [r.bullets[0]!.id], why: "a number" }, questions: [],
+  });
+
+  it("analyses a role of the import, and the saved CV is answered from it once the import is used", async () => {
+    answer = () => analysis(found);
+    const res = await post("analyze", { roleId: found.id, fingerprint: analysisFingerprint(found, "en"), importId: IMPORT_ID });
+    expect(res.status).toBe(200);
+    expect(RoleResultSchema.parse(await res.json())).toMatchObject({ roleId: found.id, policy: ANALYSIS_POLICY });
+    const calls = model.requests.length;
+    expect((await app.request(`/v1/imports/${IMPORT_ID}/apply`, { method: "POST", headers: headers(), body: JSON.stringify({ version: 1 }) })).status).toBe(200);
+    expect((await post("analyze", { roleId: found.id, fingerprint: analysisFingerprint(found, "en") })).status).toBe(200);
+    expect(model.requests).toHaveLength(calls);
+  });
+
+  it("409 not_saved for an import that is not ready or is someone else's, and 400 for an importId that is not an id", async () => {
+    await upload("user-1", OTHER_ID, false);
+    const body = { roleId: found.id, fingerprint: analysisFingerprint(found, "en") };
+    expect(await code(await post("analyze", { ...body, importId: OTHER_ID }))).toBe("not_saved");
+    expect(await code(await post("analyze", { ...body, importId: IMPORT_ID }, "user-2"))).toBe("not_saved");
+    expect((await post("analyze", { ...body, importId: "nope" })).status).toBe(400);
+    expect(model.requests).toHaveLength(0);
   });
 });
 

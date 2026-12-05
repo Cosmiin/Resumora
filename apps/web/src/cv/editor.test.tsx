@@ -25,7 +25,8 @@ vi.mock("../auth/AuthProvider.tsx", () => ({
 // Scores ask the API in the background; keep them quiet and off the network.
 const enrichApi = vi.hoisted(() => ({
   getScores: vi.fn(async () => []),
-  scoreRole: vi.fn(() => new Promise(() => {})),
+  analyzeRole: vi.fn(() => new Promise(() => {})),
+  shapeRole: vi.fn(() => new Promise(() => {})),
   createVoiceSession: vi.fn(),
   streamRewrite: vi.fn(),
   getSkillSuggestions: vi.fn(),
@@ -117,18 +118,21 @@ describe("CV editor", () => {
   });
 
   describe("the guided path (1A)", () => {
-    it("Enrich my CV opens its start screen", async () => {
-      withCv({ basics });
+    const role = { id: "r1", company: "Acme", title: "Dev", location: "", startDate: "2020-03", endDate: "2023-01", current: false, description: "", bullets: [{ id: "b1", text: "Built the API." }], notes: [] };
+    it("Enrich my CV opens the six-step enrichment at Roles, and Save and exit closes it", async () => {
+      withCv({ basics, experience: [role] });
       renderPage();
       await userEvent.click(await screen.findByRole("button", { name: "Enrich my CV" }));
-      expect(screen.getByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Skip for now" }));
-      expect(screen.queryByRole("dialog", { name: "Enrich your CV" })).toBeNull();
+      const dialog = screen.getByRole("dialog", { name: "We're reading your roles…" });
+      expect(within(dialog).getByRole("navigation", { name: "Steps" }).querySelector("[aria-current=step]")).toHaveTextContent("Roles");
+      await waitFor(() => expect(enrichApi.shapeRole).toHaveBeenCalledWith("r1", expect.any(String)));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Save and exit" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
     it("/cv?enrich=1 opens it on arrival", async () => {
-      withCv({ basics });
+      withCv({ basics, experience: [role] });
       renderPage("/cv?enrich=1");
-      expect(await screen.findByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
+      expect(await screen.findByRole("dialog", { name: "We're reading your roles…" })).toBeInTheDocument();
     });
   });
 

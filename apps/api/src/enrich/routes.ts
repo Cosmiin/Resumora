@@ -186,13 +186,16 @@ export function enrichRoutes(deps: {
   });
 
   // Step 3: the role's marks, score and questions (score/16), stored like a role score. fresh: ask the model again.
+  // importId: a role of an import that is ready but not used yet, so its score is there when the import is used.
   app.post("/analyze", async (c) => {
-    const body = ScoreBody.extend({ fresh: z.boolean().optional() }).safeParse(await c.req.json().catch(() => null));
+    const body = ScoreBody.extend({ fresh: z.boolean().optional(), importId: z.uuid().optional() }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
     const user = c.get("user");
+    const { importId, ...input } = body.data;
+    const cv = importId ? importAsCv(deps.cvRepo(user), deps.importRepo(user), importId) : deps.cvRepo(user);
     return c.json(await analyzeRole(
-      { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
-      body.data,
+      { cv, insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
+      input,
     ));
   });
 

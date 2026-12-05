@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import { emptyCv, fingerprint, type CvContent, type ImportResponse } from "@resumora/shared";
+import { analysisFingerprint, emptyCv, type CvContent, type ImportResponse } from "@resumora/shared";
 import { ApiClientError } from "../lib/api-error.ts";
 
 const cvApi = vi.hoisted(() => ({ getCv: vi.fn(), saveCv: vi.fn(), listHistory: vi.fn(), getHistoryItem: vi.fn(), restoreHistory: vi.fn() }));
@@ -14,8 +14,9 @@ vi.mock("./imports-api.ts", () => importsApi);
 // Scores ask the API in the background; keep them quiet and off the network.
 const enrichApi = vi.hoisted(() => ({
   getScores: vi.fn(async () => []),
-  scoreRole: vi.fn(() => new Promise(() => {})),
-  scoreAhead: vi.fn(() => new Promise(() => {})),
+  analyzeRole: vi.fn(() => new Promise(() => {})),
+  analyzeAhead: vi.fn(() => new Promise(() => {})),
+  shapeRole: vi.fn(() => new Promise(() => {})),
   suggestTools: vi.fn(() => new Promise(() => {})),
   createVoiceSession: vi.fn(),
   streamRewrite: vi.fn(),
@@ -67,7 +68,7 @@ beforeEach(() => {
   cvApi.getCv.mockResolvedValue({ content: named("Current"), version: 3, updatedAt: "2026-11-04T10:00:00Z" });
   cvApi.saveCv.mockResolvedValue({ version: 4, updatedAt: "2026-11-04T10:01:00Z" });
   // Scoring ahead is a head start: by default it fails (silently), so the import screen does not wait for a score.
-  enrichApi.scoreAhead.mockRejectedValue(new Error("offline"));
+  enrichApi.analyzeAhead.mockRejectedValue(new Error("offline"));
   importsApi.startImport.mockResolvedValue(imp("queued"));
 });
 afterEach(() => vi.useRealTimers());
@@ -100,9 +101,9 @@ describe("CV import", () => {
   });
 
   it("waits on a progress screen: the CV is read, then its roles are scored, then the result shows with the score", async () => {
-    const print = fingerprint(imported.experience[0]!, imported.locale);
+    const print = analysisFingerprint(imported.experience[0]!, imported.locale);
     let finish!: (r: unknown) => void;
-    enrichApi.scoreAhead.mockImplementation(() => new Promise((res) => (finish = res)) as never);
+    enrichApi.analyzeAhead.mockImplementation(() => new Promise((res) => (finish = res)) as never);
     importsApi.getImport.mockResolvedValueOnce(imp("processing")).mockResolvedValue(ready);
     renderPage();
     await chooseFile(pdf());
@@ -125,13 +126,13 @@ describe("CV import", () => {
   });
 
   it("explains the score: what holds it back, what each is worth and the step that works on it", async () => {
-    const print = fingerprint(imported.experience[0]!, imported.locale);
+    const print = analysisFingerprint(imported.experience[0]!, imported.locale);
     const coverage = {
       score: 50,
       marks: { actions: "shown", tools: "applies", results: "applies", scale: "shown", leadership: "na", seniority: "na", people: "na", domain: "na" },
       shape: { amount: false, repeats: true, order: false },
     };
-    enrichApi.scoreAhead.mockResolvedValue({
+    enrichApi.analyzeAhead.mockResolvedValue({
       roleId: "e1", policy: "score/12", fingerprint: print, score: 58, lines: 80, coverage, nextStep: null, questions: [], roleQuestions: [], thin: true,
       bullets: [{ id: "b1", score: 80, contribution: "specific", clarity: "specific", specificity: "specific", impact: "missing", concise: "specific", issue: "impact", tip: null, question: null }],
     } as never);
@@ -172,7 +173,7 @@ describe("CV import", () => {
     expect(within(dialog).getAllByText("Ana Popescu")).toHaveLength(1);
     expect(within(dialog).queryByText("2019 – Mar 2024, 1 bullet")).toBeNull();
     // The next steps no longer mention the companies.
-    expect(within(dialog).getByText(/^Next: we tidy your lines and name your tools/)).toBeInTheDocument();
+    expect(within(dialog).getByText("First you check them: where it helps, we propose merging lines about the same work. Then, for your 2 most recent roles, we ask you a few questions (at most 4 per role), write the role and you approve it. You can pick the older roles at the end.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/companies/)).toBeNull();
     expect(within(dialog).getByText("Senior Product Manager")).toBeInTheDocument();
     expect(within(dialog).getByText("Check the dates of Acme SRL.")).toBeInTheDocument();
@@ -275,7 +276,7 @@ describe("CV import", () => {
     await chooseFile(pdf());
     const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
     expect(await within(dialog).findByText("This doesn't look like a CV. Upload your CV as PDF or Word.")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Start with the questions" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Skip for now" })).not.toBeInTheDocument();
   });
 
@@ -503,40 +504,33 @@ describe("the start of the base CV flow", () => {
     // The score is not known yet: no number, and its place is kept so nothing moves when it arrives.
     expect(within(dialog).queryByText(/Your CV:/)).toBeNull();
     expect(dialog.querySelector(".import-score")).toBeEmptyDOMElement();
-    await user.click(within(dialog).getByRole("button", { name: "Start with the questions" }));
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
     expect(importsApi.applyImport).toHaveBeenCalledWith("imp-1", 1);
-    expect(await screen.findByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
-    // No second start screen: the path waits for the role's score, then goes on by itself (no score arrives in this test).
-    expect(await screen.findByRole("heading", { name: "Reading your CV…" })).toBeInTheDocument();
+    // No second start screen: the enrichment opens at Roles.
+    expect(await screen.findByRole("dialog", { name: "We're reading your roles…" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Skip for now" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save and exit" })).toBeEnabled();
   });
 
-  it("prepares the questions while the found CV is on screen: the score and the tools are asked for once", async () => {
+  it("analyses the found CV ahead, once, while it is on screen, and the enrichment opens when it is used", async () => {
     const role = imported.experience[0]!;
-    const print = fingerprint(role, imported.locale);
+    const print = analysisFingerprint(role, imported.locale);
     cvApi.getCv.mockResolvedValue(blank);
     importsApi.getImport.mockResolvedValue(ready);
     importsApi.applyImport.mockResolvedValue({ version: 2, updatedAt: "2026-11-04T10:05:00Z" });
-    enrichApi.scoreAhead.mockResolvedValue({ roleId: "e1", policy: "score/8", fingerprint: print, score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false } as never);
-    enrichApi.suggestTools.mockResolvedValue({ roles: [{ roleId: "e1", tools: ["Jira"] }] } as never);
+    enrichApi.analyzeAhead.mockResolvedValue({ roleId: "e1", policy: "score/8", fingerprint: print, score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false } as never);
     renderPage();
     await chooseFile(pdf());
     const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
     await within(dialog).findByRole("heading", { name: "We found 1 role" });
-    await waitFor(() => expect(enrichApi.suggestTools).toHaveBeenCalledWith("imp-1"));
-    expect(enrichApi.scoreAhead).toHaveBeenCalledWith("imp-1", "e1", print);
+    await waitFor(() => expect(enrichApi.analyzeAhead).toHaveBeenCalledWith("imp-1", "e1", print));
     // The score shows on the import screen itself, next to what was found.
     expect(await within(dialog).findByText("Your CV: 80")).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Start with the questions" }));
-    const path = await screen.findByRole("dialog", { name: "Enrich your CV" });
-    // The score is there already: no second start screen, straight into the steps.
-    expect(within(path).queryByRole("button", { name: "Start" })).toBeNull();
-    // The tools are there already.
-    expect(await within(path).findByRole("button", { name: "Jira" })).toBeInTheDocument();
-    expect(enrichApi.scoreRole).not.toHaveBeenCalled();
-    expect(enrichApi.scoreAhead).toHaveBeenCalledTimes(1);
-    expect(enrichApi.suggestTools).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("dialog", { name: "We're reading your roles…" })).toBeInTheDocument();
+    // The role's score is there already: the editor asks for nothing more.
+    expect(enrichApi.analyzeRole).not.toHaveBeenCalled();
+    expect(enrichApi.analyzeAhead).toHaveBeenCalledTimes(1);
   });
 
   it("with more than one role, the scoring step counts the roles done", async () => {
@@ -544,13 +538,13 @@ describe("the start of the base CV flow", () => {
     const two = { ...imported, experience: [imported.experience[0]!, second] };
     importsApi.getImport.mockResolvedValue(imp("ready", { result: { content: two, warnings: [], sourceHeadings: [], unsourcedLines: [], isScan: false } }));
     const gates: Array<(r: unknown) => void> = [];
-    enrichApi.scoreAhead.mockImplementation(() => new Promise((res) => gates.push(res)) as never);
+    enrichApi.analyzeAhead.mockImplementation(() => new Promise((res) => gates.push(res)) as never);
     renderPage();
     await chooseFile(pdf());
     const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
     expect(await within(dialog).findByText("Scoring roles: 0 of 2 done")).toBeInTheDocument();
     await waitFor(() => expect(gates).toHaveLength(1));
-    const done = (roleId: string, role: typeof second) => ({ roleId, policy: "score/8", fingerprint: fingerprint(role, two.locale), score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false });
+    const done = (roleId: string, role: typeof second) => ({ roleId, policy: "score/8", fingerprint: analysisFingerprint(role, two.locale), score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false });
     await act(async () => gates[0]!(done("e1", two.experience[0]!)));
     expect(await within(dialog).findByText("Scoring roles: 1 of 2 done")).toBeInTheDocument();
   });
@@ -558,18 +552,18 @@ describe("the start of the base CV flow", () => {
   it("closing the import without using it asks for nothing more", async () => {
     importsApi.getImport.mockResolvedValue(ready);
     let finish!: (r: unknown) => void;
-    enrichApi.scoreAhead.mockImplementation(() => new Promise((res) => (finish = res)) as never);
+    enrichApi.analyzeAhead.mockImplementation(() => new Promise((res) => (finish = res)) as never);
     renderPage();
     await chooseFile(pdf());
     const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
     // The role is being scored: the wait screen stays up, and can be left from there.
     expect(await within(dialog).findByText("Scoring each role")).toBeInTheDocument();
-    await waitFor(() => expect(enrichApi.scoreAhead).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(enrichApi.analyzeAhead).toHaveBeenCalledTimes(1));
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await act(async () => finish({ roleId: "e1", policy: "score/8", fingerprint: "x", score: 80, bullets: [], nextStep: null, questions: [], roleQuestions: [], thin: false }));
     await advance(5000);
-    expect(enrichApi.scoreAhead).toHaveBeenCalledTimes(1);
-    expect(enrichApi.scoreRole).not.toHaveBeenCalled();
+    expect(enrichApi.analyzeAhead).toHaveBeenCalledTimes(1);
+    expect(enrichApi.analyzeRole).not.toHaveBeenCalled();
   });
 
   it("a file that is not a CV is refused on the upload screen", async () => {
@@ -589,15 +583,15 @@ describe("the start of the base CV flow", () => {
     expect(screen.getByRole("heading", { name: "My CV" })).toBeInTheDocument();
   });
 
-  it("Skip for now shows the CV with the questions waiting; starting them opens the focus step", async () => {
+  it("Skip for now shows the CV with the questions waiting; starting them opens the enrichment", async () => {
     importsApi.getImport.mockResolvedValue(ready);
     importsApi.applyImport.mockResolvedValue({ version: 4, updatedAt: "2026-11-04T10:05:00Z" });
     renderPage();
     await chooseFile(pdf());
     await user.click(await useThisCv(await screen.findByRole("dialog", { name: "Import your CV" })));
     const notice = await screen.findByText("Your CV is imported as it was. The questions are waiting whenever you have 10 minutes.");
-    await user.click(within(notice.parentElement!).getByRole("button", { name: "Start with the questions" }));
-    expect(await screen.findByRole("dialog", { name: "Enrich your CV" })).toBeInTheDocument();
+    await user.click(within(notice.parentElement!).getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("dialog", { name: "We're reading your roles…" })).toBeInTheDocument();
     expect(screen.queryByText("Your CV is imported as it was. The questions are waiting whenever you have 10 minutes.")).toBeNull();
   });
 
@@ -635,11 +629,11 @@ describe("review fixes for the start of the flow", () => {
     renderPage();
     await chooseFile(pdf());
     await user.click(await screen.findByRole("button", { name: "Enrich my CV" }));
-    await screen.findByRole("dialog", { name: "Enrich your CV" });
+    await screen.findByRole("navigation", { name: "Steps" });
     await act(async () => finishUpload(imp("queued")));
     const dialog = await screen.findByRole("dialog", { name: "Import your CV" });
     expect(document.body.style.overflow).toBe("hidden");
-    await user.click(within(screen.getByRole("dialog", { name: "Enrich your CV" })).getByRole("button", { name: "Save and exit" }));
+    await user.click(screen.getByRole("button", { name: "Save and exit" }));
     expect(document.body.style.overflow).toBe("hidden");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(document.body.style.overflow).toBe("");

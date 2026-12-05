@@ -20,6 +20,7 @@ import {
   type RoleFacts,
   type SectionKey,
   type SkillGroup,
+  type Skippable,
 } from "@resumora/shared";
 import {
   emptyItem,
@@ -82,6 +83,8 @@ export type CvAction =
   /** A role's (or volunteering item's) change list from the guided path, applied as the server applies it (score/9). */
   | { type: "applyRoleChanges"; roleId: string; changes: Change[] }
   | { type: "setCurrent"; list: RoleList; itemId: string; current: boolean }
+  /** Criteria the person marked "Nu se aplică" for a role (six-step enrichment): the score leaves them out from now on. */
+  | { type: "setSkipped"; roleId: string; skipped: Skippable[] }
   /** Empties role descriptions that only repeat the company and/or location (old imports). */
   | { type: "clearCopiedDescriptions" }
   /** Key achievements picked in the guided path (4A), added in one go. */
@@ -370,6 +373,18 @@ export function cvReducer(cv: CvContent, action: CvAction): CvContent {
       const list = roleListOf(cv, action.roleId);
       if (list !== "experience" && list !== "volunteering") return cv;
       return { ...cv, [list]: cv[list].map((r) => (r.id === action.roleId ? applyChanges(r, action.changes) : r)) };
+    }
+    case "setSkipped": {
+      const list = roleListOf(cv, action.roleId);
+      if (list !== "experience" && list !== "volunteering") return cv;
+      const skipped = [...new Set(action.skipped)];
+      return { ...cv, [list]: cv[list].map((r) => {
+        if (r.id !== action.roleId) return r;
+        if (skipped.length) return { ...r, skipped };
+        const rest = { ...r };
+        delete rest.skipped;
+        return rest;
+      }) };
     }
     case "setNote": {
       const list = roleListOf(cv, action.roleId);

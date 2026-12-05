@@ -18,7 +18,7 @@ vi.mock("./cv-api.ts", () => api);
 // Scores ask the API in the background; keep them quiet and off the network.
 const enrichApi = vi.hoisted(() => ({
   getScores: vi.fn(async () => []),
-  scoreRole: vi.fn(() => new Promise(() => {})),
+  analyzeRole: vi.fn(() => new Promise(() => {})),
   createVoiceSession: vi.fn(),
   streamRewrite: vi.fn(),
   getSkillSuggestions: vi.fn(),
