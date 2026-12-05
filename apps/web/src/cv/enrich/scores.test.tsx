@@ -289,6 +289,28 @@ describe("useRoleScores", () => {
       expect(hook.current.aheadSettled).toBe(true);
     });
 
+    it("counts the roles done out of those with something to score, a failed one included", async () => {
+      let finish!: (r: RoleResult) => void;
+      let fail!: (e: Error) => void;
+      api.scoreAhead.mockImplementation((_id: string, roleId: string) =>
+        roleId === "r1" ? new Promise<RoleResult>((res) => (finish = res)) : new Promise<RoleResult>((_res, rej) => (fail = rej)),
+      );
+      const bare = role(3, []);
+      const { result: hook } = renderHook((p: HookProps) => useRoleScores(p), { initialProps: { cv: cvOf(), status: "saved", ahead: { importId: "imp-1", cv: cvOf(r1, bare, r2) } } as HookProps });
+      await act(async () => {});
+      expect(hook.current.aheadProgress).toEqual({ done: 0, total: 2 });
+      await act(async () => finish(result(r1, 70)));
+      expect(hook.current.aheadProgress).toEqual({ done: 1, total: 2 });
+      await act(async () => {});
+      await act(async () => fail(new Error("offline")));
+      expect(hook.current.aheadProgress).toEqual({ done: 2, total: 2 });
+    });
+
+    it("has no progress without an import", async () => {
+      const { result: hook } = await mount(cvOf(r1));
+      expect(hook.current.aheadProgress).toBeNull();
+    });
+
     it("is not settled without an import", async () => {
       const { result: hook } = await mount(cvOf(r1));
       expect(hook.current.aheadSettled).toBe(false);

@@ -430,6 +430,7 @@ export const basecvRo: Record<keyof typeof basecvEn, string> = {
   "import.wait.upload": "CV încărcat",
   "import.wait.read": "Îl citim și îl împărțim pe secțiuni",
   "import.wait.score": "Calculăm scorul pentru fiecare rol",
+  "import.wait.scoreCount": "Calculăm scorul rolurilor: {done} din {total} gata",
   "import.wait.done": "gata",
   "import.wait.active": "în lucru",
   "import.wait.todo": "urmează",

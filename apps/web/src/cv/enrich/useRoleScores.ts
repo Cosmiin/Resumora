@@ -55,6 +55,8 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
   aheadResults?: ReadonlyMap<string, RoleResult> | null;
   /** True once every role of the import not used yet has its score or was tried and failed: nothing more is coming for it. */
   aheadSettled?: boolean;
+  /** How many roles of the import not used yet are done (scored or failed), out of those with something to score; null without an import. */
+  aheadProgress?: { done: number; total: number } | null;
 } {
   const { locale } = cv;
   // Roles and volunteering are scored, in that order (one list, kept stable between renders). Projects are not.
@@ -232,5 +234,11 @@ export function useRoleScores({ cv, status, ahead = null }: Props): {
       () => !!ahead && aheadItems.every((r) => !hasBullets(r) || isCurrent(results.get(r.id), printOf(r, ahead.cv.locale)) || aheadFailed.has(`${ahead.importId}/${r.id}`)),
       [ahead, aheadItems, results, aheadFailed],
     ),
+    aheadProgress: useMemo(() => {
+      if (!ahead) return null;
+      const scored = aheadItems.filter(hasBullets);
+      const done = scored.filter((r) => isCurrent(results.get(r.id), printOf(r, ahead.cv.locale)) || aheadFailed.has(`${ahead.importId}/${r.id}`)).length;
+      return { done, total: scored.length };
+    }, [ahead, aheadItems, results, aheadFailed]),
   };
 }
