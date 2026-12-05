@@ -29,6 +29,7 @@ import { streamModel } from "../ai/stream-model.ts";
 import { checkSummary, rewriteEvents } from "./rewrite.ts";
 import { rewriteSummarySystemPrompt, rewriteSummaryUserMessage } from "./rewrite-prompts.ts";
 import { shapeRole } from "./v2/shape.ts";
+import { analyzeRole } from "./v2/analyze.ts";
 
 const RoleBody = z.object({ roleId: z.string().min(1).max(64) });
 
@@ -177,6 +178,17 @@ export function enrichRoutes(deps: {
     if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
     const user = c.get("user");
     return c.json(await shapeRole({ cv: deps.cvRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") }, body.data));
+  });
+
+  // Step 3: the role's marks, score and questions (score/16), stored like a role score. fresh: ask the model again.
+  app.post("/analyze", async (c) => {
+    const body = ScoreBody.extend({ fresh: z.boolean().optional() }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
+    const user = c.get("user");
+    return c.json(await analyzeRole(
+      { cv: deps.cvRepo(user), insights: deps.insightsRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") },
+      body.data,
+    ));
   });
 
   // The short path's tools screen: one call for the whole CV.

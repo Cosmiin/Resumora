@@ -1,6 +1,6 @@
 import {
   LINE_MAX_CHARS, ROLE_LINES_MAX, analysisFingerprint, findScored, hasUnknownNumber, lostFacts,
-  type Bullet, type Experience, type Locale, type ShapeAnswer, type ShapeProposal,
+  type Bullet, type CvContent, type Experience, type Locale, type ShapeAnswer, type ShapeProposal,
 } from "@resumora/shared";
 import { z } from "zod";
 import { callModel, type ModelDeps } from "../../ai/call-model.ts";
@@ -26,12 +26,12 @@ type Draft = Omit<ShapeProposal, "id">;
 export const notSaved = () => new ApiError(409, "not_saved", "Your latest changes aren't saved yet. Try again in a moment.");
 
 /** The role as saved, when `fingerprint` still matches it; a project is not a role. */
-export async function savedRole(cv: CvRepo, roleId: string, fingerprint: string): Promise<{ role: Experience; locale: Locale }> {
+export async function savedRole(cv: CvRepo, roleId: string, fingerprint: string): Promise<{ role: Experience; locale: Locale; content: CvContent }> {
   const { content } = await cv.get();
   const found = findScored(content, roleId);
   if (found?.kind === "project") throw new ApiError(400, "not_scored", "Projects aren't scored.");
   if (!found || analysisFingerprint(found.item, content.locale) !== fingerprint) throw notSaved();
-  return { role: found.item, locale: content.locale };
+  return { role: found.item, locale: content.locale, content };
 }
 
 /**

@@ -177,6 +177,14 @@ describe("POST /v1/enrich/shape", () => {
   });
 });
 
+describe("POST /v1/enrich/analyze", () => {
+  it("refuses a body without a fingerprint, and answers not_saved for an old one", async () => {
+    const post = (body: unknown) => app.request("/v1/enrich/analyze", { method: "POST", headers: auth, body: JSON.stringify(body) });
+    expect((await post({ roleId: role.id })).status).toBe(400);
+    expect(await code(await post({ roleId: role.id, fingerprint: fp }))).toBe("not_saved");
+  });
+});
+
 describe("POST /v1/enrich/check-changes", () => {
   const post = (body: unknown) => app.request("/v1/enrich/check-changes", { method: "POST", headers: auth, body: JSON.stringify(body) });
 
