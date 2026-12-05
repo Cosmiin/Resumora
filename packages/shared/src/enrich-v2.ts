@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Bullet } from "./cv.ts";
+import type { Bullet, Locale } from "./cv.ts";
 
 /**
  * The role analysis decided on 5 Dec 2026 (six-step enrichment, fixes P1–P22). The model judges each line; the code
@@ -151,4 +151,187 @@ export function scoreV2(marks: Marks, bullets: readonly Bullet[], skipped: reado
   available += V2_WEIGHTS.form;
   earned += (V2_WEIGHTS.form * (bullets.length - bad)) / bullets.length;
   return Math.round((100 * earned) / available);
+}
+
+// ---------------------------------------------------------------- questions (A2), shaped by the code
+
+/** A question as the model writes it, before the code shapes it. */
+export const ModelQuestionSchema = z
+  .object({ lineId: z.string(), reason: z.string(), topic: z.string(), text: z.string(), parts: z.array(QuestionPartSchema) })
+  .strict();
+export type ModelQuestion = z.infer<typeof ModelQuestionSchema>;
+
+/** The language questions are written in: the app's interface language. */
+export type AppLanguage = Locale;
+/** Dashes of every kind read as a hyphen, and thousands separators dropped ("1.200.000" and "1,100" are one number). */
+const plain = (t: string) =>
+  t.replace(/[‐-―]/g, "-").replace(/\d{1,3}(?:[.,\s  ]\d{3})+(?![\d.,]\d)/g, (n) => n.replace(/[.,\s  ]/g, ""));
+const UPTO: Record<AppLanguage, string> = { ro: "până la", en: "up to", fr: "jusqu'à", de: "bis zu", es: "hasta", it: "fino a" };
+const ABOUT: Record<AppLanguage, string> = { ro: "Despre", en: "About", fr: "À propos de", de: "Zu", es: "Sobre", it: "Riguardo a" };
+/** A range: two numbers joined by a dash ("10–20%"). */
+const RANGE = /\d\s*-\s*\d/;
+const BELOW = /^\s*(sub|under|fewer than|less than|mai puțin de|mai putin de)\s+/i;
+/** A size option says what it counts: a number followed by a word (a unit), not a bare number or range. */
+const HAS_UNIT = /\d[\d.,]*\s*-?\s*\d*\s*%?\s*(?:de\s+)?\p{L}{2,}/u;
+
+/**
+ * The options the code lets through (P2, P3, P8): outside English "up to" becomes the app language's words ("până
+ * la"); a size option "under N" becomes "până la N" and one without a unit is dropped; a result option without a digit,
+ * or with a range, is dropped. A part left with no option is dropped, and a question left with no part.
+ */
+export function cleanOptions(questions: readonly ModelQuestion[], appLang: AppLanguage): ModelQuestion[] {
+  const out: ModelQuestion[] = [];
+  for (const q of questions) {
+    const parts: QuestionPart[] = [];
+    for (const p of q.parts) {
+      let options = p.options.map((o) => o.trim()).filter(Boolean);
+      if (appLang !== "en") options = options.map((o) => o.replace(/\bup to\b/gi, UPTO[appLang]));
+      if (p.criterion === "size") {
+        options = options
+          .map((o) => {
+            const m = o.match(BELOW);
+            return m ? `${UPTO[appLang]} ${o.slice(m[0].length)}` : o;
+          })
+          .filter((o) => HAS_UNIT.test(plain(o)) && !/^\s*[\d.,\s-]+\s*$/.test(plain(o)));
+      }
+      if (p.criterion === "result") options = options.filter((o) => /\d/.test(o) && !RANGE.test(plain(o)));
+      if (options.length) parts.push({ ...p, options });
+    }
+    if (parts.length) out.push({ ...q, parts });
+  }
+  return out;
+}
+
+type Amount = { lo: number; hi: number; unit: string };
+const LOWER = ["sub", "under", "fewer than", "less than", "below"];
+const UP_TO = ["până la", "pana la", "up to"];
+const UPPER = ["peste", "over", "more than"];
+
+/** The amounts a role states ("40 de membri", "8-12 people"), keyed by the first four letters of their unit. */
+function amountsIn(text: string): Amount[] {
+  const out: Amount[] = [];
+  for (const m of plain(text).matchAll(/(\d+)(?:\s*-\s*(\d+))?\s+(?:de\s+)?(\p{L}+)/gu)) {
+    out.push({ lo: Number(m[1]), hi: Number(m[2] ?? m[1]), unit: m[3]!.toLowerCase().slice(0, 4) });
+  }
+  return out;
+}
+
+/** Whether an option gives an amount of something the role already counts, outside what the role says. */
+function contradicts(option: string, prompt: string, facts: readonly Amount[]): boolean {
+  const on = plain(option);
+  for (const m of on.matchAll(/(?:(sub|under|fewer than|less than|below|peste|over|more than|până la|pana la|up to)\s+)?(\d+)(?:\s*-\s*(\d+))?\s*(?:de\s+)?(\p{L}+)?/giu)) {
+    // a percentage is not a count
+    if (on.slice(m.index + m[0].length).trimStart().startsWith("%") || /%\s*$/.test(m[0])) continue;
+    const fromPrompt = prompt.toLowerCase().match(/\p{L}{4,}/gu)?.find((w) => facts.some((f) => w.startsWith(f.unit)));
+    const unit = (m[4] || fromPrompt || "").toLowerCase().slice(0, 4);
+    if (!unit) continue;
+    let lo = Number(m[2]);
+    let hi = Number(m[3] ?? m[2]);
+    const q = (m[1] || "").toLowerCase();
+    if (LOWER.includes(q)) { hi = lo - 0.001; lo = 0; }
+    if (UPPER.includes(q)) hi = Infinity;
+    if (UP_TO.includes(q)) lo = 0;
+    if (facts.some((f) => f.unit === unit && (hi < f.lo || lo > f.hi))) return true;
+  }
+  return false;
+}
+
+/**
+ * Drops every option that contradicts an amount the role already states about the same thing (same unit), such as
+ * "20–30 members" when the role says 40 members. A part left with no option is dropped, and a question with no part.
+ */
+export function dropContradicting(questions: readonly ModelQuestion[], bullets: readonly Bullet[]): ModelQuestion[] {
+  const facts = amountsIn(bullets.map((b) => b.text).join(" "));
+  if (!facts.length) return [...questions];
+  const out: ModelQuestion[] = [];
+  for (const q of questions) {
+    const parts = q.parts
+      .map((p) => ({ ...p, options: p.options.filter((o) => !contradicts(o, p.prompt, facts)) }))
+      .filter((p) => p.options.length);
+    if (parts.length) out.push({ ...q, parts });
+  }
+  return out;
+}
+
+/** The criteria that still count and are not clear: what a question can still add. */
+function open(marks: Marks, skipped: readonly Skippable[]): Set<AskedCriterion> {
+  const out = new Set<AskedCriterion>();
+  for (const c of AskedCriterionSchema.options) {
+    const mark = marks[c].mark;
+    if (mark !== "clear" && mark !== "n/a" && !(skipped as readonly string[]).includes(c)) out.add(c);
+  }
+  return out;
+}
+
+/** Score points a question's criteria can add, on the role's 0–100 scale (the weights left in the score). */
+function gainOf(criteria: ReadonlySet<AskedCriterion>, marks: Marks, skipped: readonly Skippable[]): number {
+  let available = V2_WEIGHTS.form;
+  for (const c of AskedCriterionSchema.options) {
+    if (marks[c].mark !== "n/a" && !(skipped as readonly string[]).includes(c)) available += V2_WEIGHTS[c];
+  }
+  let points = 0;
+  for (const c of criteria) {
+    const mark = marks[c].mark;
+    if (mark !== "n/a") points += V2_WEIGHTS[c] * (1 - MARK_VALUE[mark]);
+  }
+  return Math.round((100 * points) / available);
+}
+
+
+/** At most this many questions per role, and parts per criterion in one question (P12, P19). */
+export const MAX_QUESTIONS_V2 = 4;
+export const MAX_PARTS_PER_CRITERION = 3;
+
+/**
+ * Keeps the parts that can still raise the score (criterion not clear, not "n/a", not skipped), one question per
+ * criterion and at most 3 parts of it, at most 4 questions, the most points first (ties keep the model's order), with
+ * ids q1, q2, …. The gain counts each criterion once, on the role's 0–100 scale. A part whose lineId is not a line of
+ * the role takes the question's lineId, which is "" when it names no line either (a role with no lines).
+ * `text` is still the model's: the caller builds the shown text with `composeText`.
+ */
+export function orderQuestions(
+  questions: readonly ModelQuestion[], marks: Marks, bullets: readonly Bullet[], skipped: readonly Skippable[] = [],
+): QuestionV2[] {
+  const ids = new Set(bullets.map((b) => b.id));
+  const can = open(marks, skipped);
+  const ranked = questions
+    .map((q) => ({ q, gain: gainOf(new Set(q.parts.filter((p) => can.has(p.criterion)).map((p) => p.criterion)), marks, skipped) }))
+    .sort((a, b) => b.gain - a.gain);
+  const covered = new Set<AskedCriterion>();
+  const kept: Omit<QuestionV2, "id">[] = [];
+  for (const { q } of ranked) {
+    if (kept.length >= MAX_QUESTIONS_V2) break;
+    const lineId = ids.has(q.lineId) ? q.lineId : "";
+    const count = new Map<AskedCriterion, number>();
+    const parts = q.parts
+      .filter((p) => can.has(p.criterion) && !covered.has(p.criterion))
+      .filter((p) => {
+        const n = (count.get(p.criterion) ?? 0) + 1;
+        count.set(p.criterion, n);
+        return n <= MAX_PARTS_PER_CRITERION;
+      })
+      .map((p) => ({ ...p, lineId: ids.has(p.lineId) ? p.lineId : lineId }));
+    if (!parts.length) continue;
+    const criteria = new Set(parts.map((p) => p.criterion));
+    for (const c of criteria) covered.add(c);
+    kept.push({ lineId, reason: q.reason, topic: q.topic, text: q.text, gain: gainOf(criteria, marks, skipped), parts });
+  }
+  return kept.sort((a, b) => b.gain - a.gain).map((q, i) => ({ id: `q${i + 1}`, ...q }));
+}
+
+/**
+ * The question shown to the person, built from its topic and the parts that are left (P18): "Despre {topic}: {prompts}".
+ * Without a topic or a prompt, the model's own text.
+ */
+export function composeText(q: Pick<ModelQuestion, "topic" | "text" | "parts">, appLang: AppLanguage): string {
+  const prompts = q.parts.map((p) => p.prompt.trim()).filter(Boolean);
+  const topic = q.topic.trim();
+  if (!prompts.length || !topic) return q.text;
+  const first = prompts[0]!.charAt(0).toLowerCase() + prompts[0]!.slice(1);
+  return `${ABOUT[appLang]} ${topic}: ${[first, ...prompts.slice(1)].join(" ")}`;
+}
+
+/** A criterion that still counts is not clear and no question was written (P22): the analysis is asked once more. */
+export function gapWithoutQuestion(marks: Marks, questions: readonly unknown[], skipped: readonly Skippable[] = []): boolean {
+  return open(marks, skipped).size > 0 && questions.length === 0;
 }

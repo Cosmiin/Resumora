@@ -3,8 +3,8 @@ import type { Bullet, Experience } from "./cv.ts";
 import { ExperienceSchema } from "./cv.ts";
 import { RoleResultSchema, analysisFingerprint, fingerprint } from "./enrich.ts";
 import {
-  ANALYSIS_POLICY, formIssues, formMark, roleMarks, scoreV2,
-  type LineFact, type Marks, type ResultMark,
+  ANALYSIS_POLICY, cleanOptions, composeText, dropContradicting, formIssues, formMark, gapWithoutQuestion, orderQuestions, roleMarks, scoreV2,
+  type LineFact, type MarkV2, type Marks, type ModelQuestion, type QuestionPart, type ResultMark,
 } from "./enrich-v2.ts";
 
 const TEXTS = [
@@ -136,5 +136,100 @@ describe("stored results and fingerprints", () => {
     expect(analysisFingerprint({ ...role, skipped: ["size"] }, "ro")).not.toBe(analysisFingerprint(role, "ro"));
     expect(analysisFingerprint({ ...role, skipped: ["size", "tools"] }, "ro")).toBe(analysisFingerprint({ ...role, skipped: ["tools", "size"] }, "ro"));
     expect(analysisFingerprint(role, "ro")).not.toBe(fingerprint(role, "ro"));
+  });
+});
+
+describe("question shaping", () => {
+  const q = (parts: Array<Partial<QuestionPart> & { criterion: QuestionPart["criterion"] }>, over: Partial<ModelQuestion> = {}): ModelQuestion => ({
+    lineId: "b1", reason: "", topic: "triajul pacienților", text: "model text",
+    parts: parts.map((p) => ({ lineId: "b1", prompt: "Câți?", options: [], ...p })), ...over,
+  });
+  const marksOf = (over: Partial<Record<"what" | "result" | "tools" | "size", MarkV2>> = {}): Marks => {
+    const m = (mark: MarkV2) => ({ mark, lines: [], why: "" });
+    return { what: m(over.what ?? "clear"), result: m(over.result ?? "missing"), tools: m(over.tools ?? "clear"), size: m(over.size ?? "missing"), form: m("clear") };
+  };
+
+  it("cleans options: sub N becomes până la N, size needs a unit, result needs a digit, up to is translated", () => {
+    const out = cleanOptions([
+      q([
+        { criterion: "size", options: ["sub 100 de pacienți pe zi", "10–20", "up to 30 de paturi"] },
+        { criterion: "result", options: ["timpul de așteptare a scăzut cu 20%", "pacienții au fost mai mulțumiți"] },
+      ]),
+      q([{ criterion: "result", options: ["mai puține plângeri", "renewals up by 10–20%", "renewals up by 10 - 20%"] }]),
+    ], "ro");
+    expect(out).toHaveLength(1);
+    expect(out[0]!.parts[0]!.options).toEqual(["până la 100 de pacienți pe zi", "până la 30 de paturi"]);
+    expect(out[0]!.parts[1]!.options).toEqual(["timpul de așteptare a scăzut cu 20%"]);
+  });
+
+  it("drops an option that contradicts an amount the role states, and keeps percentages", () => {
+    const bs: Bullet[] = [{ id: "b1", text: "Coordonez o echipă de 40 membri în tura de noapte." }];
+    const out = dropContradicting([q([
+      { criterion: "size", options: ["20-30 membri", "peste 35 membri", "40 membri"] },
+      { criterion: "result", options: ["absențele au scăzut cu 15%"] },
+    ])], bs);
+    expect(out[0]!.parts[0]!.options).toEqual(["peste 35 membri", "40 membri"]);
+    expect(out[0]!.parts[1]!.options).toEqual(["absențele au scăzut cu 15%"]);
+  });
+
+  it("reads amounts with thousands separators as one number", () => {
+    const bs: Bullet[] = [{ id: "b1", text: "Am gestionat un buget de 1.200.000 lei pentru 1,100 users." }];
+    const out = dropContradicting([q([
+      { criterion: "size", options: ["peste 1.000.000 lei", "500 lei", "până la 900.000 lei"] },
+      { criterion: "size", options: ["1,100 users", "up to 1,500 users", "under 1,000 users"] },
+    ])], bs);
+    expect(out[0]!.parts[0]!.options).toEqual(["peste 1.000.000 lei"]);
+    expect(out[0]!.parts[1]!.options).toEqual(["1,100 users", "up to 1,500 users"]);
+  });
+
+  it("drops a size part when size is already clear, so the question keeps only the result", () => {
+    const bs = bullets(2);
+    const out = orderQuestions([q([{ criterion: "size", options: ["8-12 people"] }, { criterion: "result", options: ["up 10%"] }])], marksOf({ size: "clear" }), bs);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.parts.map((p) => p.criterion)).toEqual(["result"]);
+    expect(out[0]!.gain).toBe(25);
+  });
+
+  it("keeps one question per criterion, at most 4, the biggest gain first (ties in the model's order), with ids q1…", () => {
+    const bs = bullets(3);
+    const marks = marksOf({ what: "partial", result: "missing", tools: "missing", size: "missing" });
+    const out = orderQuestions([
+      q([{ criterion: "size", options: ["8 people"] }], { topic: "size" }),
+      q([{ criterion: "what", lineId: "b2", options: ["a"] }, { criterion: "what", lineId: "b3", options: ["b"] }], { topic: "what" }),
+      q([{ criterion: "result", options: ["up 5%"] }], { topic: "result" }),
+      q([{ criterion: "tools", options: ["Excel"] }], { topic: "tools" }),
+      q([{ criterion: "result", options: ["up 9%"] }], { topic: "result again" }),
+    ], marks, bs);
+    expect(out.map((x) => x.topic)).toEqual(["result", "size", "what", "tools"]);
+    expect(out.map((x) => x.id)).toEqual(["q1", "q2", "q3", "q4"]);
+    // what is partial: 30 × 0.5 = 15 points however many vague lines the question names
+    expect(out[2]!.gain).toBe(15);
+    expect(out[2]!.parts.map((p) => p.lineId)).toEqual(["b2", "b3"]);
+  });
+
+  it("asks nothing about a skipped criterion and scales the gain to the criteria left", () => {
+    const out = orderQuestions([q([{ criterion: "size", options: ["8 people"] }, { criterion: "result", options: ["up 5%"] }])], marksOf(), bullets(2), ["size"]);
+    expect(out[0]!.parts.map((p) => p.criterion)).toEqual(["result"]);
+    expect(out[0]!.gain).toBe(29);
+  });
+
+  it("points a part at the question's line when it names no line of the role", () => {
+    const out = orderQuestions([q([{ criterion: "result", lineId: "zz", options: ["up 5%"] }], { lineId: "b2" })], marksOf(), bullets(2));
+    expect(out[0]!.parts[0]!.lineId).toBe("b2");
+    expect(orderQuestions([q([{ criterion: "what", lineId: "", options: ["a"] }], { lineId: "" })], marksOf({ what: "missing" }), [])[0]!.lineId).toBe("");
+  });
+
+  it("builds the shown text from the topic and the parts left (P18)", () => {
+    const parts = [{ criterion: "size" as const, lineId: "b1", prompt: "Câți pacienți pe tură?", options: ["x"] }, { criterion: "result" as const, lineId: "b1", prompt: "Ce s-a schimbat?", options: ["y"] }];
+    expect(composeText({ topic: "triajul pacienților", text: "t", parts }, "ro")).toBe("Despre triajul pacienților: câți pacienți pe tură? Ce s-a schimbat?");
+    expect(composeText({ topic: "your group classes", text: "t", parts: parts.slice(1) }, "en")).toBe("About your group classes: ce s-a schimbat?");
+    expect(composeText({ topic: " ", text: "model text", parts }, "ro")).toBe("model text");
+  });
+
+  it("sees a gap with no question (P22), but not a skipped or n/a one", () => {
+    expect(gapWithoutQuestion(marksOf({ result: "missing", size: "clear" }), [])).toBe(true);
+    expect(gapWithoutQuestion(marksOf({ result: "missing", size: "clear" }), [q([{ criterion: "result" }])])).toBe(false);
+    expect(gapWithoutQuestion(marksOf({ result: "clear", size: "missing" }), [], ["size"])).toBe(false);
+    expect(gapWithoutQuestion(marksOf({ result: "clear", size: "n/a" }), [])).toBe(false);
   });
 });
