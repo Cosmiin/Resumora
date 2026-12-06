@@ -49,3 +49,14 @@
 .flow-part-prompt { margin: 0 0 var(--space-2); font-weight: var(--weight-semibold); }
 .flow-part-foot { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .flow-noted { margin: var(--space-2) 0 0; font-size: var(--text-small); font-weight: var(--weight-semibold); color: var(--color-good); }
+
+/* ── Approval: the role as it will read on the CV, changed lines marked ── */
+.flow-lines { max-width: 720px; margin: var(--space-4) 0; padding: var(--space-4) var(--space-5) var(--space-4) calc(var(--space-5) + var(--space-4)); list-style: disc outside; display: flex; flex-direction: column; gap: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-block); background: var(--color-paper); }
+.flow-lines > li { display: list-item; line-height: 1.5; }
+.flow-lines > li.is-same { color: var(--color-muted); }
+.flow-lines > li.flow-line:not(.is-same) { margin-inline-start: calc(-1 * var(--space-3)); padding: var(--space-3); border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-field); background: var(--color-desk-soft); list-style: none; }
+.flow-line p { margin: var(--space-1) 0 0; }
+.flow-line .flow-old, .flow-line .flow-from { font-size: var(--text-small); color: var(--color-muted); }
+.flow-line mark { background: var(--color-highlight); color: var(--color-ink); }
+.flow-line textarea { width: 100%; min-height: 5rem; margin-top: var(--space-2); box-sizing: border-box; }
+.flow-badge { display: inline-block; margin-inline-start: var(--space-1); padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-on-ink); font-size: var(--text-label); font-weight: var(--weight-bold); }
