@@ -612,14 +612,28 @@ describe("job page", () => {
     expect(screen.getByRole("link", { name: "Open the original ad" })).toBeInTheDocument();
     expect(getCv).not.toHaveBeenCalled();
   });
-  it("a CV that isn't enriched shows Before you tailor with its average, even at 80 or more, and Tailor anyway tailors", async () => {
-    vi.mocked(useRoleScores).mockReturnValue(roleScores(84));
+  it("a CV whose average is 80 or more goes straight into tailoring, even with no enriched mark", async () => {
+    vi.mocked(useRoleScores).mockReturnValue(roleScores(91));
+    const { router } = renderJob(); await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Tailor my CV" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/jobs/one/tailor"));
+    expect(screen.queryByText("Your CV isn't enriched yet. Tailoring works much better when your roles have more detail.")).not.toBeInTheDocument();
+  });
+  it("while a role is still being scored the dialog waits instead of saying the CV isn't enriched", async () => {
+    vi.mocked(useRoleScores).mockReturnValue({ scores: new Map([["role", { state: "scoring" as const }]]), retry: vi.fn(), put: vi.fn() });
+    renderJob(); await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Tailor my CV" }));
+    expect(await screen.findByText("Checking your Base CV…")).toBeInTheDocument();
+    expect(screen.queryByText("Your CV isn't enriched yet. Tailoring works much better when your roles have more detail.")).not.toBeInTheDocument();
+  });
+  it("a CV that isn't enriched shows Before you tailor with its average, and Tailor anyway tailors", async () => {
+    vi.mocked(useRoleScores).mockReturnValue(roleScores(72));
     const { router } = renderJob(); await ready();
     await userEvent.click(screen.getByRole("button", { name: "Tailor my CV" }));
     expect(await screen.findByRole("heading", { name: "Before you tailor" })).toBeInTheDocument();
     expect(screen.getByText("Your CV isn't enriched yet. Tailoring works much better when your roles have more detail.")).toBeInTheDocument();
-    expect(screen.getByText("Average role score 84; a CV counts as enriched from 80")).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: "Average role score" })).toHaveAttribute("aria-valuenow", "84");
+    expect(screen.getByText("Average role score 72; a CV counts as enriched from 80")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "Average role score" })).toHaveAttribute("aria-valuenow", "72");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tailor anyway" }));
     expect(router.state.location.pathname).toBe("/jobs/one/tailor");
@@ -632,8 +646,8 @@ describe("job page", () => {
     expect(router.state.location.pathname).toBe("/cv");
     expect(await screen.findByRole("navigation", { name: "Steps" })).toBeInTheDocument();
   });
-  it("with no scores yet the dialog says Not scored yet", async () => {
-    vi.mocked(useRoleScores).mockReturnValue({ scores: new Map([["role", { state: "scoring" as const }]]), retry: vi.fn(), put: vi.fn() });
+  it("with no score to show the dialog says Not scored yet", async () => {
+    vi.mocked(useRoleScores).mockReturnValue({ scores: new Map([["role", { state: "unavailable" as const }]]), retry: vi.fn(), put: vi.fn() });
     renderJob(); await ready();
     await userEvent.click(screen.getByRole("button", { name: "Tailor my CV" }));
     expect(await screen.findByText("Not scored yet")).toBeInTheDocument();
