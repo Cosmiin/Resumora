@@ -38,7 +38,7 @@ describe("RolesStep", () => {
     const card = screen.getByRole("group", { name: "Coordonator r1, Logis" });
     expect(within(card).getByText("Am coordonat livrările zilnice.", { selector: ".flow-new" })).toBeInTheDocument();
     expect(within(card).getByText("Aceeași muncă.")).toBeInTheDocument();
-    expect(within(card).getByRole("radio", { name: "Leave as is" })).toBeChecked();
+    expect(within(card).getByRole("button", { name: "Leave as is" })).toHaveAttribute("aria-pressed", "true");
     expect(within(card).getByText(/^Kept apart: the score doesn't drop/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onContinue).toHaveBeenCalledWith({});
@@ -46,7 +46,9 @@ describe("RolesStep", () => {
 
   it("sends an accepted merge on Continue", async () => {
     show({ r1: [merge], r2: [] });
-    await userEvent.click(screen.getByRole("radio", { name: "Merge" }));
+    await userEvent.click(screen.getByRole("button", { name: "Merge" }));
+    expect(screen.getByRole("button", { name: "Merge" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Leave as is" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText(/^Kept apart/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onContinue).toHaveBeenCalledWith({ r1: [merge] });

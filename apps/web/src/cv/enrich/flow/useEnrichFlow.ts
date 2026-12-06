@@ -6,6 +6,7 @@ import type { CvAction } from "../../edit/cvReducer.ts";
 import { ApiClientError } from "../../../lib/api-error.ts";
 import { analyzeRole, shapeRole, writeRole } from "../enrich-api.ts";
 import { PATH_PARALLEL, askAgainWhenBusy, createLimiter } from "./limiter.ts";
+import { takeShape } from "./shape-ahead.ts";
 import { flowReducer, initialFlow, type FlowState } from "./flow-state.ts";
 
 type Props = {
@@ -93,7 +94,10 @@ export function useEnrichFlow({ cv, dispatch, waitForSave, roleIds }: Props): En
           flow({ type: "shaped", roleId, proposals: [] });
           continue;
         }
-        void onSaved(roleId, (print) => shapeRole(roleId, print)).then(
+        // Asked ahead right after the upload scored the role: no new request, unless that one failed.
+        const ahead = takeShape(roleId, found.print);
+        const asked = ahead ? ahead.catch(() => onSaved(roleId, (print) => shapeRole(roleId, print))) : onSaved(roleId, (print) => shapeRole(roleId, print));
+        void asked.then(
           (answer) => alive.current && flow({ type: "shaped", roleId, proposals: answer.proposals }),
           () => alive.current && flow({ type: "shaped", roleId, proposals: [] }),
         );

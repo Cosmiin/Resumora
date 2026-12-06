@@ -16,8 +16,16 @@
 .flow-proposal ul { margin: 0; padding-inline-start: var(--space-5); }
 .flow-old { color: var(--color-muted); }
 .flow-new { color: var(--color-ink); }
-.flow-choice { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); font-weight: var(--weight-semibold); }
-.flow-choice label { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+/* Merge / Leave as is: two buttons of the same size, the chosen one filled. */
+.flow-choice { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }
+.flow-choice-btn {
+  min-width: 9rem; min-height: var(--control-h-sm); padding: 0 var(--space-5);
+  border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-pill);
+  background: var(--color-paper); color: var(--color-ink); font: var(--weight-bold) var(--text-base) / 1.2 var(--font-body);
+  white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast);
+}
+.flow-choice-btn:hover { background: var(--color-desk-soft); }
+.flow-choice-btn[aria-pressed="true"] { background: var(--color-ink); color: var(--color-on-ink); }
 .flow-still { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-3); border-radius: var(--radius-field); background: var(--color-warn-soft); }
 .flow-still p { margin: 0; margin-inline-end: var(--space-2); font-weight: var(--weight-semibold); }
 .flow-still input { min-height: var(--control-h-sm); padding: 0 var(--space-3); border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-field); background: var(--color-paper); }

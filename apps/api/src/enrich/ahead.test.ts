@@ -134,6 +134,27 @@ describe("POST /v1/enrich/analyze with an importId", () => {
   });
 });
 
+describe("POST /v1/enrich/shape with an importId", () => {
+  const body = { roleId: found.id, fingerprint: analysisFingerprint(found, "en") };
+
+  it("proposes for a role of the import before it is used (the saved CV has no such role)", async () => {
+    answer = () => ({ work: [{ piece: "payroll", lines: [found.bullets[0]!.id] }], proposals: [] });
+    expect((await post("shape", body)).status).toBe(409);
+    const res = await post("shape", { ...body, importId: IMPORT_ID });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ proposals: [] });
+    expect(model.requests).toHaveLength(1);
+  });
+
+  it("409 not_saved for an import that is not ready or is someone else's, and 400 for an importId that is not an id", async () => {
+    await upload("user-1", OTHER_ID, false);
+    expect(await code(await post("shape", { ...body, importId: OTHER_ID }))).toBe("not_saved");
+    expect(await code(await post("shape", { ...body, importId: IMPORT_ID }, "user-2"))).toBe("not_saved");
+    expect((await post("shape", { ...body, importId: "nope" })).status).toBe(400);
+    expect(model.requests).toHaveLength(0);
+  });
+});
+
 describe("the old enrichment chain", () => {
   it("its routes are gone", async () => {
     for (const route of ["tools", "check-changes", "use-answers", "whole-role", "companies"]) {
