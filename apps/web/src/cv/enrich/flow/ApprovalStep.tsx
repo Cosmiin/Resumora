@@ -16,8 +16,9 @@ type Props = {
 };
 
 /**
- * Step 6, one role: each changed line shows its old and new text with what changed, and the answer it came from;
- * "Păstrează" (the default), "Revino" or "Editează". A kept line says why and can take the answer by hand; an unclear
+ * Step 6, one role, shown as it will read on the CV (layout C, 6 Dec 2026): unchanged lines as they are, each changed
+ * line marked "Schimbat" with its new text, what it was before and the answer it came from;
+ * "Păstrează schimbarea" (the default), "Anulează schimbarea" or "Editează". A kept line says why and can take the answer by hand; an unclear
  * line shows its reason; an unsupported line shows both versions and waits for a pick (P17); a lower score shows both
  * versions of the role and waits for a pick. Nothing is saved before "Aprob tot rolul".
  */
@@ -38,7 +39,8 @@ export function ApprovalStep({ role, draft, sent, questions, saving, onApprove }
   return (
     <>
       <h2 className="fm-q" id="fm-step-title">{[role.title, role.company].filter(Boolean).join(" · ")}</h2>
-      {draft.explanation && <p className="fm-lead">{draft.explanation}</p>}
+      <p className="fm-lead">{t("flow.a.lead")}</p>
+      {draft.explanation && <p className="fm-fine">{draft.explanation}</p>}
       {draft.drop && (
         <div className="flow-drop" role="group" aria-label={t("flow.a.dropTitle")}>
           <p className="fm-note">{t("flow.a.drop", { before: draft.scoreBefore ?? 0, after: draft.scoreAfter ?? 0 })}</p>
@@ -46,7 +48,7 @@ export function ApprovalStep({ role, draft, sent, questions, saving, onApprove }
           <button type="button" className={roleChoice === "old" ? "fm-btn" : "fm-ghost"} aria-pressed={roleChoice === "old"} onClick={() => setRoleChoice("old")}>{t("flow.a.roleOld")}</button>
         </div>
       )}
-      <ol className="flow-lines">
+      <ul className="flow-lines">
         {draft.lines.map((line, i) => {
           const old = line.before ?? oldOf(line.id);
           const choice = choices[line.id];
@@ -74,10 +76,11 @@ export function ApprovalStep({ role, draft, sent, questions, saving, onApprove }
                 </>
               ) : (
                 <>
-                  {old !== undefined && <p className="flow-old">{old}</p>}
+                  <span className="flow-badge">{t(old === undefined ? "flow.a.newLine" : choice?.mode === "old" ? "flow.a.undone" : "flow.a.changed")}</span>
                   <p className="flow-new">
                     {choice?.mode === "old" ? old : old === undefined ? line.text : changedWords(old, line.text).map((s, k) => (s.added ? <mark key={k}>{s.text}</mark> : <span key={k}>{s.text}</span>))}
                   </p>
+                  {old !== undefined && choice?.mode !== "old" && <p className="flow-old">{t("flow.a.was", { text: old })}</p>}
                   {from.map((a) => <p key={a.questionId + a.criterion} className="flow-from">{t("flow.a.fromAnswer", { text: a.text })}</p>)}
                   {unclearWhy && !okUnclear.has(line.id) && (
                     <p className="fm-note">{t("flow.a.unclear", { why: unclearWhy.why })}{" "}
@@ -91,16 +94,20 @@ export function ApprovalStep({ role, draft, sent, questions, saving, onApprove }
                   onChange={(e) => choose(line.id, { mode: "edit", text: e.target.value })} />
               ) : null}
               {!support && !line.kept && (
-                <div className="flow-part-foot">
-                  <button type="button" className="fm-ghost" aria-pressed={!choice || choice.mode === "new"} onClick={() => choose(line.id, { mode: "new" })}>{t("flow.a.keep")}</button>
-                  {old !== undefined && <button type="button" className="fm-ghost" aria-pressed={choice?.mode === "old"} onClick={() => choose(line.id, { mode: "old" })}>{t("flow.a.revert")}</button>}
-                  <button type="button" className="fm-ghost" aria-pressed={choice?.mode === "edit"} onClick={() => choose(line.id, { mode: "edit", text: line.text })}>{t("flow.a.edit")}</button>
+                <div className="flow-choice">
+                  {old !== undefined && (
+                    <>
+                      <button type="button" className="flow-choice-btn" aria-pressed={!choice || choice.mode === "new"} onClick={() => choose(line.id, { mode: "new" })}>{t("flow.a.keepChange")}</button>
+                      <button type="button" className="flow-choice-btn" aria-pressed={choice?.mode === "old"} onClick={() => choose(line.id, { mode: "old" })}>{t("flow.a.undo")}</button>
+                    </>
+                  )}
+                  <button type="button" className="flow-choice-btn" aria-pressed={choice?.mode === "edit"} onClick={() => choose(line.id, { mode: "edit", text: line.text })}>{t("flow.a.edit")}</button>
                 </div>
               )}
             </li>
           );
         })}
-      </ol>
+      </ul>
       {saving && <p className="fm-fine" aria-live="polite">{t("flow.a.saving")}</p>}
       <div className="fm-foot">
         <button type="button" className="fm-btn" disabled={saving || waiting} onClick={approve}>{t("flow.a.approve")}</button>

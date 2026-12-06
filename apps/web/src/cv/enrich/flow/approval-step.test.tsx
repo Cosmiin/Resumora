@@ -45,10 +45,33 @@ beforeEach(() => {
 });
 
 describe("ApprovalStep", () => {
+  it("shows the role as it will read on the CV: unchanged lines as they are, the changed line marked with what it was", async () => {
+    show();
+    expect(screen.getByText("This is how the role will read on your CV. The marked lines are the ones we changed.")).toBeInTheDocument();
+    const same = screen.getByText("Am instruit colegii noi.").closest("li")!;
+    expect(same).toHaveClass("is-same");
+    expect(within(same).queryByRole("button")).not.toBeInTheDocument();
+    const line = screen.getByRole("listitem", { name: "Line 2" });
+    expect(within(line).getByText("Changed")).toBeInTheDocument();
+    expect(within(line).getByText("Before: „Am coordonat livrările.”")).toBeInTheDocument();
+    expect(within(line).getByRole("button", { name: "Keep the change" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(line).getByRole("button", { name: "Undo the change" }));
+    expect(within(line).getByText("Change undone")).toBeInTheDocument();
+    expect(within(line).getByRole("button", { name: "Undo the change" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("marks a line of a role that had none as new", () => {
+    render(<ApprovalStep role={{ ...role, bullets: [] }} draft={draft({ lines: [{ id: "n1", text: "Am coordonat depozitul.", usedAnswers: ["a1"] }] })} sent={sent}
+      questions={questions} saving={false} onApprove={onApprove} />);
+    const line = screen.getByRole("listitem", { name: "Line 1" });
+    expect(within(line).getByText("New line")).toBeInTheDocument();
+    expect(within(line).queryByRole("button", { name: "Undo the change" })).not.toBeInTheDocument();
+  });
+
   it("shows the old and new line with the change marked and the answer it came from, and saves the line, the answers and Doesn't apply", async () => {
     show();
     const line = screen.getByRole("listitem", { name: "Line 2" });
-    expect(within(line).getByText("Am coordonat livrările.")).toHaveClass("flow-old");
+    expect(within(line).getByText("Before: „Am coordonat livrările.”")).toHaveClass("flow-old");
     expect(within(line).getByText(/livrările la timp au crescut cu 15%\./, { selector: "mark" })).toBeInTheDocument();
     expect(within(line).getByText("From your answer: „cu 15% mai multe la timp”")).toBeInTheDocument();
     await approve();
@@ -62,7 +85,7 @@ describe("ApprovalStep", () => {
   it("restores the old text with Revert, and saves an edited line", async () => {
     show();
     const line = screen.getByRole("listitem", { name: "Line 2" });
-    await userEvent.click(within(line).getByRole("button", { name: "Revert" }));
+    await userEvent.click(within(line).getByRole("button", { name: "Undo the change" }));
     await approve();
     expect(changesOf(onApprove.mock.calls[0]![0])).toBeUndefined();
     await userEvent.click(within(line).getByRole("button", { name: "Edit" }));
