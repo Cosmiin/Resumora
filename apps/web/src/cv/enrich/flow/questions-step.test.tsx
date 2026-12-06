@@ -45,11 +45,31 @@ describe("QuestionsStep", () => {
     expect(screen.getByText("✓ Noted")).toBeInTheDocument();
   });
 
-  it("offers Doesn't apply only on tools and size parts", () => {
+  it("shows a composed question one part at a time: the next part appears once the one before is answered or skipped", async () => {
     show();
     const first = screen.getByRole("region", { name: "About the deliveries: what changed, and how many a day?" });
+    expect(within(first).getByText("What changed?")).toBeInTheDocument();
+    expect(within(first).queryByText("How many a day?")).not.toBeInTheDocument();
+    await userEvent.click(within(first).getByRole("button", { name: "10% faster" }));
+    expect(within(first).getByText("How many a day?")).toBeInTheDocument();
+    // Taking the first answer back keeps the second part on screen.
+    await userEvent.click(within(first).getByRole("button", { name: "10% faster" }));
+    expect(within(first).getByText("How many a day?")).toBeInTheDocument();
+  });
+
+  it("shows the next part also after Skip on the one before", async () => {
+    show();
+    const first = screen.getByRole("region", { name: "About the deliveries: what changed, and how many a day?" });
+    await userEvent.click(within(first).getByRole("button", { name: "Skip" }));
+    expect(within(first).getByText("How many a day?")).toBeInTheDocument();
+  });
+
+  it("offers Doesn't apply only on tools and size parts", async () => {
+    show();
+    const first = screen.getByRole("region", { name: "About the deliveries: what changed, and how many a day?" });
+    expect(within(first).queryByRole("button", { name: "Doesn't apply" })).not.toBeInTheDocument();
+    await userEvent.click(within(first).getByRole("button", { name: "Skip" }));
     expect(within(first).getAllByRole("button", { name: "Doesn't apply" })).toHaveLength(1);
-    expect(within(first).getAllByRole("button", { name: "Skip" })).toHaveLength(2);
     const second = screen.getByRole("region", { name: "About the stock: in which program?" });
     expect(within(second).getByRole("button", { name: "Doesn't apply" })).toBeInTheDocument();
   });

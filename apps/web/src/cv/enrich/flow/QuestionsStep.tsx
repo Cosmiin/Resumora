@@ -25,7 +25,7 @@ const partKey = (q: QuestionV2, i: number) => `${q.id}/${i}`;
 const canBeNa = (p: QuestionPart) => p.criterion === "tools" || p.criterion === "size";
 
 /**
- * Step 4: one role's questions (at most 4). Each part has its options (a picked option can be edited), the person's
+ * Step 4: one role's questions (at most 4). A composed question shows its parts one at a time. Each part has its options (a picked option can be edited), the person's
  * own words or voice, its own "Sari peste", and "Nu se aplică" on tools and size. Send needs at least one answered
  * part (P1); a part left alone is sent as skipped.
  */
@@ -41,13 +41,20 @@ export function QuestionsStep({ role, questions, locale, sending, failed, onSend
     else next.delete(k);
     return next;
   });
+  // How many parts of each composed question are on screen: the next one appears once the one before is answered,
+  // skipped or marked "Nu se aplică", and stays there even if that answer is taken back.
+  const [reached, setReached] = useState<Record<string, number>>({});
   const of = (k: string): PartAnswer => answers[k] ?? { value: "", via: [], mode: "answer" };
-  const set = (k: string, next: Partial<PartAnswer>) => {
-    if (next.mode && next.mode !== "answer") busyPart(k, false);
-    setAnswers((a) => ({ ...a, [k]: { ...of(k), ...next } }));
-  };
   const textOf = (p: QuestionPart, a: PartAnswer) => withoutOpenBlanks(a.value, p.options).trim();
   const answered = (p: QuestionPart, a: PartAnswer) => a.mode === "na" || (a.mode === "answer" && textOf(p, a) !== "");
+  const settled = (p: QuestionPart, a: PartAnswer) => a.mode !== "answer" || answered(p, a);
+  const set = (q: QuestionV2, i: number, next: Partial<PartAnswer>) => {
+    const k = partKey(q, i);
+    if (next.mode && next.mode !== "answer") busyPart(k, false);
+    const part = { ...of(k), ...next };
+    setAnswers((a) => ({ ...a, [k]: part }));
+    if (i + 1 < q.parts.length && settled(q.parts[i]!, part)) setReached((r) => ((r[q.id] ?? 1) > i + 1 ? r : { ...r, [q.id]: i + 2 }));
+  };
 
   const built = (): WriteAnswer[] => questions.flatMap((q) => q.parts.map((p, i): WriteAnswer => {
     const a = of(partKey(q, i));
@@ -67,7 +74,7 @@ export function QuestionsStep({ role, questions, locale, sending, failed, onSend
         <section key={q.id} className="flow-question" aria-label={q.text}>
           <h3>{q.text}</h3>
           <p className="flow-gain">{t("flow.q.gain", { n: q.gain })}</p>
-          {q.parts.map((p, i) => {
+          {q.parts.slice(0, reached[q.id] ?? 1).map((p, i) => {
             const k = partKey(q, i);
             const a = of(k);
             const asked: Question = { bulletId: p.lineId || q.lineId || "role", text: p.prompt, options: p.options.slice(0, 4), kind: "detail" };
@@ -75,7 +82,7 @@ export function QuestionsStep({ role, questions, locale, sending, failed, onSend
               <div key={k} className="flow-part">
                 {q.parts.length > 1 && <p className="flow-part-prompt">{p.prompt}</p>}
                 {a.mode === "answer" ? (
-                  <AnswerBox question={asked} value={a.value} via={a.via} onChange={(value, via) => set(k, { value, via })}
+                  <AnswerBox question={asked} value={a.value} via={a.via} onChange={(value, via) => set(q, i, { value, via })}
                     locale={locale} label={p.prompt} readOnly={sending} onBusyChange={(busy) => busyPart(k, busy)} />
                 ) : (
                   <p className="fm-fine">{t(a.mode === "skip" ? "flow.q.skipped" : "flow.q.naDone")}</p>
@@ -84,11 +91,11 @@ export function QuestionsStep({ role, questions, locale, sending, failed, onSend
                 <div className="flow-part-foot">
                   {a.mode === "answer" ? (
                     <>
-                      <button type="button" className="fm-ghost" disabled={sending} onClick={() => set(k, { mode: "skip" })}>{t("flow.q.skip")}</button>
-                      {canBeNa(p) && <button type="button" className="fm-ghost" disabled={sending} onClick={() => set(k, { mode: "na" })}>{t("flow.q.na")}</button>}
+                      <button type="button" className="fm-ghost" disabled={sending} onClick={() => set(q, i, { mode: "skip" })}>{t("flow.q.skip")}</button>
+                      {canBeNa(p) && <button type="button" className="fm-ghost" disabled={sending} onClick={() => set(q, i, { mode: "na" })}>{t("flow.q.na")}</button>}
                     </>
                   ) : (
-                    <button type="button" className="fm-ghost" disabled={sending} onClick={() => set(k, { mode: "answer" })}>{t("flow.q.undo")}</button>
+                    <button type="button" className="fm-ghost" disabled={sending} onClick={() => set(q, i, { mode: "answer" })}>{t("flow.q.undo")}</button>
                   )}
                 </div>
               </div>
