@@ -8,7 +8,7 @@ import { Dialog } from "../ui/Dialog.tsx";
 
 type Props = { onTailor(): void; onEnrich(): void; onClose(): void };
 
-/** Before tailoring: an enriched CV goes straight on; otherwise the person chooses to enrich first or tailor anyway. */
+/** Before tailoring: an enriched CV (average role score 80 or more) goes straight on; otherwise the person chooses to enrich first or tailor anyway. */
 export function TailorGate(props: Props) {
   const t = useT();
   const cv = useMyCv();
@@ -29,11 +29,14 @@ export function TailorGate(props: Props) {
 
 function CheckCv({ cv, onTailor, onEnrich, onClose }: Props & { cv: CvContent }) {
   const t = useT();
-  const enriched = cv.enrichedAt !== null;
   const { scores } = useRoleScores({ cv, status: "saved" });
-  useEffect(() => { if (enriched) onTailor(); }, [enriched, onTailor]);
-  if (enriched) return <p role="status">{t("job.gate.checking")}</p>;
   const average = averageScore(new Map(cv.experience.map((role) => [role.id, scores.get(role.id)?.result?.score ?? null])), strengthWeights(cv));
+  // Enriched by its scores, as the dialog itself says: an average of 80 or more counts, whichever way the CV got there
+  // (an enrichment run, an import that was already strong, or edits). An older mark from a finished run still counts.
+  const scoring = cv.experience.some((role) => scores.get(role.id)?.state === "scoring");
+  const enriched = cv.enrichedAt !== null || (!scoring && average !== null && average >= ENRICHED_AT);
+  useEffect(() => { if (enriched) onTailor(); }, [enriched, onTailor]);
+  if (enriched || scoring) return <p role="status">{t("job.gate.checking")}</p>;
   return (
     <>
       <p>{t("job.gate.notEnriched")}</p>
