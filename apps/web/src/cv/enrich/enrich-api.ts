@@ -193,6 +193,11 @@ export function shapeRole(roleId: string, fingerprint: string): Promise<ShapeAns
   return apiFetch("/v1/enrich/shape", { method: "POST", json: { roleId, fingerprint }, schema: ShapeAnswerSchema });
 }
 
+/** Step 2 for a role of an import that is ready but not used yet, so the Roles screen is ready when it is used. */
+export function shapeAhead(importId: string, roleId: string, fingerprint: string): Promise<ShapeAnswer> {
+  return apiFetch("/v1/enrich/shape", { method: "POST", json: { roleId, fingerprint, importId }, schema: ShapeAnswerSchema });
+}
+
 /** Step 3: the role's marks, score and questions (score/16). fresh: ask the AI again instead of the stored result. */
 export function analyzeRole(roleId: string, fingerprint: string, fresh?: boolean): Promise<RoleResult> {
   return apiFetch("/v1/enrich/analyze", { method: "POST", json: { roleId, fingerprint, ...(fresh ? { fresh } : {}) }, schema: RoleResultSchema });

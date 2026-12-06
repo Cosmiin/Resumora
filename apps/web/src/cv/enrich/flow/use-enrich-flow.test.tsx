@@ -5,10 +5,11 @@ import {
 } from "@resumora/shared";
 import { ApiClientError } from "../../../lib/api-error.ts";
 
-const api = vi.hoisted(() => ({ shapeRole: vi.fn(), analyzeRole: vi.fn(), writeRole: vi.fn() }));
+const api = vi.hoisted(() => ({ shapeRole: vi.fn(), shapeAhead: vi.fn(), analyzeRole: vi.fn(), writeRole: vi.fn() }));
 vi.mock("../enrich-api.ts", () => api);
 
 import { useEnrichFlow } from "./useEnrichFlow.ts";
+import { clearShapes, prepareShape } from "./shape-ahead.ts";
 
 const role = (id: string, texts: string[]): Experience => ({
   id, company: "Logis", title: "Coordonator", location: "", startDate: "2020-01", endDate: "2023-12", current: false,
@@ -39,11 +40,36 @@ async function toQuestions(h: ReturnType<typeof mount>) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  clearShapes();
   api.shapeRole.mockResolvedValue({ proposals: [] });
   api.analyzeRole.mockImplementation((roleId: string) => Promise.resolve(result(roleId)));
 });
 
 describe("useEnrichFlow", () => {
+  it("takes the proposals asked ahead after upload, with no new request for that role", async () => {
+    const merge: ShapeProposal = { id: "p1", kind: "merge", lines: ["r1b1", "r1b2"], newLines: ["Am coordonat livrările și stocurile."], reason: "" };
+    api.shapeAhead.mockResolvedValue({ proposals: [merge] });
+    prepareShape("imp-1", "r1", analysisFingerprint(cv.experience[0]!, "ro"));
+    expect(api.shapeAhead).toHaveBeenCalledWith("imp-1", "r1", analysisFingerprint(cv.experience[0]!, "ro"));
+    const h = mount();
+    await waitFor(() => expect(h.result.current.state.proposals.r1).toEqual([merge]));
+    await waitFor(() => expect(h.result.current.state.proposals.r2).toEqual([]));
+    expect(api.shapeRole.mock.calls.map(([id]) => id)).toEqual(["r2"]);
+  });
+
+  it("asks again when the proposals asked ahead failed, or were asked for an older text of the role", async () => {
+    let fail!: (e: unknown) => void;
+    api.shapeAhead.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    prepareShape("imp-1", "r1", analysisFingerprint(cv.experience[0]!, "ro"));
+    api.shapeAhead.mockResolvedValue({ proposals: [] });
+    prepareShape("imp-1", "r2", "an older fingerprint");
+    const h = mount();
+    fail(new ApiClientError(502, "ai_failed", "x"));
+    await waitFor(() => expect(h.result.current.state.proposals.r2).toEqual([]));
+    await waitFor(() => expect(h.result.current.state.proposals.r1).toEqual([]));
+    expect(api.shapeRole.mock.calls.map(([id]) => id).sort()).toEqual(["r1", "r2"]);
+  });
+
   it("asks for each role's proposals with its analysis fingerprint, then applies an accepted merge and analyses every role", async () => {
     const merge: ShapeProposal = { id: "p1", kind: "merge", lines: ["r1b1", "r1b2"], newLines: ["Am coordonat livrările și stocurile."], reason: "" };
     api.shapeRole.mockImplementation((roleId: string) => Promise.resolve({ proposals: roleId === "r1" ? [merge] : [] }));

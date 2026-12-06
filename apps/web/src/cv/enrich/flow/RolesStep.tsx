@@ -64,7 +64,6 @@ export function RolesStep({ cv, roleIds, proposals, dispatch, onContinue }: Prop
             onEnd={(value) => dispatch({ type: "setItemField", list, itemId: role.id, field: "endDate", value })} />}
           {(proposals[role.id] ?? []).map((p) => {
             const on = accepted.has(key(role.id, p));
-            const name = `${role.id}-${p.id}`;
             return (
               <div key={p.id} className="flow-proposal">
                 <p className="flow-label">{t("flow.roles.now")}</p>
@@ -76,9 +75,9 @@ export function RolesStep({ cv, roleIds, proposals, dispatch, onContinue }: Prop
                   {p.newLines.map((text, i) => <li key={i} className="flow-new">{text}</li>)}
                 </ul>
                 {p.reason && <p className="fm-fine">{p.reason}</p>}
-                <div className="flow-choice" role="radiogroup">
-                  <label><input type="radio" name={name} checked={on} onChange={() => toggle(key(role.id, p), true)} /> {t(ACCEPT[p.kind])}</label>
-                  <label><input type="radio" name={name} checked={!on} onChange={() => toggle(key(role.id, p), false)} /> {t("flow.roles.leave")}</label>
+                <div className="flow-choice">
+                  <button type="button" className="flow-choice-btn" aria-pressed={on} onClick={() => toggle(key(role.id, p), true)}>{t(ACCEPT[p.kind])}</button>
+                  <button type="button" className="flow-choice-btn" aria-pressed={!on} onClick={() => toggle(key(role.id, p), false)}>{t("flow.roles.leave")}</button>
                 </div>
                 {!on && (p.kind === "merge" || p.kind === "closest") && <p className="fm-fine">{t("flow.roles.leftMerge")}</p>}
               </div>

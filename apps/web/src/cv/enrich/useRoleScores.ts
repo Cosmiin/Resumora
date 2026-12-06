@@ -4,6 +4,7 @@ import { ApiClientError } from "../../lib/api-error.ts";
 import type { SaveStatus } from "../useAutosave.ts";
 import { getLanguage } from "../../i18n/language.ts";
 import { analyzeAhead, analyzeRole, getScores } from "./enrich-api.ts";
+import { prepareShape } from "./flow/shape-ahead.ts";
 
 /** A stored score is current when it is for this text and its questions are in the language the person uses now. */
 function isCurrent(result: RoleResult | undefined, print: string): result is RoleResult {
@@ -123,6 +124,8 @@ export function useRoleScores({ cv, status, ahead = null, paused = false }: Prop
       // The import may have become the CV while this was on its way: the role is then one of the CV's.
       const { experience: now, aheadItems: coming } = current.current;
       if (now.some((r) => r.id === roleId) || coming.some((r) => r.id === roleId)) setResults((m) => new Map(m).set(roleId, result));
+      // The role's proposals next (the Roles screen), so they are ready when the flow opens after the upload.
+      if (importId) prepareShape(importId, roleId, print);
       setFailed((m) => (m.has(roleId) ? new Map([...m].filter(([k]) => k !== roleId)) : m));
     } catch (err) {
       if (!alive.current) return;

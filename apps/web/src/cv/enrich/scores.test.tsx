@@ -8,6 +8,8 @@ import type { SaveStatus } from "../useAutosave.ts";
 
 const api = vi.hoisted(() => ({ getScores: vi.fn(), analyzeRole: vi.fn(), analyzeAhead: vi.fn() }));
 vi.mock("./enrich-api.ts", () => api);
+const ahead = vi.hoisted(() => ({ prepareShape: vi.fn() }));
+vi.mock("./flow/shape-ahead.ts", () => ahead);
 
 import { useRoleScores } from "./useRoleScores.ts";
 import { RoleItem } from "../edit/sections/RoleItem.tsx";
@@ -246,6 +248,25 @@ describe("useRoleScores", () => {
       expect(api.analyzeAhead).toHaveBeenCalledTimes(2);
       expect(api.analyzeAhead).toHaveBeenLastCalledWith("imp-1", "r2", print(r2));
       expect(api.analyzeRole).not.toHaveBeenCalled();
+    });
+
+    it("asks for each role's proposals as soon as its score is in, so the Roles screen is ready", async () => {
+      const gates: Array<(r: RoleResult) => void> = [];
+      api.analyzeAhead.mockImplementation(() => new Promise<RoleResult>((res) => gates.push(res)));
+      await aheadMount();
+      expect(ahead.prepareShape).not.toHaveBeenCalled();
+      await act(async () => gates[0]!(result(r1, 70)));
+      expect(ahead.prepareShape).toHaveBeenCalledWith("imp-1", "r1", print(r1));
+      await act(async () => gates[1]!(result(r2, 55)));
+      expect(ahead.prepareShape.mock.calls).toEqual([["imp-1", "r1", print(r1)], ["imp-1", "r2", print(r2)]]);
+    });
+
+    it("asks for no proposals when a score ahead fails, nor for the saved CV's roles", async () => {
+      api.analyzeAhead.mockRejectedValue(conflict());
+      await aheadMount();
+      await act(async () => {});
+      expect(api.analyzeAhead).toHaveBeenCalledTimes(2);
+      expect(ahead.prepareShape).not.toHaveBeenCalled();
     });
 
     it("once the import is used, its roles are ready and nothing is asked again", async () => {

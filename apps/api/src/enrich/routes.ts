@@ -117,11 +117,14 @@ export function enrichRoutes(deps: {
   });
 
   // Six-step enrichment (5 Dec 2026), step 2: merges, splits and shortens proposed for one role, checked by the code.
+  // importId: a role of an import that is ready but not used yet, so the Roles screen is ready when the import is used.
   app.post("/shape", async (c) => {
-    const body = ScoreBody.safeParse(await c.req.json().catch(() => null));
+    const body = ScoreBody.extend({ importId: z.uuid().optional() }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) throw new ApiError(400, "invalid_request", "Send a roleId and a fingerprint.");
     const user = c.get("user");
-    return c.json(await shapeRole({ cv: deps.cvRepo(user), model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") }, body.data));
+    const { importId, ...input } = body.data;
+    const cv = importId ? importAsCv(deps.cvRepo(user), deps.importRepo(user), importId) : deps.cvRepo(user);
+    return c.json(await shapeRole({ cv, model: deps.model(user), userId: user.id, questionLanguage: c.get("interfaceLanguage") }, input));
   });
 
   // Step 3: the role's marks, score and questions (score/16), stored like a role score. fresh: ask the model again.
