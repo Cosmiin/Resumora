@@ -72,7 +72,7 @@ export const PROMPTS: PromptEntry[] = [
     checks: "Job schema; a page that is not a job ad is refused." },
   { task: "job_keywords", flow: "job", tier: "base", files: ["jobs/prompts.ts"],
     purpose: "Picks the ad's ATS keywords, most important first, in the ad's own words; runs beside job_extract on the same page text.",
-    checks: "Schema; a term the page text doesn't hold as whole words is dropped, repeats too; tried once more on failure, then the job is saved without keywords." },
+    checks: "Schema; repeats dropped (letter case and spacing aside); tried once more on failure, then the job is saved without keywords." },
 
   // Enrichment
   { task: "enrich_score", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],

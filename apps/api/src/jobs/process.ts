@@ -11,18 +11,15 @@ const KeywordsSchema = z.object({ keywords: z.array(z.string().max(80)).max(30) 
 /** One keyword call is asked again once when it fails (owner, 7 Dec 2026). */
 const KEYWORD_TRIES = 2;
 
-/** Lower case, one space between words: how a keyword is compared with the page and with the other keywords. */
+/** Lower case, one space between words: how two keywords are found to be the same. */
 const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The term stands in the text as whole words ("SQL" is not in "MySQL"; "SOPs" holds "SOP" only with its s). */
-const standsIn = (text: string, term: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(term)}($|[^\\p{L}\\p{N}])`, "u").test(text);
 
 /**
- * The ad's keywords, from the text the model was sent: a term the page doesn't hold is dropped, blanks and repeats
- * (letter case and spacing aside) too, and the model's order is kept. Null when both tries failed.
+ * The ad's keywords: blanks and repeats (letter case and spacing aside) are dropped and the model's order is kept.
+ * Not checked against the page: the model often writes a term in its base form ("picking" for "Pick", "teste automate"
+ * for "testelor automate"), and the trial of 7 Dec 2026 lost good keywords that way. Null when both tries failed.
  */
 async function readKeywords(deps: { model: ModelDeps }, work: JobWork, user: string): Promise<string[] | null> {
-  const page = plain(user);
   for (let attempt = 1; attempt <= KEYWORD_TRIES; attempt++) {
     try {
       const { keywords } = await callModel(deps.model, {
@@ -31,7 +28,7 @@ async function readKeywords(deps: { model: ModelDeps }, work: JobWork, user: str
       const seen = new Set<string>();
       return keywords.map((term) => term.trim()).filter((term) => {
         const key = plain(term);
-        if (!key || seen.has(key) || !standsIn(page, key)) return false;
+        if (!key || seen.has(key)) return false;
         seen.add(key);
         return true;
       });

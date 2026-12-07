@@ -185,16 +185,12 @@ describe("job extraction", () => {
     expect(result.ok && result.extracted.benefits).toEqual([]);
   });
 
-  it("keeps only keywords that stand in the page, once each, in the model's order", async () => {
-    const { model } = fakeModel(extracted, { keywords: ["Power BI", " SQL ", "power bi", "", "Kubernetes", "sops", "Power  BI"] });
+  it("keeps each keyword once, in the model's order, letter case and spacing aside", async () => {
+    // A term in its base form ("picking" for the ad's "Pick") is kept: the trial of 7 Dec 2026 showed the model writes
+    // many good keywords that way, Romanian ones most of all ("teste automate" for "testelor automate").
+    const { model } = fakeModel(extracted, { keywords: ["Power BI", " SQL ", "power bi", "", "picking", "Power  BI"] });
     const result = await processJob({ model }, work);
-    expect(result.ok && result.extracted.keywords).toEqual(["Power BI", "SQL", "sops"]);
-  });
-
-  it("finds a keyword in the JSON-LD the model was sent too", async () => {
-    const { model } = fakeModel(extracted, { keywords: ["Kotlin", "SQL"] });
-    const result = await processJob({ model }, { ...work, jsonLd: { "@type": "JobPosting", skills: "Kotlin" } });
-    expect(result.ok && result.extracted.keywords).toEqual(["Kotlin", "SQL"]);
+    expect(result.ok && result.extracted.keywords).toEqual(["Power BI", "SQL", "picking"]);
   });
 
   it("asks for the keywords once more when the first keyword call fails", async () => {
