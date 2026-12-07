@@ -58,7 +58,7 @@ describe("edit job summary", () => {
     for (const [name, value] of Object.entries({
       "Job title": "Engineer", Company: "Acme", Location: "London", "Work mode": "hybrid", Type: "full_time",
       Seniority: "senior", Summary: "Build useful tools.", Currency: "RON", Per: "month", "Apply by": "2026-12-01",
-      "Requirement 1": "SQL", "Requirement 2": "German", "What you would do": "Build reports", Benefits: "Meal allowance",
+      "Requirement 1": "SQL", "Requirement 2": "German", "What you would do": "Build reports",
     })) expect(screen.getByLabelText(name)).toHaveValue(value);
     expect(screen.getByLabelText("Salary from")).toHaveValue(7000);
     expect(screen.getByLabelText("Salary to")).toHaveValue(9000);
@@ -66,7 +66,6 @@ describe("edit job summary", () => {
     expect(screen.getAllByLabelText("Category").map((select) => (select as HTMLSelectElement).value)).toEqual(["skill", "language"]);
     expect(screen.getByLabelText("Requirement 1")).toHaveAttribute("maxlength", "500");
     expect(screen.getByLabelText("What you would do")).toHaveAccessibleDescription("One per line.");
-    expect(screen.getByLabelText("Benefits")).toHaveAccessibleDescription("One per line.");
     const group = screen.getAllByRole("group", { name: "Must or nice" })[0]!;
     expect(within(group).getByRole("button", { name: "Must" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(within(group).getByRole("button", { name: "Nice" }));
@@ -162,26 +161,25 @@ describe("edit job summary", () => {
     expect(screen.getByRole("button", { name: "+ Add requirement" })).toBeEnabled();
   });
 
-  it("trims text and turns nonblank lines into separate responsibilities and benefits", async () => {
+  it("trims text and turns nonblank lines into separate responsibilities; an older job's benefits go back as they were", async () => {
     renderJob(); await edit();
     change("Job title", "  Lead engineer  "); change("Company", "   "); change("Location", " ");
     change("Summary", "  Build tools  "); change("Apply by", "");
     change("What you would do", "  Build reports  \n\n Test tools \nShip changes\n");
-    change("Benefits", " Lunch \n\n Pension \n");
+    // Benefits are no longer read or edited (7 Dec 2026).
+    expect(screen.queryByLabelText("Benefits")).toBeNull();
     await save();
     expect(patchJob).toHaveBeenCalledWith("one", 1, { ...extracted,
       title: "Lead engineer", company: null, location: null, summary: "Build tools", applyBy: null,
-      responsibilities: ["Build reports", "Test tools", "Ship changes"], benefits: ["Lunch", "Pension"],
+      responsibilities: ["Build reports", "Test tools", "Ship changes"], benefits: ["Meal allowance"],
     });
   });
 
-  it("caps responsibilities at 40 and benefits at 30", async () => {
+  it("caps responsibilities at 40", async () => {
     renderJob(); await edit();
     change("What you would do", Array.from({ length: 41 }, () => "Build").join("\n"));
-    change("Benefits", Array.from({ length: 31 }, () => "Lunch").join("\n"));
     await save();
     expect(vi.mocked(patchJob).mock.calls[0]![2].responsibilities).toHaveLength(40);
-    expect(vi.mocked(patchJob).mock.calls[0]![2].benefits).toHaveLength(30);
   });
 
   it("rejects a blank title without a request", async () => {
@@ -191,7 +189,7 @@ describe("edit job summary", () => {
     expect(screen.getByLabelText("Job title")).toHaveValue("   ");
   });
 
-  it.each(["What you would do", "Benefits"])("rejects long %s lines without truncating or losing edits", async (name) => {
+  it.each(["What you would do"])("rejects long %s lines without truncating or losing edits", async (name) => {
     renderJob(); await edit();
     const value = `First line\n  ${"x".repeat(501)}  \nLast line`;
     change(name, value); change("Company", "Unsaved company"); await save();
@@ -202,8 +200,7 @@ describe("edit job summary", () => {
     expect(screen.getByLabelText(name)).toHaveValue(value);
     expect(screen.getByLabelText("Company")).toHaveValue("Unsaved company");
     change(name, `  ${"x".repeat(500)}  `); await save();
-    const key = name === "Benefits" ? "benefits" : "responsibilities";
-    expect(patchJob).toHaveBeenCalledWith("one", 1, { ...extracted, company: "Unsaved company", [key]: ["x".repeat(500)] });
+    expect(patchJob).toHaveBeenCalledWith("one", 1, { ...extracted, company: "Unsaved company", responsibilities: ["x".repeat(500)] });
     expect(await screen.findByText("Summary edited by you")).toBeInTheDocument();
   });
 

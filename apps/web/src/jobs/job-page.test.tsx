@@ -695,16 +695,17 @@ describe("job page", () => {
     expect(screen.getByText("Summary read by AI. Check it against the ad.")).toBeInTheDocument();
   });
 
-  it("shows the must-haves, the nice-to-haves, then In short, duties, benefits and the counts line, in that order", async () => {
+  it("shows the must-haves, the nice-to-haves, then In short, duties and the counts line, in that order, and no benefits", async () => {
     renderJob(); await ready();
     expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(
-      ["Engineer", "Must-haves", "Nice to have", "About this job", "In short", "What you'll do (1)", "Benefits (1)"]);
+      ["Engineer", "Must-haves", "Nice to have", "About this job", "In short", "What you'll do (1)"]);
     expect(screen.getByText("Build useful tools.")).toBeInTheDocument();
     expect(screen.getAllByText("Strong SQL skills")).toHaveLength(1);
     expect(within(screen.getByRole("list", { name: "Must-haves" })).getAllByRole("listitem").map((line) => line.textContent)).toEqual(["Strong SQL skills"]);
     expect(screen.getByText("German").closest("section")).toContainElement(screen.getByRole("heading", { name: "Nice to have" }));
-    expect(screen.getByText("Meal allowance")).toBeInTheDocument();
-    expect(screen.getByText("Read from the ad: 2 requirements, 1 duty, 1 benefit, salary stated")).toBeInTheDocument();
+    // Benefits are no longer read from the ad (7 Dec 2026); an older job that has some doesn't show them either.
+    expect(screen.queryByText("Meal allowance")).toBeNull();
+    expect(screen.getByText("Read from the ad: 2 requirements, 1 duty, salary stated")).toBeInTheDocument();
     // No score yet: no keywords and no sentence about how much the CV covers.
     expect(screen.queryByRole("heading", { name: "ATS keywords" })).toBeNull();
     expect(screen.queryByText(/must-haves/)).toBeNull();
@@ -748,12 +749,13 @@ describe("job page", () => {
     expect(screen.queryByRole("button", { name: /Show \d+ more/ })).toBeNull();
   });
 
-  it("shows each benefit as a tag and counts several of each", async () => {
+  it("counts several duties and shows no benefits", async () => {
     vi.mocked(getJob).mockResolvedValue({ ...job, extracted: { ...job.extracted!, salary: null,
       responsibilities: ["Build reports", "Run audits"], benefits: ["Meal allowance", "Private medical care"] } });
     renderJob(); await ready();
-    expect(screen.getByText("Meal allowance").closest("ul")).toContainElement(screen.getByText("Private medical care"));
-    expect(screen.getByText("Read from the ad: 2 requirements, 2 duties, 2 benefits, salary not stated")).toBeInTheDocument();
+    expect(screen.queryByText("Private medical care")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Benefits/ })).toBeNull();
+    expect(screen.getByText("Read from the ad: 2 requirements, 2 duties, salary not stated")).toBeInTheDocument();
   });
 
   it("shows missing text, no benefits, an empty requirements list, and user-edited attribution", async () => {
@@ -765,7 +767,7 @@ describe("job page", () => {
     expect(screen.getByText("None listed.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Nice to have" })).toBeNull();
     expect(screen.queryByRole("heading", { name: /Benefits/ })).not.toBeInTheDocument();
-    expect(screen.getByText("Read from the ad: 0 requirements, 1 duty, 0 benefits, salary stated")).toBeInTheDocument();
+    expect(screen.getByText("Read from the ad: 0 requirements, 1 duty, salary stated")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show original ad" }));
     expect(screen.getByText("The original text isn't available for this job.")).toBeInTheDocument();
   });

@@ -18,6 +18,9 @@ const extracted: JobExtraction = {
 };
 const work = { id: "job-a", userId: "user-a", rawText: "Private job page text", jsonLd: null };
 
+/** The task a request was made for (its answer format's name). */
+const taskOf = (init: RequestInit | undefined): string => JSON.parse(String(init?.body)).response_format.json_schema.name;
+
 function setup(answer = extracted) {
   const admin = {
     start: vi.fn<JobAdmin["start"]>().mockResolvedValue(work),
@@ -25,8 +28,9 @@ function setup(answer = extracted) {
     fail: vi.fn<JobAdmin["fail"]>().mockResolvedValue(undefined),
     logCall: vi.fn<JobAdmin["logCall"]>().mockResolvedValue(undefined),
   };
-  const fetch = vi.fn<ModelDeps["fetch"]>().mockImplementation(async () =>
-    new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] })),
+  // The job's keywords have their own call (7 Dec 2026): it answers with none here, as the job reading did before.
+  const fetch = vi.fn<ModelDeps["fetch"]>().mockImplementation(async (_url, init) =>
+    new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(taskOf(init) === "job_keywords" ? { keywords: [] } : answer) } }] })),
   );
   const model: ModelDeps = {
     providers: [{ name: "openrouter", url: "https://model.test/v1", apiKey: "k", model: "m" }],
@@ -60,8 +64,9 @@ async function scoringSetup() {
     ],
     cvSeniority: "unknown",
   };
-  deps.fetch.mockImplementation(async () => {
-    const value = deps.fetch.mock.calls.length === 1 ? job : answer;
+  deps.fetch.mockImplementation(async (_url, init) => {
+    const task = taskOf(init);
+    const value = task === "job_extract" ? job : task === "job_keywords" ? { keywords: [] } : answer;
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) } }] }));
   });
   return { ...deps, admin: jobs.admin, jobs };
@@ -83,8 +88,11 @@ describe("job consumer", () => {
 
   it("leaves the job ready and logs without private text when scoring fails", async () => {
     const deps = await scoringSetup();
-    deps.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(extracted) } }] })));
-    deps.fetch.mockRejectedValue(new Error(work.rawText));
+    deps.fetch.mockImplementation(async (_url, init) => {
+      const task = taskOf(init);
+      if (task === "tailor_score") throw new Error(work.rawText);
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(task === "job_keywords" ? { keywords: [] } : extracted) } }] }));
+    });
     const msg = jobMessage(3);
     await handleJobMessage(deps, msg);
     expect(await deps.jobs.repoFor(work.userId).get(work.id)).toMatchObject({ status: "ready", errorCode: null });
@@ -101,9 +109,11 @@ describe("job consumer", () => {
     vi.spyOn(deps.admin, "start").mockResolvedValue(work);
     const cv = emptyCv();
     deps.baseCvs.set(work.userId, cv);
-    deps.fetch.mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(extracted) } }] })));
+    deps.fetch.mockImplementation(async (_url, init) =>
+      new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(taskOf(init) === "job_keywords" ? { keywords: [] } : extracted) } }] })));
     await handleJobMessage(deps, jobMessage());
-    expect(deps.fetch).toHaveBeenCalledTimes(3);
+    // The first job: reading, keywords and the score; the second: reading and keywords only.
+    expect(deps.fetch).toHaveBeenCalledTimes(5);
     expect([...deps.scores.values()]).toEqual([expect.objectContaining({ score: expect.objectContaining({ total: 50 }) })]);
     expect(await deps.jobs.repoFor(work.userId).get(work.id)).toMatchObject({ status: "ready" });
   });
@@ -115,7 +125,8 @@ describe("job consumer", () => {
     await handleJobMessage(deps, msg);
     expect(await deps.jobs.repoFor(work.userId).get(work.id)).toMatchObject({ status: "ready" });
     expect(deps.scores.size).toBe(0);
-    expect(deps.fetch).toHaveBeenCalledOnce();
+    // The reading and the keywords, no score.
+    expect(deps.fetch.mock.calls.map(([, init]) => taskOf(init))).toEqual(["job_keywords", "job_extract"]);
     expect(deps.log).toHaveBeenCalledWith(expect.objectContaining({ msg: "job score skipped: no base CV", jobId: work.id }));
     expect(msg.ack).toHaveBeenCalledOnce();
   });
@@ -202,7 +213,9 @@ describe("queue dispatch", () => {
       const parsed = new URL(url);
       if (parsed.hostname === "openrouter.ai") {
         expect(new Headers(init.headers).get("authorization")).toBe("Bearer model-key");
-        const answer = modelCalls++ === 0 ? extracted : { labels: [], cvSeniority: "unknown" };
+        modelCalls++;
+        const task = taskOf(init);
+        const answer = task === "job_extract" ? extracted : task === "job_keywords" ? { keywords: [] } : { labels: [], cvSeniority: "unknown" };
         return Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] });
       }
       expect(new Headers(init.headers).get("authorization")).toBe("Bearer service-key");
@@ -243,11 +256,12 @@ describe("queue dispatch", () => {
     expect(Object.fromEntries(scoreReads[0]!.searchParams)).toMatchObject({
       user_id: `eq.${work.userId}`, job_id: `eq.${work.id}`, target: "eq.base", tailored_cv_id: "is.null",
     });
-    expect(modelCalls).toBe(2);
+    // The reading, the keywords and the score.
+    expect(modelCalls).toBe(3);
     expect(msg.ack).toHaveBeenCalledOnce();
     await worker.queue(batch("resumora-jobs", msg), env);
     expect(writes).toHaveLength(1);
-    expect(modelCalls).toBe(2);
+    expect(modelCalls).toBe(3);
   });
 
   function handlers() {

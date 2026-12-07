@@ -40,7 +40,7 @@ export type PromptEntry = {
 
 export const PROMPT_FILES: PromptFile[] = [
   { path: "imports/prompts.ts", version: 2, hash: "9e638915e4b2" },
-  { path: "jobs/prompts.ts", version: 1, hash: "da96203de96b" },
+  { path: "jobs/prompts.ts", version: 2, hash: "6423b5820b04" },
   { path: "enrich/prompts.ts", version: 2, hash: "0b52702674c0" },
   { path: "enrich/item-lines.ts", version: 1, hash: "57adc7ef6c19" },
   { path: "enrich/achievements.ts", version: 1, hash: "cc8d0843cc42" },
@@ -68,8 +68,11 @@ export const PROMPTS: PromptEntry[] = [
     purpose: "Copies the uploaded CV into the app's CV structure, word for word.",
     checks: "CV schema; the copy is compared with the file's own text and what differs becomes a warning the person confirms." },
   { task: "job_extract", flow: "job", tier: "base", files: ["jobs/prompts.ts"],
-    purpose: "Reads a job ad into title, company, requirements (must or nice, with a category), keywords and level.",
+    purpose: "Reads a job ad into title, company, requirements (must or nice, with a category), duties and level. No keywords (own call) and no benefits.",
     checks: "Job schema; a page that is not a job ad is refused." },
+  { task: "job_keywords", flow: "job", tier: "base", files: ["jobs/prompts.ts"],
+    purpose: "Picks the ad's ATS keywords, most important first, in the ad's own words; runs beside job_extract on the same page text.",
+    checks: "Schema; a term the page text doesn't hold as whole words is dropped, repeats too; tried once more on failure, then the job is saved without keywords." },
 
   // Enrichment
   { task: "enrich_score", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
