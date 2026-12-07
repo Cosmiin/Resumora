@@ -24,7 +24,6 @@ export function JobEditForm({ id, version: currentVersion, extracted, onSaved, o
   const [currency, setCurrency] = useState(extracted.salary?.currency ?? "");
   const [period, setPeriod] = useState<NonNullable<JobExtraction["salary"]>["period"]>(extracted.salary?.period ?? null);
   const [responsibilities, setResponsibilities] = useState(extracted.responsibilities.join("\n"));
-  const [benefits, setBenefits] = useState(extracted.benefits.join("\n"));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
 
@@ -35,7 +34,7 @@ export function JobEditForm({ id, version: currentVersion, extracted, onSaved, o
       setError({ code: "title", message: t("edit.job.titleRequired") });
       return;
     }
-    if ([responsibilities, benefits].some((value) => value.split("\n").some((line) => line.trim().length > 500))) {
+    if (responsibilities.split("\n").some((line) => line.trim().length > 500)) {
       setError({ code: "lineTooLong", message: t("edit.job.lineTooLong") });
       return;
     }
@@ -46,7 +45,7 @@ export function JobEditForm({ id, version: currentVersion, extracted, onSaved, o
       title: draft.title.trim(), company: draft.company?.trim() || null, location: draft.location?.trim() || null,
       summary: draft.summary.trim(), applyBy: draft.applyBy || null,
       requirements: draft.requirements.map((row) => ({ ...row, text: row.text.trim() })).filter((row) => row.text),
-      responsibilities: lines(responsibilities, 40), benefits: lines(benefits, 30),
+      responsibilities: lines(responsibilities, 40),
       salary: !salaryMin && !salaryMax && !currency.trim() && !period ? null : {
         min: salaryMin === "" ? null : Number(salaryMin), max: salaryMax === "" ? null : Number(salaryMax),
         currency: currency.trim() || null, period,
@@ -139,11 +138,6 @@ export function JobEditForm({ id, version: currentVersion, extracted, onSaved, o
       <label htmlFor="job-responsibilities">{t("edit.job.responsibilities")}</label>
       <textarea id="job-responsibilities" rows={3} aria-describedby="job-responsibilities-hint" value={responsibilities} onChange={(event) => setResponsibilities(event.target.value)} />
       <p id="job-responsibilities-hint" className="jobs-note">{t("edit.job.onePerLine")}</p>
-    </div>
-    <div className="field">
-      <label htmlFor="job-benefits">{t("edit.job.benefits")}</label>
-      <textarea id="job-benefits" rows={3} aria-describedby="job-benefits-hint" value={benefits} onChange={(event) => setBenefits(event.target.value)} />
-      <p id="job-benefits-hint" className="jobs-note">{t("edit.job.onePerLine")}</p>
     </div>
     {error && <div role="alert" id="job-edit-error" className="jobs-field-error">{error.message}
       {error.code === "version_conflict" && <> <button className="link" type="button" disabled={saving} onClick={() => void reload()}>{t("edit.job.reload")}</button></>}

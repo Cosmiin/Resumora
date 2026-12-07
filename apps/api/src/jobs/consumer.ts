@@ -25,7 +25,7 @@ export async function handleJobMessage(
     const work = await admin.start(id);
     if (!work) return msg.ack();
 
-    const result = await processJob({ model: deps.model }, work);
+    const result = await processJob({ model: deps.model, log: deps.log }, work);
     if (result.ok) {
       await admin.finish(work.id, result.extracted);
       try {
