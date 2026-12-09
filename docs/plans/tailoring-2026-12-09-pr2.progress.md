@@ -200,3 +200,18 @@ open: none. Rulings:
 - Preview with made-up data (a temporary page, moved out before the commit): every new text in Romanian and English;
   "Nu e similar" lowered both numbers (43 → 63 became 40 → 60) and hid the pair; a decision's fresh score replaced
   the match with no "score is old" note.
+
+## Task 12: The trial script — done
+session: project thread · builder: claude
+commit: d29c3b1f (base a94844a0) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings:
+- The main part is `eval/score-trial/run.eval.ts`, outside the brief's new files, instead of a `TRIAL_LIB` switch: only the eval config runs `*.eval.ts`, and it is what loads the keys. `run.ts` is a library with no main part, so loading it calls no model; the test proves it with a network trap set before the import.
+- `pairs.json` also holds keywords for the six fixture ads (none has any), picked by hand from each ad's own lines: a real job gets them from the job reading, and without them today's score would make up its own keywords on every run and the comparison would not be fair.
+- `control.ts` is the live scorer at c71c5db4 copied word for word (reply schema, prompt v2, checks, `fluentEvidence`, `languageLevel` and its helpers, which the shared language rule has since replaced), less what the trial never gives it (earlier labels, kept guesses, a level read before), and without the route's error wrapping so the report shows the cause. It runs on the whole CV, notes included, as today. It reuses the current `asOnCv`, `stripHeader` and `computeMatchScore`, checked unchanged since base apart from the policy name.
+- Size: 443 lines of code against the brief's ~200 (2.2×, tests and README apart): `control.ts` copies about 175 lines verbatim, among them the language rules, which no longer exist in the codebase. Rethought before going on: importing the base from another checkout or using today's shared language rule would not be the live scorer. The new code is about 270 lines (1.35×).
+- The spread bar per pair: the new total moves less over its 5 runs than today's, or neither moves (design 9 says "smaller than today's prompt's on the same pairs"). A pair with fewer than two totals on a side is not compared; its failed calls fail the trial on their own.
+- Quotes outside the view are reported for both scorers; the bar (0) applies to the new one only. A label above missing with no quote counts as outside.
+- The 20 hand pairs (7 same, 6 similar, 7 unrelated) were labelled by the similar check's own definitions before any run; one near-synonym pair (recruiting ↔ hiring) was swapped for a plain translation (feedback de performanță ↔ performance feedback) because "same" means two names for one thing. A test checks every job term stands in its ad line and no term is in the check's prompt.
+- The similar check runs only when there are hand pairs (an empty call would still cost one).
+- Keywords trial fix (outside the files): a keyword decided by code (`by` text or rule) is no longer counted as skipped by the model.
+- Not run: the real trial is a separate step after the whole-branch review, with the calls and cost told first.
