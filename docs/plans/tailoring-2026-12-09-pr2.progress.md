@@ -75,3 +75,27 @@ open: none. Rulings:
 - The review's one low note is kept as designed: a similar label whose `jobTerm` is longer than the keyword it pairs
   ("Tableau Desktop" for "Tableau") falls to missing, since the ad's side of a pair must be written in the ad. The
   real-AI trial will show whether the model writes it so.
+
+## Task 7: The similar check — done
+session: project thread · builder: claude
+commit: 9d70bb67 (base 417535a7) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings:
+- The pairs come from every label that names both terms, not only from labels still "similar": a label carried from an
+  earlier score keeps its pair, so a verdict given since then counts there too. Labels whose pair has no verdict and
+  whose status is not similar do not occur (every pair is checked before its score is kept).
+- The verdicts are applied after the earlier-label check (`earlier()`), which Task 8 replaces with carry and guards.
+- The ad's line of a keyword's pair is the first requirement or duty that names the keyword, else the keyword itself
+  (design 6.4: "the ad's line it comes from").
+- The 120-character limit is applied where the label is made (`fromModel`): a similar label with a longer term is
+  missing and never checked, so no pair the database would refuse is saved. No other limit on the terms (no word count).
+- `withVerdicts` is exported from `similar.ts` besides the brief's four functions, so `scoreMatch` stays short.
+- `eval/keywords/run.eval.ts` reads the score call's own reply (the check answers after it) and parses it with
+  `ScoreLabelsSchema`: the old parse with `MatchLabelSchema` failed on any match/2 answer (no `inferred`, terms may be
+  null), a leftover of Task 6. Its "skipped by the model" list still counts keywords that code decided: left to the
+  trial script of Task 12.
+- `eval/tailor/run.ts` makes one store per pair before score 1, so runs 2 and 3 reuse run 1's verdicts, as one person's
+  scores would; the spread it reports is the score call's own.
+- The call log has no tier, so the test pins the cheap tier through the model name (a strong model is on offer and
+  neither call takes it).
+- The prompt's examples are music and photo software (Cubase, Steinberg Cubase, Logic Pro, Lightroom, Ableton): none is
+  in the trial pairs, and the database's one Base CV and one job contain none of them (counted on 9 Dec).
