@@ -5,6 +5,7 @@ import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import type { CvRepo } from "../src/cv/repo.ts";
 import { memoryJobs } from "../src/jobs/memory-repo.ts";
 import { roleWith } from "../src/enrich/fake-model.ts";
+import { scoreTailored } from "../src/tailor/accept.ts";
 import { fakeModel } from "../src/tailor/fake-model.ts";
 import { memoryTailorDocs, memoryTailorRepo, type MemoryTailorDocs, type MemoryTailorStore } from "../src/tailor/memory-repo.ts";
 
@@ -233,9 +234,10 @@ describe("accept section", () => {
     expect((await cv.get()).content.experience[0]!.notes).toEqual([]);
   });
 
-  it("counts a kept inferred skill in Score 2 and leaves a removed one out", async () => {
+  it("writes a kept inferred skill into the copy and leaves a removed one out; a label the model marks as a guess still counts half", async () => {
     const runId = await start();
-    await accept(runId, "experience");
+    // The Experience step's score misses the requirement, so no earlier label stands for it.
+    await accept(runId, "experience", {}, { ...scoreReply(), labels: scoreReply().labels.map((label) => ({ ...label, status: "missing", evidence: null })) });
     await run(runId, "skills",
       { itemId: "new-skill", field: "name", text: "Payroll software", inferred: true, reason: "Shown in: Team Lead · Acme Payroll" },
       { itemId: "new-skill", field: "name", text: "Tax filing", inferred: true, reason: "Shown in: Team Lead · Acme Payroll" });
@@ -244,8 +246,8 @@ describe("accept section", () => {
     }, scoreReply("Payroll software", true));
     const body = await res.json() as { score: MatchScore };
     expect(tailored().content.technicalSkills.map((s) => s.name)).toEqual(["Excel", "Payroll software"]);
-    // 1 = full credit; an inferred label without a kept item would get 0.5.
-    expect(body.score.parts.requirements).toMatchObject({ points: 1 });
+    // Since 9 Dec 2026 a kept text no longer lifts a guess to full credit: 0.5 is half the requirement's points.
+    expect(body.score.parts.requirements).toMatchObject({ points: 0.5 });
     expect(tailored().review).toMatchObject({ skills: { "new-skill:Payroll software": { kept: true, inferred: true, reason: "Shown in: Team Lead · Acme Payroll" } } });
   });
 
@@ -352,6 +354,66 @@ describe("accept section", () => {
     expect(res.status).toBe(409);
     expect(tailored().version).toBe(1);
     expect(await repo().getScore(jobId, "tailored")).toBeNull();
+  });
+});
+
+describe("Score 2 reads the copy a recruiter gets", () => {
+  const reworded = "Ran payroll for 40 staff in SAP";
+  const missing = () => ({ ...scoreReply(), labels: scoreReply().labels.map((label) => ({ ...label, status: "missing", evidence: null })) });
+  const quoting = (evidence: string): MatchScore => ({
+    policy: "match/1", total: 100, band: "excellent", capped: false, requirementTexts: [job.requirements[0]!.text],
+    parts: { requirements: null, keywords: null, seniority: null, langEdu: null },
+    labels: [{ ref: "r0", kind: "requirement", status: "met", evidence, inferred: false }],
+  });
+  /** The copy with its first line reworded by an AI guess the person kept, and confirmed (`reviewed`) or not. */
+  async function guessed(reviewed: boolean) {
+    await start();
+    const doc = tailored();
+    const content = structuredClone(doc.content);
+    content.experience[0]!.bullets[0]!.text = reworded;
+    const review = { experience: { [first.id]: { kept: true, inferred: true, reviewed, text: reworded } } };
+    expect(await repo().saveTailoredCv(doc.id, doc.version, { content, review, score: null })).toBe("ok");
+    return (await repo().readTailoredCv(doc.id))!;
+  }
+  const sentLines = () => (JSON.parse((model.requests.at(-1)!.messages as { content: string }[])[1]!.content) as { cv: CvContent })
+    .cv.experience[0]!.bullets.map((line) => line.text);
+
+  it.each([[false, first.text], [true, reworded]])("sends an AI rewording only once the person confirmed it (confirmed=%s)", async (reviewed, wording) => {
+    const copy = await guessed(reviewed);
+    replies.push(scoreReply(wording));
+    await scoreTailored({ model: model.deps, tailor: repo() }, { userId: "user-a", cv: copy, job });
+    expect(sentLines()).toEqual([wording, second.text]);
+  });
+
+  it("counts a label the model marks as a guess for half, even when its quote is in a kept, unconfirmed text", async () => {
+    const copy = await guessed(false);
+    replies.push(scoreReply(first.text, true));
+    const score = await scoreTailored({ model: model.deps, tailor: repo() }, { userId: "user-a", cv: copy, job });
+    expect(score.labels.find((label) => label.ref === "r0")).toMatchObject({ status: "met", inferred: true, evidence: first.text });
+    expect(score.parts.requirements).toMatchObject({ points: 0.5 });
+  });
+
+  it("leaves out a change that drops the only visible line with a quoted part, even when a note on the role still has those words", async () => {
+    const note = { id: "n1", question: "What did you run?", answer: first.text, via: ["type" as const], askedAt: "2026-12-01T10:00:00.000Z" };
+    await cv.save({ ...base, experience: [{ ...role, notes: [note] }] }, 1);
+    const runId = await start();
+    await repo().saveScore(jobId, "tailored", tailored().id, quoting(first.text));
+    await run(runId, "experience", reword(first.id, "Managed payroll records"));
+    expect((await accept(runId, "experience", { decisions: [{ itemId: first.id, keep: true }] }, missing())).status).toBe(200);
+    expect(tailored().content.experience[0]!.bullets.map((line) => line.text)).toEqual([first.text, second.text]);
+    expect(tailored().review).toMatchObject({ experience: { [first.id]: { kept: false } } });
+  });
+
+  it("keeps a change to a line past a role's four, which the recruiter never gets", async () => {
+    const lines = roleWith(["Filed taxes", "Checked invoices", "Booked travel", "Ordered supplies", "Kept the audit files"], { title: "Team Lead" });
+    const fifth = lines.bullets[4]!;
+    await cv.save({ ...base, experience: [lines] }, 1);
+    const runId = await start();
+    await repo().saveScore(jobId, "tailored", tailored().id, quoting(fifth.text));
+    await run(runId, "experience", reword(fifth.id, "Kept the files"));
+    expect((await accept(runId, "experience", { decisions: [{ itemId: fifth.id, keep: true }] }, missing())).status).toBe(200);
+    expect(tailored().content.experience[0]!.bullets[4]!.text).toBe("Kept the files");
+    expect(tailored().review).toMatchObject({ experience: { [fifth.id]: { kept: true } } });
   });
 });
 

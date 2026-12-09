@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { computeMatchScore, JobExtractionSchema, labelWorth, MatchLabelSchema, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type Seniority } from "@resumora/shared";
+import {
+  computeMatchScore, JobExtractionSchema, labelWorth, MatchLabelSchema, visibleTexts, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type Seniority,
+} from "@resumora/shared";
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import { ApiError } from "../errors.ts";
 import { asOnCv, languageLevel } from "./evidence.ts";
@@ -9,18 +11,6 @@ import { stripHeader } from "./strip-header.ts";
 /** What the model may answer: three statuses. "similar" is the similar check's verdict, never the model's. */
 const ModelLabelSchema = MatchLabelSchema.extend({ status: z.enum(["met", "partial", "missing"]) });
 const ScoreLabelsSchema = z.object({ labels: z.array(ModelLabelSchema), cvSeniority: JobExtractionSchema.shape.seniority });
-
-function cvText(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (value && typeof value === "object") {
-    return Object.entries(value)
-      .filter(([key]) => !["layout", "schemaVersion", "locale", "id", "enrichedAt"].includes(key) && !key.endsWith("Id"))
-      .flatMap(([, entry]) => cvText(entry));
-  }
-  return [];
-}
-/** The CV's text values as the score reads them: evidence must be quoted from one of these. */
-export const scoredTexts = (cv: CvContent): string[] => cvText(stripHeader(cv).cv);
 
 const FLUENT_NEED = /\b(fluent|advanced)\b/i;
 const FLUENT_LEVEL = /\b(c1|c2|native|fluent|advanced)\b/i;
@@ -44,15 +34,15 @@ function fluentEvidence(requirement: string, languages: CvContent["languages"]):
 export async function scoreMatch(
   deps: { model: ModelDeps },
   /**
-   * keptInferredTexts: texts of inferred items the user kept; an inferred label quoting one counts in full.
-   * previous: labels of earlier scores of the same career (the Base CV's, the copy's own); one still quoted on this CV
-   * stands against a weaker new label. seniority: the person's level as an earlier score read it; given, it is not
-   * judged again (the model's own reading of the same career moves from call to call).
+   * view: the CV as a recruiter gets it for this job (`recruiterView`); the model reads it and every quote must stand in
+   * one of its visible texts, so a note, a fact or a line past a role's four never counts. A label the model marks as a
+   * guess counts half, whatever it quotes. previous: labels of earlier scores of the same career (the Base CV's, the
+   * copy's own); one still quoted on this view stands against a weaker new label. seniority: the person's level as an
+   * earlier score read it; given, it is not judged again (the model's own reading of the same career moves from call to call).
    */
-  input: { userId: string; cv: CvContent; job: JobExtraction; keptInferred: Set<string>; keptInferredTexts?: string[]; previous?: MatchLabel[];
-    seniority?: Seniority | null },
+  input: { userId: string; view: CvContent; job: JobExtraction; previous?: MatchLabel[]; seniority?: Seniority | null },
 ): Promise<MatchScore> {
-  const { cv } = stripHeader(input.cv);
+  const { cv } = stripHeader(input.view);
   try {
     const { labels: reply, cvSeniority } = await callModel(deps.model, {
       userId: input.userId,
@@ -91,7 +81,7 @@ export async function scoreMatch(
       if (!refs.has(key)) labels.push({ ref, kind: "keyword", status: "missing", evidence: null, inferred: false });
     }
 
-    const text = cvText(cv);
+    const text = visibleTexts(cv);
     // One requirement can need several CV values ("English and Romanian"): each " | " part must be quoted from the CV.
     const parts = (evidence: string) => evidence.split(" | ").map((part) => part.trim());
     const quoted = (evidence: string) => parts(evidence).every((part) => part && text.some((value) => value.includes(part)));
@@ -116,11 +106,7 @@ export async function scoreMatch(
         .sort((a, b) => labelWorth(b) - labelWorth(a))[0];
       return previous && labelWorth(previous) > labelWorth(label) ? { ...previous, ref: label.ref } : label;
     });
-    const kept = new Set(input.keptInferred);
-    for (const label of checked) {
-      if (label.inferred && label.evidence && parts(label.evidence).some((part) => input.keptInferredTexts?.some((t) => t.includes(part)))) kept.add(label.ref);
-    }
-    return computeMatchScore({ job: input.job, labels: checked, cvSeniority: input.seniority ?? cvSeniority, keptInferred: kept });
+    return computeMatchScore({ job: input.job, labels: checked, cvSeniority: input.seniority ?? cvSeniority, keptInferred: new Set() });
   } catch {
     throw new ApiError(502, "ai_failed", "The AI could not score this CV. Try again.");
   }

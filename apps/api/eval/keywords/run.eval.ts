@@ -6,12 +6,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { MatchLabelSchema, type MatchLabel, type MatchScore } from "@resumora/shared";
+import { MatchLabelSchema, recruiterView, visibleTexts, type MatchLabel, type MatchScore } from "@resumora/shared";
 import type { AiCallLog, ModelDeps } from "../../src/ai/call-model.ts";
 import { processJob } from "../../src/jobs/process.ts";
 import { jobKeywordsPrompt } from "../../src/jobs/prompts.ts";
 import type { JobWork } from "../../src/jobs/repo.ts";
-import { scoreMatch, scoredTexts } from "../../src/tailor/score.ts";
+import { scoreMatch } from "../../src/tailor/score.ts";
 import { loadPairs, type Pair } from "../tailor/run.ts";
 import { evalProviders, PRICES } from "../providers.ts";
 
@@ -130,7 +130,7 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   const scoreReplies: Reply[] = [];
   let score: MatchScore;
   try {
-    score = await scoreMatch({ model: model(scoreReplies) }, { userId: "eval", cv: pair.cv, job, keptInferred: new Set() });
+    score = await scoreMatch({ model: model(scoreReplies) }, { userId: "eval", view: recruiterView(pair.cv, { job }), job });
   } catch (cause) {
     row.problems.push(`score failed: ${(cause as Error).message}`);
     return row;
@@ -160,7 +160,7 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   const requirementLabels = score.labels.filter((label) => label.kind === "requirement");
   if (requirementLabels.length !== job.requirements.length) row.problems.push(`${requirementLabels.length} requirement labels for ${job.requirements.length} requirements`);
   if (row.skippedByModel.length > 0) row.problems.push(`the score skipped ${row.skippedByModel.length} keyword(s): ${row.skippedByModel.join(", ")}`);
-  const texts = scoredTexts(pair.cv);
+  const texts = visibleTexts(recruiterView(pair.cv, { job }));
   for (const label of score.labels) {
     if (label.status === "missing" || !label.evidence) continue;
     const parts = label.evidence.split(" | ").map((part) => part.trim());

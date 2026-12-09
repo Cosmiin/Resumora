@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { sameSkill } from "../skill-name.ts";
 import {
-  applyGuesses, CvContentSchema, findScored, isLightTailorSection, isRoleSection, MAX_ITEMS, MAX_LONG_TEXT, MAX_TEXT, NoteSchema, newId, scoredItems, stepOrder, withoutHidden,
-  type CvContent, type Job, type JobExtraction, type MatchLabel, type MatchScore, type Note, type Proposal, type SectionKey, type TailoredCv, type TailorRun, type TailorSection,
+  applyGuesses, CvContentSchema, findScored, isLightTailorSection, isRoleSection, MAX_ITEMS, MAX_LONG_TEXT, MAX_TEXT, NoteSchema, newId, recruiterView, scoredItems,
+  stepOrder, visibleTexts, type CvContent, type Job, type JobExtraction, type MatchLabel, type MatchScore, type Note, type Proposal, type SectionKey, type TailoredCv, type TailorRun, type TailorSection,
 } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
@@ -10,7 +10,7 @@ import { ApiError } from "../errors.ts";
 import type { JobRepo } from "../jobs/repo.ts";
 import { newestRole } from "./questions.ts";
 import type { Review, TailorRepo } from "./repo.ts";
-import { scoreMatch, scoredTexts } from "./score.ts";
+import { scoreMatch } from "./score.ts";
 import { currentRole, lightList, NEW_BULLET, sectionItems } from "./section-pass.ts";
 import { jobNotFound } from "./start.ts";
 
@@ -112,23 +112,23 @@ async function previousLabels(
 }
 
 /**
- * Score 2 for a tailored CV as it stands: its kept guesses count as such, and the earlier labels (the copy's own and
- * the Base CV's) keep the result steady while their words are still on it. The person's level is the one the Base
- * score read: tailoring changes the wording, not the career. `base`: the job's Base score when the caller holds it.
+ * Score 2 for a tailored CV as a recruiter gets it: an AI change nobody confirmed reads in the Base wording, and the
+ * earlier labels (the copy's own and the Base CV's) keep the result steady while their words are still on it. The
+ * person's level is the one the Base score read: tailoring changes the wording, not the career. `base`: the job's Base
+ * score when the caller holds it.
  */
 export async function scoreTailored(
   deps: { model: ModelDeps; tailor: TailorRepo },
-  input: { userId: string; cv: { id: string; jobId: string; content: CvContent; review: Review | null; score: MatchScore | null }; job: JobExtraction;
-    base?: MatchScore | null },
+  input: {
+    userId: string; job: JobExtraction; base?: MatchScore | null;
+    cv: { id: string; jobId: string; content: CvContent; review: Review | null; score: MatchScore | null; baseSnapshot: CvContent };
+  },
 ): Promise<MatchScore> {
   const { cv, job } = input;
   const base = input.base === undefined ? await deps.tailor.getScore(cv.jobId, "base") : input.base;
   const own = cv.score ?? await deps.tailor.getScore(cv.jobId, "tailored", cv.id);
-  const keptInferredTexts = Object.values(cv.review ?? {}).flatMap((items) => Object.values(items as Record<string, ItemReview>))
-    .filter((item) => item.inferred && item.kept).map((item) => item.text);
   return scoreMatch({ model: deps.model }, {
-    // Items hidden for this job are not on the CV the recruiter sees, so they do not count.
-    userId: input.userId, cv: withoutHidden(cv.content), job, keptInferred: new Set(), keptInferredTexts,
+    userId: input.userId, view: recruiterView(cv.content, { job, review: cv.review, baseSnapshot: cv.baseSnapshot }), job,
     previous: [...comparable(own, job), ...comparable(base, job)], seniority: base?.cvSeniority ?? own?.cvSeniority,
   });
 }
@@ -136,14 +136,17 @@ export async function scoreTailored(
 /**
  * The kept changes that take away words a requirement or keyword was met with before this step (26 Nov: a reworded
  * line lost "shared change documentation", the only evidence for "knowledge management", and the score fell 82 → 80).
- * Each change is tried alone on the step's starting CV: one that leaves fewer lines quoting an evidence part is dropped.
+ * Each change is tried alone on the step's starting CV: one that leaves fewer texts a recruiter gets quoting an evidence
+ * part is dropped (a note or a line past a role's four does not count, as in the score).
  */
-function evidenceDropped(labels: MatchLabel[] | undefined, start: CvContent, kept: { key: string; applied: Proposal }[], section: TailorSection): Set<string> {
+function evidenceDropped(
+  labels: MatchLabel[] | undefined, start: CvContent, kept: { key: string; applied: Proposal }[], section: TailorSection, job: JobExtraction,
+): Set<string> {
   const parts = [...new Set((labels ?? []).filter((label) => label.status !== "missing" && !label.inferred && label.evidence)
     .flatMap((label) => label.evidence!.split(" | ").map((part) => part.trim())).filter(Boolean))];
   if (parts.length === 0) return new Set();
   const count = (cv: CvContent) => {
-    const texts = scoredTexts(withoutHidden(cv));
+    const texts = visibleTexts(recruiterView(cv, { job }));
     return parts.map((part) => texts.filter((text) => text.includes(part)).length);
   };
   const before = count(start);
@@ -176,7 +179,7 @@ export async function acceptSection(
     run, job: input.job.extracted, section, roleId, body, doc, proposals: run.proposals ?? [], fromBase: !!input.redo,
   });
   const score = await scoreTailored(deps, {
-    userId: input.userId, cv: { id: doc.id, jobId: run.jobId, content, review, score: doc.score }, job: input.job.extracted,
+    userId: input.userId, cv: { id: doc.id, jobId: run.jobId, content, review, score: doc.score, baseSnapshot: doc.baseSnapshot }, job: input.job.extracted,
   });
   if (await deps.tailor.saveTailoredCv(doc.id, doc.version, { content, review, score }) === "conflict") {
     throw new ApiError(409, "version_conflict", "This tailored CV was saved somewhere else first.");
@@ -291,7 +294,7 @@ export async function mergeStep(
   // A step must not end below where it started: a change that drops met evidence is left out, and its line keeps the
   // wording it had (shown as not kept).
   const dropped = evidenceDropped(await previousLabels(deps, { id: doc.id, jobId: run.jobId, score: doc.score }, input.job),
-    structuredClone(content), kept, section);
+    structuredClone(content), kept, section, input.job);
   for (const { key, applied } of kept) {
     if (dropped.has(key)) {
       // The line's summary guesses went with it.

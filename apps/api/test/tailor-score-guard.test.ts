@@ -184,3 +184,16 @@ describe("a match that ends lower is never silent", () => {
     expect(questionCalls()).toBe(0);
   });
 });
+
+describe("every score reads the CV a recruiter gets", () => {
+  it("the job page's score never quotes a note: a note asking about Jira does not meet the keyword Jira", async () => {
+    const note = { id: "n1", question: "Have you used Jira?", answer: "Not yet.", via: ["type" as const], askedAt: "2026-12-01T10:00:00.000Z" };
+    await cv.save({ ...base, experience: [{ ...newer, notes: [note] }, older] }, 1);
+    const current = (await jobs.repoFor("user-a").get(jobId))!;
+    await jobs.repoFor("user-a").patch(jobId, current.version, { ...job, keywords: [...job.keywords!, "Jira"] });
+    replies = [{ labels: [...baseLabels, label("k:Jira", "met", "Have you used Jira?")], cvSeniority: "senior" }];
+    expect((await post(`/v1/jobs/${jobId}/score`)).status).toBe(200);
+    expect((await repo().getScore(jobId, "base"))!.labels.find((item) => item.ref === "k:Jira")).toMatchObject({ status: "missing", evidence: null });
+    expect(JSON.stringify(model.requests)).not.toContain("Have you used Jira?");
+  });
+});

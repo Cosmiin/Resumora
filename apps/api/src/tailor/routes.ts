@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { AnswerSchema, stepOf, SteeringSchema, TailorLanguageSchema, TailorSectionSchema } from "@resumora/shared";
+import { AnswerSchema, recruiterView, stepOf, SteeringSchema, TailorLanguageSchema, TailorSectionSchema } from "@resumora/shared";
 import type { CvContent, Preferences } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { AppEnv } from "../app.ts";
@@ -54,7 +54,7 @@ export function tailorRoutes(deps: {
       try {
         const extracted = (await deps.jobsFor(c).get(id))?.extracted;
         if (!extracted) return null;
-        const score = await scoreMatch({ model: deps.modelFor(c) }, { userId: c.get("user").id, cv: base, job: extracted, keptInferred: new Set() });
+        const score = await scoreMatch({ model: deps.modelFor(c) }, { userId: c.get("user").id, view: recruiterView(base, { job: extracted }), job: extracted });
         await tailor.saveScore(id, "base", null, score);
         return score;
       } catch (cause) {

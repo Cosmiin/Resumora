@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { CreateJobBodySchema, JobListQuerySchema, JobPatchBodySchema, findJobPosting, normalizeJobUrl } from "@resumora/shared";
+import { CreateJobBodySchema, JobListQuerySchema, JobPatchBodySchema, findJobPosting, normalizeJobUrl, recruiterView } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
 import { jobScore, type TailorRepo } from "../tailor/repo.ts";
@@ -105,7 +105,7 @@ export function jobRoutes(deps: {
     const tailor = deps.tailorRepoFor(c);
     if (!(await tailor.getScore(id, "base"))) {
       const base = await scoreMatch({ model: deps.modelFor(c) }, {
-        userId: c.get("user").id, cv: (await deps.cvFor(c).get()).content, job: job.extracted, keptInferred: new Set(),
+        userId: c.get("user").id, view: recruiterView((await deps.cvFor(c).get()).content, { job: job.extracted }), job: job.extracted,
       });
       await tailor.saveScore(id, "base", null, base);
     }

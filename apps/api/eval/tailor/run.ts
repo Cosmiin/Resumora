@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  bulletIssues, CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, stepOrder, TailorLanguageSchema,
+  bulletIssues, CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, recruiterView, stepOrder, TailorLanguageSchema,
   type CvContent, type JobExtraction, type MatchScore, type TailorRun,
 } from "@resumora/shared";
 import type { AiCallLog, ModelDeps, Provider } from "../../src/ai/call-model.ts";
@@ -151,7 +151,7 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
   let first: MatchScore | null = null;
   for (let i = 0; i < 3; i++) {
     try {
-      const score = await scoreMatch({ model: model(i === 0 ? runCalls : stabilityCalls) }, { userId, cv: pair.cv, job: pair.job, keptInferred: new Set() });
+      const score = await scoreMatch({ model: model(i === 0 ? runCalls : stabilityCalls) }, { userId, view: recruiterView(pair.cv, { job: pair.job }), job: pair.job });
       first ??= score;
       row.score1.push(score.total);
     } catch (cause) {

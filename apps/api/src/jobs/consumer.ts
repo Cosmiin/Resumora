@@ -1,4 +1,4 @@
-import type { CvContent, MatchScore } from "@resumora/shared";
+import { recruiterView, type CvContent, type MatchScore } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { LogFn } from "../errors.ts";
 import { scoreMatch } from "../tailor/score.ts";
@@ -37,7 +37,7 @@ export async function handleJobMessage(
           const cv = await deps.baseCv(work.userId);
           if (cv) {
             const score = await scoreMatch({ model: deps.model }, {
-              userId: work.userId, cv, job: result.extracted, keptInferred: new Set(),
+              userId: work.userId, view: recruiterView(cv, { job: result.extracted }), job: result.extracted,
             });
             await scores.saveScore(work.id, score);
           } else {

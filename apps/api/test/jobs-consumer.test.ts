@@ -4,6 +4,7 @@ import type { ModelDeps } from "../src/ai/call-model.ts";
 import worker, { dispatchBatch } from "../src/index.ts";
 import type { Env } from "../src/env.ts";
 import type { ImportMessage } from "../src/imports/repo.ts";
+import { roleWith } from "../src/enrich/fake-model.ts";
 import { handleJobMessage } from "../src/jobs/consumer.ts";
 import type { JobAdmin, JobMessage } from "../src/jobs/repo.ts";
 
@@ -84,6 +85,27 @@ describe("job consumer", () => {
     })]);
     expect(msg.ack).toHaveBeenCalledOnce();
     expect(msg.retry).not.toHaveBeenCalled();
+  });
+
+  it("scores the Base CV as a recruiter gets it: no note, fact, unclear skill, role description or hidden course, four lines of a role", async () => {
+    const deps = await scoringSetup();
+    const lines = ["Planned the release calendar", "Wrote the onboarding guide", "Ran the weekly demo", "Kept the backlog tidy",
+      "Organised the team offsite", "Answered support tickets"];
+    const cv = deps.baseCvs.get(work.userId)!;
+    cv.experience = [roleWith(lines, {
+      description: "Owned the roadmap for the payments team",
+      notes: [{ id: "n1", question: "Have you used Jira?", answer: "Yes, for sprint boards.", via: ["type"], askedAt: "2026-12-01T10:00:00.000Z" }],
+      facts: { items: ["Led the Jira migration"], fromNotes: "n1", updatedAt: "2026-12-01T10:00:00.000Z" },
+    })];
+    cv.unclearSkills = [{ id: "u1", name: "Synergy wrangling" }];
+    cv.courses = [{ id: "c1", name: "Advanced Kubernetes course", provider: "Cloud School", date: "2024", hidden: true }];
+    await handleJobMessage(deps, jobMessage());
+    const [, init] = deps.fetch.mock.calls.find(([, call]) => taskOf(call) === "tailor_score")!;
+    const sent = (JSON.parse(String(init!.body)).messages as { role: string; content: string }[]).find((message) => message.role === "user")!.content;
+    for (const text of ["Have you used Jira?", "Yes, for sprint boards.", "Led the Jira migration", "Synergy wrangling", "Owned the roadmap", "Advanced Kubernetes course"]) {
+      expect(sent).not.toContain(text);
+    }
+    expect((JSON.parse(sent) as { cv: CvContent }).cv.experience[0]!.bullets.map((line) => line.text)).toEqual(lines.slice(0, 4));
   });
 
   it("leaves the job ready and logs without private text when scoring fails", async () => {

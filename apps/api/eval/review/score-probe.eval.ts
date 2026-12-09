@@ -6,11 +6,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { JobExtractionSchema, MatchLabelSchema } from "@resumora/shared";
+import { JobExtractionSchema, MatchLabelSchema, recruiterView, visibleTexts } from "@resumora/shared";
 import { callModel, type AiCallLog } from "../../src/ai/call-model.ts";
 import { evalProviders } from "../providers.ts";
 import { scoreSystemPrompt, scoreUserMessage } from "../../src/tailor/score-prompts.ts";
-import { scoredTexts } from "../../src/tailor/score.ts";
 import { stripHeader } from "../../src/tailor/strip-header.ts";
 import { reviewPairs } from "./pairs.ts";
 
@@ -25,8 +24,10 @@ it.skipIf(!env("EVAL_PROBE"))("writes the score model's own labels next to the q
   const out: string[] = [];
   for (const pair of picked) {
     const calls: AiCallLog[] = [];
-    const cv = stripHeader(pair!.cv).cv;
-    const texts = scoredTexts(pair!.cv);
+    // As scoreMatch reads it: the CV a recruiter gets for this job.
+    const view = recruiterView(pair!.cv, { job: pair!.job });
+    const cv = stripHeader(view).cv;
+    const texts = visibleTexts(view);
     out.push(`# ${pair!.id}`, "");
     try {
       const reply = await callModel({ providers, fetch, logCall: async (entry) => void calls.push(entry) }, {
