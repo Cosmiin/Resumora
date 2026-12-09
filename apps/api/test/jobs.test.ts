@@ -23,6 +23,8 @@ const extracted: JobExtraction = {
   employmentType: "full_time", seniority: "mid", salary: null, summary: "Build useful tools.",
   responsibilities: [], requirements: [], benefits: [], applyBy: null, isJobPosting: true,
 };
+/** The job with a keyword its empty CVs lack, so a score asks the model (a job that asks nothing is scored by code alone). */
+const toAsk: JobExtraction = { ...extracted, keywords: ["Kubernetes"] };
 let clock: Date;
 let store: ReturnType<typeof memoryJobs>;
 let sent: JobMessage[];
@@ -103,7 +105,7 @@ describe("the score of one tailored copy", () => {
   /** A ready job with an English copy (saved first, score 84) and a Romanian one (saved last, no score yet). */
   async function twoCopies(token = "token-a", url = body.url) {
     const jobId = await create({ ...body, url }, token);
-    await store.admin.finish(jobId, extracted);
+    await store.admin.finish(jobId, toAsk);
     const repo = tailor(USERS[token]);
     const en = await repo.createTailoredCv({
       jobId, language: "en", content: emptyCv("en"), baseSnapshotAt: clock.toISOString(), tone: "neutral", instruction: null, steering: {},
@@ -347,12 +349,12 @@ describe("job endpoints", () => {
     const score1 = (jobId: string, token = "token-a") => app.request(`/v1/jobs/${jobId}/score`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
     const id = await create();
     await error(await score1(id), 409, "job_not_ready");
-    await store.admin.finish(id, extracted);
+    await store.admin.finish(id, toAsk);
     await error(await score1(id, "token-b"), 404, "not_found");
     const res = await score1(id);
     expect(res.status).toBe(200);
     const body = await res.json() as { base: MatchScore; tailored: null };
-    expect(body).toMatchObject({ base: { policy: "match/1" }, tailored: null, tailoredCvId: null, stale: false, hasTailoredCv: false });
+    expect(body).toMatchObject({ base: { policy: "match/2" }, tailored: null, tailoredCvId: null, stale: false, hasTailoredCv: false });
     expect(await memoryTailorRepo("user-a", scores).getScore(id, "base")).toEqual(body.base);
     expect(model.logged.map((call) => call.task)).toEqual(["tailor_score"]);
     expect((await score1(id)).status).toBe(200);
@@ -365,7 +367,7 @@ describe("job endpoints", () => {
     await cv.save(emptyCv("en"), 0);
     app = createApp({ ...deps, cvRepo: () => cv, model: () => model.deps });
     const id = await create();
-    await store.admin.finish(id, extracted);
+    await store.admin.finish(id, toAsk);
     await error(await app.request(`/v1/jobs/${id}/score`, { method: "POST", headers: { authorization: "Bearer token-a" } }), 502, "ai_failed");
     expect(await memoryTailorRepo("user-a", scores).getScore(id, "base")).toBeNull();
   });

@@ -55,6 +55,10 @@ describe("keywordInsights", () => {
   it("without a Base score nothing counts as added", () => {
     expect(keywordInsights(null, final, cv).some((item) => item.added)).toBe(false);
   });
+
+  it("adds nothing across policies: a match/1 Base score is not compared with a match/2 final one", () => {
+    expect(keywordInsights({ ...base, policy: "match/1" }, final, cv).map((item) => item.added)).toEqual([false, false, false, false]);
+  });
 });
 
 describe("raiseSteps", () => {

@@ -39,9 +39,13 @@ export type KeywordInsight = {
 
 const keywordOf = (ref: string) => ref.slice(2).trim();
 
-/** The ad's keywords in the ad's order: how the CV stands on each, where it shows it, and whether tailoring added it. */
+/**
+ * The ad's keywords in the ad's order: how the CV stands on each, where it shows it, and whether tailoring added it.
+ * Nothing counts as added when the Base score was worked out by another policy: the two are not compared.
+ */
 export function keywordInsights(base: MatchScore | null, final: MatchScore, cv: CvContent): KeywordInsight[] {
-  const before = new Map((base?.labels ?? []).filter((label) => label.kind === "keyword").map((label) => [keywordOf(label.ref).toLowerCase(), label]));
+  const comparable = base?.policy === final.policy ? base.labels : [];
+  const before = new Map(comparable.filter((label) => label.kind === "keyword").map((label) => [keywordOf(label.ref).toLowerCase(), label]));
   return final.labels.filter((label) => label.kind === "keyword" && keywordOf(label.ref)).map((label) => {
     const worth = labelWorth(label);
     const old = before.get(keywordOf(label.ref).toLowerCase());

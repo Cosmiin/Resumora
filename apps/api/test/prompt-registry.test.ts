@@ -74,7 +74,7 @@ describe("the list of prompts", () => {
   });
 
   it("gives a report the versions it ran", () => {
-    expect(promptVersions()["tailor/score-prompts.ts"]).toBeGreaterThanOrEqual(2);
+    expect(promptVersions()["tailor/score-prompts.ts"]).toBeGreaterThanOrEqual(3);
     expect(Object.keys(promptVersions())).toHaveLength(PROMPT_FILES.length);
   });
 });

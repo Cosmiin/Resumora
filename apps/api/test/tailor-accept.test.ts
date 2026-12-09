@@ -13,7 +13,7 @@ const job: JobExtraction = {
   title: "Payroll Lead", company: "Beta", location: null, workMode: "remote", employmentType: "full_time",
   seniority: "mid", salary: null, isJobPosting: true, applyBy: null, benefits: [],
   summary: "We are looking for a payroll lead who will run the team and work with our clients.",
-  requirements: [{ text: "Payroll accuracy", kind: "must", category: "skill" }], responsibilities: ["Run payroll"],
+  requirements: [{ text: "Payroll accuracy", kind: "must", category: "skill" }], responsibilities: ["Run payroll"], keywords: ["Payroll"],
 };
 const role = roleWith(["Ran payroll for 40 staff", "Filed taxes"], { title: "Team Lead" });
 const [first, second] = role.bullets as [CvContent["experience"][0]["bullets"][0], CvContent["experience"][0]["bullets"][0]];
@@ -22,12 +22,15 @@ const base: CvContent = {
   basics: { ...emptyCv("en").basics, fullName: "Ana Pop", email: "ana@example.test", titles: ["Payroll Specialist"], summary: "Payroll person." },
   experience: [role], technicalSkills: [{ id: "s1", name: "Excel" }],
 };
-const scoreReply = (evidence = "payroll", inferred = false) => ({
+/**
+ * The score model's reply (match/2): the requirement with `status` (a guess comes as partial). Its keyword label is not
+ * asked for, since code finds "Payroll" on the CV, so it is dropped; it stays here for the earlier scores built from it.
+ */
+const scoreReply = (evidence = "payroll", status = "met") => ({
   labels: [
-    { ref: "r0", kind: "requirement", status: "met", evidence, inferred },
+    { ref: "r0", kind: "requirement", status, evidence, inferred: false },
     { ref: "k:Payroll", kind: "keyword", status: "met", evidence, inferred: false },
   ],
-  cvSeniority: "mid",
 });
 
 type ModelProposal = Omit<Proposal, "flags">;
@@ -109,7 +112,8 @@ describe("accept section", () => {
     });
     expect(response.status).toBe(200);
     const { score } = await response.json() as { score: MatchScore };
-    expect(score.labels.find((label) => label.ref === "r0")).toEqual(confirmed);
+    // The confirmed label stands, carried from the document's own score.
+    expect(score.labels.find((label) => label.ref === "r0")).toEqual({ ...confirmed, by: "carried" });
   });
 
   it.each([
@@ -171,7 +175,8 @@ describe("accept section", () => {
     const doc = tailored();
     expect(doc.content.experience[0]!.bullets.map((b) => b.text)).toEqual([first.text, "Filed payroll taxes"]);
     expect(doc.review).toMatchObject({ experience: { [first.id]: { kept: false }, [second.id]: { kept: true } } });
-    expect(score.labels.find((label) => label.ref === "k:Payroll")).toMatchObject({ status: "met", evidence: first.text });
+    // The keyword stands on other texts of the CV too, so code meets it whatever the model said.
+    expect(score.labels.find((label) => label.ref === "k:Payroll")).toMatchObject({ status: "met", by: "text" });
   });
 
   it("writes only the kept Experience proposals, saves Score 2 and moves to Skills", async () => {
@@ -234,7 +239,7 @@ describe("accept section", () => {
     expect((await cv.get()).content.experience[0]!.notes).toEqual([]);
   });
 
-  it("writes a kept inferred skill into the copy and leaves a removed one out; a label the model marks as a guess still counts half", async () => {
+  it("writes a kept inferred skill into the copy and leaves a removed one out; the model's partial label quoting it counts half", async () => {
     const runId = await start();
     // The Experience step's score misses the requirement, so no earlier label stands for it.
     await accept(runId, "experience", {}, { ...scoreReply(), labels: scoreReply().labels.map((label) => ({ ...label, status: "missing", evidence: null })) });
@@ -243,10 +248,10 @@ describe("accept section", () => {
       { itemId: "new-skill", field: "name", text: "Tax filing", inferred: true, reason: "Shown in: Team Lead · Acme Payroll" });
     const res = await accept(runId, "skills", {
       inferred: [{ itemId: "new-skill:Payroll software", keep: true }, { itemId: "new-skill:Tax filing", keep: false }],
-    }, scoreReply("Payroll software", true));
+    }, scoreReply("Payroll software", "partial"));
     const body = await res.json() as { score: MatchScore };
     expect(tailored().content.technicalSkills.map((s) => s.name)).toEqual(["Excel", "Payroll software"]);
-    // Since 9 Dec 2026 a kept text no longer lifts a guess to full credit: 0.5 is half the requirement's points.
+    // A guess is a partial label (match/2) and a kept text does not lift it: 0.5 is half the requirement's points.
     expect(body.score.parts.requirements).toMatchObject({ points: 0.5 });
     expect(tailored().review).toMatchObject({ skills: { "new-skill:Payroll software": { kept: true, inferred: true, reason: "Shown in: Team Lead · Acme Payroll" } } });
   });
@@ -385,11 +390,11 @@ describe("Score 2 reads the copy a recruiter gets", () => {
     expect(sentLines()).toEqual([wording, second.text]);
   });
 
-  it("counts a label the model marks as a guess for half, even when its quote is in a kept, unconfirmed text", async () => {
+  it("counts the model's partial label for half, even when its quote is in a kept, unconfirmed text", async () => {
     const copy = await guessed(false);
-    replies.push(scoreReply(first.text, true));
+    replies.push(scoreReply(first.text, "partial"));
     const score = await scoreTailored({ model: model.deps, tailor: repo() }, { userId: "user-a", cv: copy, job });
-    expect(score.labels.find((label) => label.ref === "r0")).toMatchObject({ status: "met", inferred: true, evidence: first.text });
+    expect(score.labels.find((label) => label.ref === "r0")).toMatchObject({ status: "partial", inferred: false, evidence: first.text });
     expect(score.parts.requirements).toMatchObject({ points: 0.5 });
   });
 
