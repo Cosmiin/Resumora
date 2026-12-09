@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFERENCES, type Preferences } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
-import type { AccountRepo } from "../src/account/repo.ts";
+import { USER_TABLES, type AccountRepo } from "../src/account/repo.ts";
 
 const USERS: Record<string, string> = { "token-a": "user-a", "token-b": "user-b" };
 let saved: Map<string, Preferences>;
@@ -91,6 +91,10 @@ describe("account export", () => {
       exportedAt: "2026-11-11T09:00:00.000Z", userId: "user-a", login: { email: "user-a@example.test", createdAt: null, details: {} },
       tables: { jobs: [{ id: "job-of-user-a" }] }, files: [],
     });
+  });
+
+  it("includes the person's verdicts on similar pairs", () => {
+    expect(USER_TABLES).toContain("similar_pairs");
   });
 });
 

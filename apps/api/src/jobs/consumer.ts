@@ -2,6 +2,7 @@ import type { CvContent, MatchScore } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { LogFn } from "../errors.ts";
 import { scoreMatch } from "../tailor/score.ts";
+import type { SimilarVerdict } from "../tailor/similar.ts";
 import { processJob } from "./process.ts";
 import type { JobAdmin, JobMessage } from "./repo.ts";
 
@@ -15,6 +16,8 @@ export async function handleJobMessage(
     tailorRepo(userId: string): {
       getScore(jobId: string): Promise<MatchScore | null>;
       saveScore(jobId: string, score: MatchScore): Promise<void>;
+      similarVerdicts(keys: string[]): Promise<Map<string, SimilarVerdict>>;
+      saveSimilarVerdicts(rows: SimilarVerdict[]): Promise<void>;
     };
   },
   msg: Pick<Message<JobMessage>, "body" | "attempts" | "ack" | "retry">,

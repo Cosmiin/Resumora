@@ -1,5 +1,6 @@
 import { StoredCvSchema, type CvContent, type JobScore, type MatchScore, type Steering, type TailoredCv, type TailorLanguage, type TailorRun, type TailorSection, type Tone } from "@resumora/shared";
 import type { SaveResult } from "../cv/repo.ts";
+import type { SimilarVerdict } from "./similar.ts";
 
 export type ScoreTarget = "base" | "tailored";
 
@@ -109,6 +110,10 @@ export interface TailorRepo {
   /** The job's cached tone examples (jobs.tone_examples); null when none. */
   getToneExamples(jobId: string): Promise<ToneExamples | null>;
   saveToneExamples(jobId: string, examples: ToneExamples): Promise<void>;
+  /** The person's verdicts on these pairs (by `pairKey`); a pair never judged is not in the map. */
+  similarVerdicts(keys: string[]): Promise<Map<string, SimilarVerdict>>;
+  /** A person's verdict replaces any verdict on its pair; an AI verdict is saved only for a pair without one. */
+  saveSimilarVerdicts(rows: SimilarVerdict[]): Promise<void>;
 }
 
 export type Review = Record<string, unknown>;

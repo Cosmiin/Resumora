@@ -75,6 +75,14 @@ export const MatchLabelSchema = z.object({
   status: z.enum(["met", "partial", "similar", "missing"]),
   evidence: z.string().nullable(),
   inferred: z.boolean(),
+  /**
+   * match/2: what decided the label. text: the term found in the CV's visible text; rule: the language or level rule;
+   * ai: the model (a similar pair, also the second check); carried: a met label of the score before, still on the CV.
+   */
+  by: z.enum(["text", "rule", "ai", "carried"]).optional(),
+  /** match/2, a similar label: the CV's term and the job's term of the pair the second check judges. */
+  cvTerm: z.string().optional(),
+  jobTerm: z.string().optional(),
 });
 export type MatchLabel = z.infer<typeof MatchLabelSchema>;
 
@@ -92,6 +100,8 @@ export const MatchScoreSchema = z.object({
   requirementTexts: z.array(z.string()).optional(),
   /** The person's level as this score read it. A tailored score takes the Base score's: the same career is judged once. */
   cvSeniority: JobExtractionSchema.shape.seniority.optional(),
+  /** match/2: the hash of the CV text the score read (`cvHash` of the recruiter view); the same hash, the same CV. */
+  cvHash: z.string().optional(),
   labels: z.array(MatchLabelSchema),
 });
 export type MatchScore = z.infer<typeof MatchScoreSchema>;
@@ -107,6 +117,8 @@ export const JobScoreSchema = z.object({
   stale: z.boolean(),
   /** True once a tailor, retailor or section run of this job is done. */
   hasTailoredCv: z.boolean(),
+  /** True when the Base score was read under an older rule or from another Base CV: it is worked out again. */
+  baseStale: z.boolean().optional(),
 });
 export type JobScore = z.infer<typeof JobScoreSchema>;
 
