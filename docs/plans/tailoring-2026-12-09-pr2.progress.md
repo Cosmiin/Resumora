@@ -168,3 +168,35 @@ open: none. Rulings:
   stands, as designed. No change there.
 - Known limit: other jobs follow a verdict on their next read of the job page; the Jobs list shows their old totals
   until then.
+
+## Task 11: The final page shows what brought each point — done
+session: project thread · builder: claude
+commit: 21877430 (base ddd06390) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings:
+- Outside the brief's files: a review decision's answer says whether its score is fresh (`scoreStale`, an optional
+  field of `TailoredCvSchema`; `tailored-routes.ts` sets it, `tailored.test.ts` checks it). The copy alone can't tell
+  a score worked out again from the old one kept after a failed re-check. An answer without the field (an older API)
+  reads as out of date, so the "score is old" note shows as before.
+- `pointsGained` and `Gain` are exported from `index.ts`; `raiseSteps` now shares with it the "read on today's ad
+  lines" check and the formula run.
+- A gain worth no point alone is left out (a "+0" row would mislead). Known limit: two must-haves lifted together
+  (69 → 100) bring no row each, so the list is empty; the lift shows in before → after and in "Must-haves shown".
+- Known limit: each gain is worked out alone and rounded, so the rows need not add up to the before → after
+  difference (the preview showed +7, +7, +4, +4 against +20).
+- The quote is the evidence's first part (a quote joining several CV values shows the first).
+- The grouped "Raise your match" list shows every step: the five-step cut and `raiseMore` are gone (en, ro). The
+  groups come in a fixed order, each a region named by its heading; the links open the tailored editor at Languages,
+  Education or Certifications; "Change my answers" sits under Skills and experience when questions can be reopened.
+- Similar pairs are listed once by both terms (letter case aside): one press turns the pair down everywhere it counts.
+  While a press is saved, every "Not similar" button waits.
+- Across two rules the page shows the final number alone with "Recalculated with the new rule"; "What moved it" and
+  the better/lower line hide. A match/1 final checked again here also gets the note; while it is checked, only its
+  number shows.
+- `Editor.tsx` (the editor `TailoredCvPage` renders) reads `?section=`: it opens that part even while empty, scrolls
+  to it once and removes the parameter. Known limit: a part the person hid stays hidden.
+- TailorFlow takes the Base score of a "Not similar" answer even when it is out of date (review note, low): in the
+  likelier case (the Base CV edited during the run) it is the score the page already shows, with the person's word
+  applied; refusing it would keep counting a pair the final no longer counts.
+- Preview with made-up data (a temporary page, moved out before the commit): every new text in Romanian and English;
+  "Nu e similar" lowered both numbers (43 → 63 became 40 → 60) and hid the pair; a decision's fresh score replaced
+  the match with no "score is old" note.
