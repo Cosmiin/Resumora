@@ -215,3 +215,16 @@ open: none. Rulings:
 - The similar check runs only when there are hand pairs (an empty call would still cost one).
 - Keywords trial fix (outside the files): a keyword decided by code (`by` text or rule) is no longer counted as skipped by the model.
 - Not run: the real trial is a separate step after the whole-branch review, with the calls and cost told first.
+
+## End of part — whole-branch review: pass
+review: 1 whole-branch (Opus, high, base c71c5db4, brief = the twelve task sections): no high or medium findings, 2
+low, both fixed in 3918ad87: the job page's "Match score {base} → {latest}" no longer compares a match/2 Base with a
+match/1 copy (shown when there is no Base, as before, or both share a rule), and the similar pairs' intro says each
+counted as a full or a half match (a requirement pair judged "same" is met). The fix reviewed on its own (Opus, high,
+base eb5f6e5c): pass, no findings. No second whole-branch review: the fix touches only web text and one condition.
+database: the pgTAP tests ran on the local stack (Docker started for it, then stopped; no image downloaded): the two
+pending migrations applied, 18 files and 287 tests pass, match_v2 included.
+local look: the final page's new similar-pairs sentence, in Romanian, on the stand-in preview.
+cost: weekly usage 7% at the end (2% at the start of the part) · review agents: 14 (12 Sonnet, 2 Opus) · guard
+denials: 0 · Claude context: 89% of the window at the end, after one summary
+open: the real-AI trial (`npm run eval:score`, Claude only), after the push, with the calls and cost told first.
