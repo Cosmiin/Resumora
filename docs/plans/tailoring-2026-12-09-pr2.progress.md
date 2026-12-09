@@ -147,3 +147,24 @@ open: none. Rulings:
   rescore's answer, so a copy picked with `?cv=` keeps its own tailored score.
 - Known limit: the job page, the flow's start and the gap questions can work out the same stale Base score at the same
   time (one extra cheap call per old job, once; the last save wins).
+
+## Task 10: The person's "Nu e similar", and a decision re-checks the score — done
+session: project thread · builder: claude
+commit: 2166f8ba (base 44ced8f5) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings:
+- A copy edited since its score keeps its mark: the remap (POST similar, GET) shows its moved score but does not save
+  it, as saving a tailored score marks the copy up to date. Its re-check applies the verdict; until then the Jobs list
+  keeps its old total.
+- Only a score `usableScore` keeps (match/2, read on the job's lines as they are now) is remapped: `remapSimilar` with
+  today's ad would otherwise give an older score today's `requirementTexts`.
+- `reviewItem` marks every decision as edited since the score, Keep included (a kept guess changes what a recruiter
+  reads); the route scores the copy again at once, which clears the mark when it works. The three old "edited mark"
+  tests became the brief's three acceptance tests.
+- The two terms are trimmed. The body is read before the job, so a bad body and an unknown job answer 400. The verdict
+  is saved even when no score of this job names the pair: it is the person's, for every job.
+- A failed re-score after a decision is not logged by the route (the tailored routes have no logger); the AI call log
+  keeps the failed call.
+- `test/tailor-write-step.test.ts` sends decisions with no score reply queued: their re-score fails and the decision
+  stands, as designed. No change there.
+- Known limit: other jobs follow a verdict on their next read of the job page; the Jobs list shows their old totals
+  until then.
