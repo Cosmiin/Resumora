@@ -228,3 +228,22 @@ local look: the final page's new similar-pairs sentence, in Romanian, on the sta
 cost: weekly usage 7% at the end (2% at the start of the part) · review agents: 14 (12 Sonnet, 2 Opus) · guard
 denials: 0 · Claude context: 89% of the window at the end, after one summary
 open: the real-AI trial (`npm run eval:score`, Claude only), after the push, with the calls and cost told first.
+
+## Trial on Claude — similar check and view pass, steadiness fails, not published
+run: `npm run eval:score`, Claude only, the six fixture pairs plus the 7 Dec job (`real-2026-12-07`: the Base CV and the job copied
+to the scratchpad by a temporary reader, never committed): exit 1 after 6 min, 89 calls, $1.07, no failed call.
+passed: the similar check agrees with the hand labels 20/20 in each of 5 runs; the new score quotes nothing outside the
+recruiter view (today's quotes 8 hidden answers per run on the real pair: AI workflows, AI metrics, Google Workspace, BI
+tools, dashboards, change management, operational metrics).
+totals, new vs today: backend 97 vs 100, contabil 91 vs 100, teacher 64 vs 78, EM 86 vs 91, support 44,44,44,44,35 vs 38
+x5, chef 6 x5 vs 11,11,6,11,11, real 46,48,47,47,47 vs 52,51,51,51,51. Spread bar fails on support (9 vs 0) and real (2 vs 1).
+diagnosis: 20 more calls ($0.15), support x6 and real x4 with every label recorded. Support stayed 44 in all 6 (its 35
+is rare, cause not seen). Real 45-47: only AI keyword verdicts moved: operational metrics (partial/missing), reporting
+dashboards (missing x3, partial x1), knowledge management (missing x1, partial x3), process maps (similar/partial, same points).
+hand reading, real pair: requirement labels match the visible text (AI workflows and AI metrics missing: the CV names no
+AI; Fluent English partial by the rule: the CV's English has no level). Keywords: the job title and the team name are
+still keywords (part 3 removes them); Kissflow is paired with "Low-Code Automation" and the check rejects it, though
+Make.com and Zapier are on the CV; several keyword partials rest on loose lines (data management, knowledge management).
+cause: design 6.4 lets the AI give a keyword code did not find met (read as partial), partial, similar or missing; a
+partial on a loose line flips between runs. Decision for Cosmin before any merge.
+spend so far: 109 real calls, about $1.22 (announced: 75-110 calls, $1-1.5).
