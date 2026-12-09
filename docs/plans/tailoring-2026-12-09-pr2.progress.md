@@ -47,3 +47,31 @@ step miss the requirement first, so it shows the guess counting half. The accept
 words" passes before and after (the old count saw the line and the note, so it dropped the change too); the test
 "keeps a change to a line past a role's four" is the one that fails on the old code. The rescore after a replaced Base
 CV (`rescoreBase`) changed by one line and has no test of its own.
+
+## Task 6: match/2: code decides what it can, the model answers four verdicts — done
+session: project thread · builder: claude
+commit: 12145412 (base b3df2399) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings:
+- `cvTerm` and `jobTerm` are `nullish` in the answer schema: the provider gets the same strict schema (both required,
+  nullable), and fake answers without them in other test files keep parsing.
+- A label for a requirement code decided (the language rule) is ignored and code's verdict stands; a ref the job lacks,
+  a repeated one or an asked one missing still fails with 502.
+- Jobs read before the job's own keyword list existed get no keyword labels: the model no longer adds keywords (the
+  keyword work is PR 3's).
+- The 120-character limit on a pair's terms (`similar_pairs`) is left to Task 7, which saves pairs; the labels JSON of
+  a score has no such limit.
+- The earlier-label check stays until Task 8 but keeps match/2's rules: only a label of the model's can be lifted, what
+  it brings back is `by: "carried"` with `inferred: false`, a guess comes back partial, a keyword never above partial.
+- `splitByCode` and `ScoreLabelsSchema` are exported so `eval/review/score-probe.eval.ts` (outside the list, type-checked
+  with the API) asks exactly what `scoreMatch` asks; it lists what code decided and checks quotes with `cvQuote`.
+- Test files outside the list that leaned on match/1: `jobs-consumer` (a guess comes as partial; the failing-score test
+  reads a job with a requirement, since a job that asks nothing makes no call; the queue test expects match/2 and two
+  model calls), `jobs` (the score tests read a job with a keyword the empty CVs lack), `tailor-accept` (the job lists
+  "Payroll" as its keyword; guesses come as partial; a confirmed label that stands is `by: "carried"`; a keyword on the
+  CV is met by code), `tailor-score-guard` (the level comes from the roles' dates when the Base score has none; the
+  guess tests use requirement r1, since a keyword on the CV is met by code).
+- The prompt's examples are architecture tools (AutoCAD, SketchUp, ArchiCAD, Revit): none is in the trial pairs, and
+  the database's one Base CV and one job contain none of them (counted on 9 Dec).
+- The review's one low note is kept as designed: a similar label whose `jobTerm` is longer than the keyword it pairs
+  ("Tableau Desktop" for "Tableau") falls to missing, since the ad's side of a pair must be written in the ad. The
+  real-AI trial will show whether the model writes it so.
