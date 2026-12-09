@@ -99,3 +99,28 @@ open: none. Rulings:
   neither call takes it).
 - The prompt's examples are music and photo software (Cubase, Steinberg Cubase, Logic Pro, Lightroom, Ableton): none is
   in the trial pairs, and the database's one Base CV and one job contain none of them (counted on 9 Dec).
+
+## Task 8: Same input, same score; the after-score moves only where the text moved — done
+session: project thread · builder: claude
+commit: 86e9c3af (base 3285b0e8) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings:
+- `withVerdicts` became `verdictsFor` in `similar.ts` (outside the brief's files): it returns the pair verdicts, so the
+  score judges the model's label and the previous one by today's verdicts before the guards compare them, and applies
+  them once more to the final labels (a carried label whose pair the person has since turned down counts as missing).
+- The same input scores the reused labels again under today's ad and level (one `computeMatchScore`), not only
+  `remapSimilar`: a line made a must-have since, or a new level, would otherwise keep the old total. Test: "weighs its
+  labels as the ad says today".
+- A ref that code decided before (by text or by the language rule) and no longer decides is missing, with no call:
+  the brief's test is for keywords, and requirements follow the same rule.
+- Known limit: when a step drops the Base line that met a requirement, the copy's score falls (the quote is gone). If
+  a later step brings that Base line back, the model's rise quotes a start line and is blocked, so the copy keeps the
+  lower label until a new line supports it. The accept step already keeps most such drops out (it leaves out a change
+  that drops the only visible line with a quoted part).
+- Two test files outside the brief changed with the rule: `test/tailor-accept.test.ts` and
+  `test/tailor-projects.test.ts`. Their step helpers take back a score reply the step did not use (a step on an
+  unchanged copy, or with every label carried, makes no score call), and four tests follow the new start: the copy's
+  confirmed score is reused as is after a failed history save; the requirement-text table uses match/2 scores and adds
+  match/1 rows (left alone); the 2 Dec rule runs through the carry chain (Base, then the copy's first score, then the
+  next); the three-roles test checks a new score per role and one model call in all.
+- `write-step.ts` needed no change: the finish request scores through `scoreTailored`, which now starts from the
+  copy's own score.
