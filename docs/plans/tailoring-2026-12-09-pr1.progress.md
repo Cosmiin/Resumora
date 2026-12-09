@@ -9,3 +9,9 @@ session: project thread · builder: claude
 commit: 7ceca0d3 (base ed3b93af) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
 open: the web test "keeps loaded jobs across the 50th row when adding shifts page boundaries" failed once in the full
 run and passed alone (a timing flake under load); Task 5 rewrites it.
+
+## Task 2: Readers accept what the next PRs write — done
+session: project thread · builder: claude
+commit: c22a87f3 (base 9d6e1fe9) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: ruling: `apps/web/src/jobs/JobMatch.tsx` (outside the brief) now calls `labelState` in `statusOf`, because the
+widened status type broke the web typecheck; Task 3 builds on it. The jobs-list flake failed again in the full run.
