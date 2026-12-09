@@ -233,4 +233,6 @@ export const jobsEn = {
   "job.coach.none": "Your CV doesn't show the must-haves yet. Tailoring will ask about each one, role by role.",
   "job.more.title": "About this job",
   "job.score.checking": "Checking the ad against your CV…",
+  "job.score.updating": "Updating…",
+  "job.score.recalculated": "Recalculated with the new rule",
 } as const;

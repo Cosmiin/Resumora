@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  bulletIssues, CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, stepOrder, TailorLanguageSchema,
+  bulletIssues, CvContentSchema, hasUnknownNumber, isRoleSection, JobExtractionSchema, recruiterView, stepOrder, TailorLanguageSchema,
   type CvContent, type JobExtraction, type MatchScore, type TailorRun,
 } from "@resumora/shared";
 import type { AiCallLog, ModelDeps, Provider } from "../../src/ai/call-model.ts";
@@ -149,9 +149,12 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
   const stabilityCalls: AiCallLog[] = [];
   const userId = "eval-user";
   let first: MatchScore | null = null;
+  // One store for the whole pair, as for one person: score 1's pair verdicts are kept and reused by the runs after it.
+  const docs = memoryTailorDocs();
+  const scores = new Map();
   for (let i = 0; i < 3; i++) {
     try {
-      const score = await scoreMatch({ model: model(i === 0 ? runCalls : stabilityCalls) }, { userId, cv: pair.cv, job: pair.job, keptInferred: new Set() });
+      const score = await scoreMatch({ model: model(i === 0 ? runCalls : stabilityCalls), similar: memoryTailorRepo(userId, scores, docs) }, { userId, view: recruiterView(pair.cv, { job: pair.job }), job: pair.job });
       first ??= score;
       row.score1.push(score.total);
     } catch (cause) {
@@ -167,8 +170,6 @@ export async function runPair(pair: Pair, model: (calls: AiCallLog[]) => ModelDe
   const cv = memoryCvRepo();
   await cv.save(pair.cv, 0);
   const jobs = memoryJobs({ now: () => new Date() });
-  const docs = memoryTailorDocs();
-  const scores = new Map();
   const deps: AppDeps = {
     appOrigin: "http://127.0.0.1:5173",
     verifyToken: async (token) => (token === "eval" ? { id: userId, token } : null),

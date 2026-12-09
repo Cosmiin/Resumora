@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeMatchScore, emptyCv, type CvContent, type JobExtraction, type MatchLabel } from "./index.ts";
-import { keywordInsights, keywordsGained, placeOf, raiseSteps } from "./tailor-insights.ts";
+import { keywordInsights, keywordsGained, placeOf, pointsGained, raiseSteps } from "./tailor-insights.ts";
 
 const job: JobExtraction = {
   title: "QA Engineer", company: "Nord", location: null, workMode: "unknown", employmentType: "unknown", seniority: "junior", salary: null,
@@ -55,6 +55,10 @@ describe("keywordInsights", () => {
   it("without a Base score nothing counts as added", () => {
     expect(keywordInsights(null, final, cv).some((item) => item.added)).toBe(false);
   });
+
+  it("adds nothing across policies: a match/1 Base score is not compared with a match/2 final one", () => {
+    expect(keywordInsights({ ...base, policy: "match/1" }, final, cv).map((item) => item.added)).toEqual([false, false, false, false]);
+  });
 });
 
 describe("raiseSteps", () => {
@@ -95,5 +99,60 @@ describe("keywordsGained", () => {
 
   it("matches whole words only", () => {
     expect(keywordsGained("", "Wrote JavaScript tests", ["Java", "JavaScript"])).toEqual(["JavaScript"]);
+  });
+
+  it("counts a term written with a hyphen as the ad's words", () => {
+    expect(keywordsGained("Used Excel", "Used Power-BI and Excel", ["Power BI"])).toEqual(["Power BI"]);
+  });
+});
+
+describe("pointsGained (design 6.12)", () => {
+  // One must-have and four nice-to-haves (2 + 4 weight), two keywords; no level part.
+  const ad: JobExtraction = { ...job, seniority: "unknown", keywords: ["Power BI", "SQL"], requirements: [
+    { text: "Payroll system migration", kind: "must", category: "experience" },
+    ...["Excel", "SAP", "Reporting", "Audits"].map((text) => ({ text, kind: "nice" as const, category: "skill" as const })),
+  ] };
+  const on = (labels: MatchLabel[], job2: JobExtraction = ad) => computeMatchScore({ job: job2, labels, cvSeniority: null, keptInferred: new Set() });
+  const met = (ref: string, evidence = "x") => label(ref, "met", evidence);
+  const migration = met("r0", "Led the payroll migration");
+  const nices = ["r1", "r2", "r3", "r4"].map((ref) => met(ref));
+
+  it("names a keyword the tailored CV shows now, with the line that shows it and the points it brings", () => {
+    const base = on([migration, ...nices, label("k:Power BI", "missing"), met("k:SQL")]);
+    const final = on([migration, ...nices, met("k:Power BI", "Led the Power BI rollout"), met("k:SQL")]);
+    expect(pointsGained(base, final, ad)).toEqual([{ ref: "k:Power BI", text: "Power BI", points: final.total! - base.total!, quote: "Led the Power BI rollout" }]);
+    expect(final.total! - base.total!).toBe(19);
+  });
+
+  it("gives a must-have lifted from missing the cap's lift too", () => {
+    // Without the migration the match stops at 69 (79 by the parts); the must-have's own weight is worth 21 of them.
+    const base = on([label("r0", "missing"), ...nices, met("k:Power BI"), met("k:SQL")]);
+    const final = on([migration, ...nices, met("k:Power BI"), met("k:SQL")]);
+    expect(base).toMatchObject({ total: 69, capped: true });
+    expect(pointsGained(base, final, ad)).toEqual([{ ref: "r0", text: "Payroll system migration", points: 31, quote: "Led the payroll migration" }]);
+  });
+
+  it("puts the biggest gain first, each worked out alone, and leaves out requirements read on other ad lines", () => {
+    const base = on([migration, label("r1", "missing"), ...nices.slice(1), label("k:Power BI", "missing"), label("k:SQL", "partial", "SQL")]);
+    const final = on([migration, met("r1", "Excel models"), ...nices.slice(1), met("k:Power BI", "Power BI dashboards"), met("k:SQL", "SQL reports")]);
+    expect(pointsGained(base, final, ad).map(({ ref, points }) => [ref, points])).toEqual([["k:Power BI", 19], ["r1", 11], ["k:SQL", 10]]);
+    const older = { ...base, requirementTexts: ["Payroll migration", "Excel", "SAP", "Reporting", "Audits"] };
+    expect(pointsGained(older, final, ad).map(({ ref }) => ref)).toEqual(["k:Power BI", "k:SQL"]);
+  });
+
+  it("leaves out a gain worth no point alone: another must-have still holds the match at 69", () => {
+    const twoMusts: JobExtraction = { ...ad, requirements: [ad.requirements[0]!, { text: "Team lead", kind: "must", category: "experience" }, ...ad.requirements.slice(1)] };
+    const base = on([label("r0", "missing"), label("r1", "missing"), ...["r2", "r3", "r4", "r5"].map((ref) => met(ref)), met("k:Power BI"), met("k:SQL")], twoMusts);
+    const final = on([migration, met("r1", "Led a team of 4"), ...["r2", "r3", "r4", "r5"].map((ref) => met(ref)), met("k:Power BI"), met("k:SQL")], twoMusts);
+    expect([base.total, final.total]).toEqual([69, 100]);
+    expect(pointsGained(base, final, twoMusts)).toEqual([]);
+  });
+
+  it("compares nothing across two rules, or without both scores", () => {
+    const base = on([label("r0", "missing"), ...nices, met("k:Power BI"), met("k:SQL")]);
+    const final = on([migration, ...nices, met("k:Power BI"), met("k:SQL")]);
+    expect(pointsGained({ ...base, policy: "match/1" }, final, ad)).toEqual([]);
+    expect(pointsGained(null, final, ad)).toEqual([]);
+    expect(pointsGained(base, null, ad)).toEqual([]);
   });
 });

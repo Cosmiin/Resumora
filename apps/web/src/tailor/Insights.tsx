@@ -1,21 +1,39 @@
 import { useId } from "react";
+import { Link } from "react-router";
 import { keywordInsights, raiseSteps, scoredItems, type CvContent, type JobExtraction, type KeywordInsight, type MatchScore, type RaiseStep } from "@resumora/shared";
 import { t } from "../i18n/t.ts";
 import { roleName } from "./ChangesList.tsx";
 
-type Props = { base: MatchScore | null; final: MatchScore; job: JobExtraction; cv: CvContent };
+/** The parts of the CV a missing language, diploma or certificate is written in, where the editor can open. */
+export type CvPart = "languages" | "education" | "certifications";
 
-/** How many of the ad's lines the short reading names, and how many steps are listed in full. */
+type Props = {
+  base: MatchScore | null; final: MatchScore; job: JobExtraction; cv: CvContent;
+  /** The tailored CV's editor opened at that part; without it the list has no links. */
+  partLink?(part: CvPart): string;
+  /** Opens the questions with the answers given: offered under the skills and experience still missing. */
+  onAnswers?(): void;
+};
+
+/** How many of the ad's lines the short reading names. */
 const NAMED = 3;
-const STEPS = 5;
 const line = (text: string) => text.trim().replace(/[.;:]+$/, "");
+
+/** What is still missing, grouped by where it is fixed (design 6.12), in this order. */
+const GROUPS = ["languages", "studies", "skills", "keywords"] as const;
+const groupOf = (step: RaiseStep): (typeof GROUPS)[number] => (step.need === "keyword" ? "keywords"
+  : step.category === "language" ? "languages"
+  : step.category === "education" || step.category === "certification" ? "studies" : "skills");
+const partOf = (step: RaiseStep): CvPart | null => (step.need === "keyword" ? null
+  : step.category === "language" ? "languages" : step.category === "education" ? "education"
+  : step.category === "certification" ? "certifications" : null);
 
 /**
  * What the person learns from this tailoring, from what the pipeline already worked out (no model call): what the ad
- * asks for in a few lines, where the CV shows each of the ad's keywords, and what would raise the match, each step
- * with the points the score's own formula gives for it.
+ * asks for in a few lines, where the CV shows each of the ad's keywords, and what would raise the match, grouped by
+ * where it is fixed, each step with the points the score's own formula gives for it.
  */
-export function Insights({ base, final, job, cv }: Props) {
+export function Insights({ base, final, job, cv, partLink, onAnswers }: Props) {
   const id = useId();
   const named = (kind: "must" | "nice") => {
     const all = job.requirements.filter((requirement) => requirement.kind === kind).map((requirement) => line(requirement.text)).filter(Boolean);
@@ -61,16 +79,27 @@ export function Insights({ base, final, job, cv }: Props) {
       <h2 className="ui-heading" id={`${id}-raise`}>{t("tailor.learn.raise")}</h2>
       {steps.length === 0 ? <p>{t("tailor.learn.raiseNone")}</p> : <>
         <p className="ui-small ui-muted">{t("tailor.learn.raiseLead")}</p>
-        <ol className="tailor-raise" aria-labelledby={`${id}-raise`}>
-          {steps.slice(0, STEPS).map((step) => <li key={step.ref}>
-            {step.points > 0 && <><span className="tailor-points">+{step.points}</span>{" "}</>}
-            <span className="ui-stack ui-stack--s">
-              <span><b>{step.text}</b> <span className="ui-pill">{need(step)}</span></span>
-              <span className="ui-small ui-muted">{todo(step)}</span>
-            </span>
-          </li>)}
-        </ol>
-        {steps.length > STEPS && <p className="ui-small ui-muted">{t("tailor.learn.raiseMore", { n: steps.length - STEPS })}</p>}
+        {GROUPS.map((group) => {
+          const listed = steps.filter((step) => groupOf(step) === group);
+          return listed.length > 0 && <section key={group} aria-labelledby={`${id}-${group}`} className="ui-stack ui-stack--s">
+            <h3 className="ui-label" id={`${id}-${group}`}>{t(`tailor.learn.group.${group}`)}</h3>
+            <ol className="tailor-raise">
+              {listed.map((step) => {
+                const part = partOf(step);
+                return <li key={step.ref}>
+                  {step.points > 0 && <><span className="tailor-points">+{step.points}</span>{" "}</>}
+                  <span className="ui-stack ui-stack--s">
+                    <span><b>{step.text}</b> <span className="ui-pill">{need(step)}</span></span>
+                    <span className="ui-small ui-muted">{todo(step)}</span>
+                    {part && partLink && <span className="ui-small"><Link to={partLink(part)}>{t(`tailor.learn.open.${part}`)}</Link></span>}
+                  </span>
+                </li>;
+              })}
+            </ol>
+            {group === "skills" && onAnswers
+              && <p><button type="button" className="ui-btn ui-btn--sm" onClick={onAnswers}>{t("tailor.done.changeAnswers")}</button></p>}
+          </section>;
+        })}
       </>}
     </section>
   </div>;

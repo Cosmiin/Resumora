@@ -50,7 +50,8 @@ function renderJob(path = "/jobs/one") {
 }
 const role: Experience = { id: "role", company: "Acme", title: "Engineer", location: "", startDate: "2024", endDate: "",
   current: true, description: "", bullets: [], notes: [], facts: { items: ["Built reports"], fromNotes: "", updatedAt: "2026-11-05T10:00:00Z" } };
-const match: MatchScore = { policy: "match/1", total: 80, band: "strong", capped: false, labels: [],
+/** A score under today's rule; one under the old rule (match/1) is worked out again when the page shows it. */
+const match: MatchScore = { policy: "match/2", total: 80, band: "strong", capped: false, labels: [],
   parts: { requirements: null, keywords: null, seniority: null, langEdu: null } };
 /** The score answer: nothing scored and not tailored, unless the test says otherwise. */
 const scores = (over: Partial<JobScore> = {}): JobScore => ({ base: null, tailored: null, tailoredCvId: null, stale: false, hasTailoredCv: false, ...over });
@@ -155,6 +156,60 @@ describe("job page", () => {
     expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
   });
 
+  describe("a Score 1 read under the old rule, or on a CV that changed since", () => {
+    const old: MatchScore = { ...match, policy: "match/1", total: 51, band: "fair" };
+    const fresh = scores({ base: { ...match, total: 64, band: "fair" }, baseStale: false });
+
+    it("shows the old total as updating, works it out once, then shows the new one and says the rule changed", async () => {
+      let answer!: (value: JobScore) => void;
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: old, baseStale: true }));
+      vi.mocked(scoreJob).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      renderJob(); await header();
+      const box = (await screen.findByText("Your match: 51 of 100")).closest("[aria-busy]") as HTMLElement;
+      expect(box).toHaveAttribute("aria-busy", "true");
+      expect(within(box).getByText("Updating…")).toBeInTheDocument();
+      expect(scoreJob).toHaveBeenCalledExactlyOnceWith("one");
+      await act(async () => { answer(fresh); });
+      expect(await screen.findByText("Your match: 64 of 100")).toBeInTheDocument();
+      expect(screen.queryByText("Your match: 51 of 100")).toBeNull();
+      expect(screen.getByText("Recalculated with the new rule")).toBeInTheDocument();
+      expect(screen.queryByText("Updating…")).toBeNull();
+      expect(document.querySelector("main [aria-busy='true']")).toBeNull();
+      expect(scoreJob).toHaveBeenCalledTimes(1);
+    });
+
+    it("says nothing about the rule when only the CV changed since", async () => {
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: { ...match, total: 51, band: "fair" }, baseStale: true }));
+      vi.mocked(scoreJob).mockResolvedValue(fresh);
+      renderJob();
+      expect(await screen.findByText("Your match: 64 of 100")).toBeInTheDocument();
+      expect(screen.queryByText("Recalculated with the new rule")).toBeNull();
+      expect(scoreJob).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the old total when working it out fails, and Try again works it out", async () => {
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: old, baseStale: true }));
+      vi.mocked(scoreJob).mockRejectedValueOnce(new ApiClientError(502, "ai_failed", "down")).mockResolvedValueOnce(fresh);
+      renderJob();
+      expect(await screen.findByText("Couldn't work out your match score. Try again.")).toBeInTheDocument();
+      expect(screen.getByText("Your match: 51 of 100")).toBeInTheDocument();
+      expect(document.querySelector("main [aria-busy='true']")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Your match: 64 of 100")).toBeInTheDocument();
+      expect(screen.getByText("Recalculated with the new rule")).toBeInTheDocument();
+      expect(screen.queryByText("Couldn't work out your match score. Try again.")).toBeNull();
+      expect(scoreJob).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves a fresh one as it is", async () => {
+      vi.mocked(getJobScore).mockResolvedValue(fresh);
+      renderJob(); await ready();
+      expect(screen.getByText("Your match: 64 of 100")).toBeInTheDocument();
+      expect(screen.queryByText("Updating…")).toBeNull();
+      expect(scoreJob).not.toHaveBeenCalled();
+    });
+  });
+
   describe("while the score answer loads for the first time", () => {
     let arrives: (score: JobScore) => void;
     let fails: (error: Error) => void;
@@ -222,6 +277,14 @@ describe("job page", () => {
       expect(within(tailor).getByRole("link", { name: "Open tailored CV" })).toHaveAttribute("href", "/jobs/one/cv");
       expect(within(tailor).getByRole("link", { name: "Tailor again" })).toHaveAttribute("href", "/jobs/one/cv?retailor=1");
       expect(within(tailor).queryByRole("button", { name: "Tailor my CV" })).toBeNull();
+    });
+
+    it("compares no two scores read under different rules: a match/1 copy shows no before → after", async () => {
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: { ...match, total: 62, band: "fair" }, tailored: { ...match, policy: "match/1", total: 78 } }));
+      renderJob(); await ready();
+      const tailor = await box();
+      expect(within(tailor).getByRole("link", { name: "Open tailored CV" })).toHaveAttribute("href", "/jobs/one/cv");
+      expect(tailor).not.toHaveTextContent("→");
     });
 
     it("offers Continue for an unfinished run, at the step it stopped", async () => {
@@ -505,6 +568,29 @@ describe("job page", () => {
       expect(await screen.findByText("Ran payroll for 40 staff")).toBeInTheDocument();
       await waitFor(() => expect(listTailored).toHaveBeenCalled());
       expect(screen.queryByRole("group", { name: "CV language" })).toBeNull();
+    });
+
+    it("checks a score read under the old rule once, as the page opens, marked as updating until the new one is in", async () => {
+      let answer!: (value: JobScore) => void;
+      vi.mocked(getJobScore).mockResolvedValue({ ...tailored(), tailored: { ...match, policy: "match/1", total: 84, labels: marks(6) } });
+      vi.mocked(recheckScore).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      renderJob(); await header();
+      const strip = within(await band());
+      const box = strip.getByText("Your match: 84 of 100").closest("[aria-busy]") as HTMLElement;
+      expect(box).toHaveAttribute("aria-busy", "true");
+      expect(within(box).getByText("Updating…")).toBeInTheDocument();
+      expect(recheckScore).toHaveBeenCalledExactlyOnceWith("cv1");
+      await act(async () => { answer({ ...tailored(7), tailored: { ...match, total: 88, labels: marks(7) } }); });
+      expect(await strip.findByText("Your match: 88 of 100")).toBeInTheDocument();
+      expect(box).toHaveAttribute("aria-busy", "false");
+      expect(strip.queryByText("Updating…")).toBeNull();
+      expect(recheckScore).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a score under today's rule as it is", async () => {
+      renderJob(); await ready();
+      expect(within(await band()).getByText("Your match: 84 of 100")).toBeInTheDocument();
+      expect(recheckScore).not.toHaveBeenCalled();
     });
 
     describe("edited since the last score", () => {

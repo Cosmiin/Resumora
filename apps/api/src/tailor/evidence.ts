@@ -1,7 +1,8 @@
-// Two readings the match score does in code, so the result does not turn on how the model happened to write its
-// answer: the model's quote as the CV has it, and whether a language level on the CV reaches the level an ad asks for.
-// Both were found by asking the real model the same thing several times on 2 Dec 2026 and comparing its answers.
-import type { CvContent } from "@resumora/shared";
+// How the match score reads the model's quote in code, so the result does not turn on how the model happened to write
+// its answer (found by asking the real model the same thing several times on 2 Dec 2026 and comparing its answers),
+// and whether the quote is on the CV at all. Whether a language level reaches the one an ad asks for is the shared
+// language rule's (`languageVerdict`).
+import { romanianDiacritics, type CvContent } from "@resumora/shared";
 
 const MARKS = `"'“”„‟«»‘’`;
 const bare = (part: string) => {
@@ -49,90 +50,31 @@ export function asOnCv(evidence: string, text: string[], languages: CvContent["l
   }).join(" | ");
 }
 
-/** Without accents, in lower case, with single spaces: "Engleză" and "engleza" are the same word. */
-const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
-/** Every place `word` stands in `text` as whole words. Both already folded. */
-function placesOf(text: string, word: string): number[] {
-  const found: number[] = [];
-  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if (!inWord(text[at - 1]) && !inWord(text[at + word.length])) found.push(at);
+/**
+ * Where `part` stands in `text`, as `text` writes it, with the Romanian cedilla letters (ş, ţ) and the comma-below
+ * ones (ș, ț) read alike; null when it is not there. A letter written with a combining cedilla is one letter.
+ */
+function inText(text: string, part: string): string | null {
+  let folded = "";
+  const starts: number[] = [];
+  for (let at = 0; at < text.length;) {
+    const width = /[sStT]/.test(text[at]!) && text[at + 1] === "\u0327" ? 2 : 1;
+    starts.push(at);
+    folded += romanianDiacritics(text.slice(at, at + width));
+    at += width;
   }
-  return found;
-}
-/** Where `word` first stands in `text` as whole words, or -1. */
-const wordAt = (text: string, word: string): number => placesOf(text, word)[0] ?? -1;
-
-/**
- * Language levels as CEFR ranks (A1 is 0, C2 is 5), in the words CVs and ads use. The names made of two words come
- * first, so "upper-intermediate" is not read as "intermediate".
- */
-const LEVEL_WORDS: [string[], number][] = [
-  [["upper-intermediate", "upper intermediate", "mediu-avansat", "mediu avansat", "mediu spre avansat"], 3],
-  [["c2", "native", "nativ", "nativa", "bilingual", "bilingv", "bilingva", "mother tongue", "limba materna", "proficient", "fluent", "fluenta", "langue maternelle", "muttersprache", "madrelingua", "lengua materna"], 5],
-  [["c1", "advanced", "avansat", "avansata"], 4],
-  [["b2"], 3],
-  [["b1", "intermediate", "intermediar", "intermediara", "mediu", "medie", "medium", "conversational"], 2],
-  [["a2", "elementary", "elementar", "elementara", "basic", "de baza"], 1],
-  [["a1", "beginner", "incepator", "incepatoare"], 0],
-];
-/**
- * Level words that are ordinary words in an ad's sentence ("pentru un mediu internațional", "a medium-sized team").
- * In a sentence they name a level only next to the word for level ("nivel mediu", "medium level").
- */
-const LOOSE_WORDS = new Set(["mediu", "medie", "medium"]);
-const LEVEL_BEFORE = /(nivel|nivelul|level)[\s:-]*$/;
-const LEVEL_AFTER = /^[\s-]*(nivel|level)/;
-/**
- * Every level a text names, as ranks. `sentence` is for an ad's requirement, where a loose word counts only next to
- * the word for level; a CV's level field is read whole.
- */
-function levelsIn(text: string, sentence = false): number[] {
-  let rest = fold(text);
-  const found: number[] = [];
-  for (const [words, rank] of LEVEL_WORDS) {
-    for (const word of words) {
-      const loose = sentence && LOOSE_WORDS.has(word);
-      const at = placesOf(rest, word).find((place) => !loose || LEVEL_BEFORE.test(rest.slice(0, place)) || LEVEL_AFTER.test(rest.slice(place + word.length)));
-      if (at === undefined) continue;
-      found.push(rank);
-      rest = `${rest.slice(0, at)}${" ".repeat(word.length)}${rest.slice(at + word.length)}`;
-    }
-  }
-  return found;
+  starts.push(text.length);
+  const wanted = romanianDiacritics(part);
+  const at = folded.indexOf(wanted);
+  return at < 0 ? null : text.slice(starts[at], starts[at + wanted.length]);
 }
 
-/** One language under the names it has in the languages CVs and ads are written in (folded). */
-const LANGUAGES: string[][] = [
-  ["english", "engleza", "anglais", "englisch", "ingles", "inglese"],
-  ["romanian", "romana", "roumain", "rumanisch", "rumano", "rumeno"],
-  ["french", "franceza", "francais", "franzosisch", "frances", "francese"],
-  ["german", "germana", "allemand", "deutsch", "aleman", "tedesco"],
-  ["spanish", "spaniola", "espagnol", "spanisch", "espanol", "spagnolo"],
-  ["italian", "italiana", "italien", "italienisch", "italiano"],
-  ["hungarian", "maghiara", "ungara", "hongrois", "ungarisch"],
-  ["russian", "rusa", "russe", "russisch"],
-  ["portuguese", "portugheza", "portugais", "portugiesisch", "portugues"],
-  ["dutch", "olandeza", "neerlandeza", "neerlandais", "niederlandisch"],
-];
-const namesOf = (language: string): string[] => LANGUAGES.find((names) => names.includes(fold(language))) ?? [fold(language)];
-
 /**
- * Whether the CV's level in a language reaches the level a language requirement asks for, decided here and not by the
- * model: asked the same thing four times, the model called "Engleză | Intermediar" a match for "English at B1 level
- * or above" three times and a partial match once, and a must-have that flips moves the whole match.
- * Decides only the plain case: the requirement names a level (a CEFR code or a word for one) and exactly one language,
- * and the CV has that language with a level that can be read. met when the CV's level is at or above the one asked
- * for, partial when it is below. Null otherwise: the model's label stands.
+ * The quote as the CV writes it, or null when it is not on the CV: each " | " part must stand inside one of `texts`
+ * (the texts a recruiter reads), cedilla and comma-below letters read alike, and comes back in the CV's own letters.
  */
-export function languageLevel(requirement: string, languages: CvContent["languages"]): { status: "met" | "partial"; evidence: string } | null {
-  const asked = levelsIn(requirement, true);
-  if (asked.length === 0) return null;
-  const text = fold(requirement);
-  const named = LANGUAGES.filter((names) => names.some((name) => wordAt(text, name) >= 0));
-  const mine = languages.filter((language) => language.name.trim() && namesOf(language.name).some((name) => wordAt(text, name) >= 0));
-  // Two languages in one requirement, or two entries for one language on the CV: not the plain case.
-  if (named.length > 1 || mine.length !== 1) return null;
-  const has = levelsIn(mine[0]!.level);
-  if (has.length === 0) return null;
-  return { status: Math.max(...has) >= Math.min(...asked) ? "met" : "partial", evidence: `${mine[0]!.name.trim()} | ${mine[0]!.level.trim()}` };
+export function cvQuote(evidence: string, texts: readonly string[]): string | null {
+  const parts = evidence.split(" | ").map((part) => part.trim());
+  const found = parts.map((part) => (part ? texts.map((text) => inText(text, part)).find((quote) => quote !== null) ?? null : null));
+  return found.every((quote) => quote !== null) ? found.join(" | ") : null;
 }

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { emptyCv, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
+import { computeMatchScore, cvHash, emptyCv, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
 import { fakeModel } from "./fake-model.ts";
-import { memoryTailorRepo, type MemoryTailorStore } from "./memory-repo.ts";
+import { memoryTailorDocs, memoryTailorRepo, type MemoryTailorStore } from "./memory-repo.ts";
 import { scoreMatch } from "./score.ts";
+import { pairKey } from "./similar.ts";
 import { supabaseTailorAdmin, supabaseTailorRepo } from "./supabase-repo.ts";
 
 const job: JobExtraction = {
@@ -15,119 +16,49 @@ const label = (ref = "r0", changes: Partial<MatchLabel> = {}): MatchLabel => ({
   ref, kind: ref.startsWith("k:") ? "keyword" : "requirement", status: "met",
   evidence: "Built TypeScript services with SQL.", inferred: false, ...changes,
 });
+/** A label as the score keeps it once the model decided it. */
+const ai = (ref = "r0", changes: Partial<MatchLabel> = {}): MatchLabel => label(ref, { by: "ai", ...changes });
 const input = () => {
-  const cv = emptyCv();
-  cv.basics.summary = "Built TypeScript services with SQL.";
-  return { userId: "user-a", cv, job, keptInferred: new Set<string>() };
+  const view = emptyCv();
+  view.basics.summary = "Built TypeScript services with SQL.";
+  return { userId: "user-a", view, job };
 };
-const answer = () => ({ labels: [label(), label("k:TypeScript"), label("k:SQL")], cvSeniority: "unknown" });
+const answer = () => ({ labels: [label()] });
+/** What a score needs: the model, and a store of pair verdicts that starts empty. */
+const deps = (model: ReturnType<typeof fakeModel>) => ({ model: model.deps, similar: memoryTailorRepo("user-a", new Map(), memoryTailorDocs()) });
+/** What the model was asked: the user message of its first request. */
+const asked = (model: ReturnType<typeof fakeModel>) => JSON.parse((model.requests[0]!.messages as { content: string }[])[1]!.content);
+const today = new Date("2026-12-09T12:00:00Z");
+const role = (id: string, title: string, startDate: string, endDate: string, lines: string[] = []) => ({
+  id, company: "Example", title, location: "", startDate, endDate, current: false, description: "", notes: [],
+  bullets: lines.map((text, i) => ({ id: `${id}-b${i}`, text })),
+});
 
 describe("scoreMatch", () => {
-  it.each([
-    ["missing", false, false, false, "previous"],
-    ["met", true, false, false, "previous"],
-    ["missing", false, true, false, "missing"],
-    // A guess made from words that are still on the CV stands against "missing" (it stays a guess, counted half).
-    ["missing", false, false, true, "previous"],
-    // Against a new guess or partial match it is no stronger: the new label is kept.
-    ["partial", false, false, true, "new"],
-  ] as const)("rescores r4 (%s, inferred=%s, rewritten=%s, previously inferred=%s): %s", async (status, inferred, rewritten, previouslyInferred, expected) => {
-    const evidence = "Designed onboarding workflows";
-    const cv = input().cv;
-    cv.experience = [{ id: "role", company: "Example", title: "Designer", location: "", startDate: "2020", endDate: "2022",
-      current: false, description: "", notes: [], bullets: [{ id: "bullet", text: rewritten ? "Improved the onboarding process" : evidence }] }];
-    const work = { ...input(), cv, job: { ...job, requirements: Array.from({ length: 5 }, (_, i) => ({ ...job.requirements[0]!, text: `Requirement ${i}` })) },
-      previous: [label("r4", { evidence, inferred: previouslyInferred })] };
-    const model = fakeModel(() => ({ cvSeniority: "unknown", labels: [
-      ...work.job.requirements.map((_, i) => label(`r${i}`, { status, inferred, evidence: status === "missing" ? null : evidence })), label("k:SQL"),
-    ] }));
-    const result = await scoreMatch({ model: model.deps }, work);
-    expect(result.labels.find((item) => item.ref === "r4")).toEqual(expected === "previous" ? work.previous[0]
-      : expected === "new" ? label("r4", { status, inferred, evidence }) : label("r4", { status: "missing", evidence: null }));
-  });
-
-  it("lets the strongest earlier label still quoted stand, wherever it is in the list", async () => {
-    const work = { ...input(), previous: [label("k:sql", { status: "partial" }), label("k:SQL", { evidence: "words no longer on the CV" }), label("k:SQL")] };
-    const model = fakeModel(() => ({ cvSeniority: "unknown", labels: [label(), label("k:SQL", { status: "missing", evidence: null })] }));
-    const result = await scoreMatch({ model: model.deps }, { ...work, job: { ...job, keywords: ["SQL"] } });
-    expect(result.labels.find((item) => item.ref === "k:SQL")).toEqual(label("k:SQL"));
-  });
-
-  it("uses the level it is given instead of the model's reading, and keeps it on the score", async () => {
-    const senior = { ...job, seniority: "senior" as const };
-    const model = fakeModel(() => ({ ...answer(), cvSeniority: "junior" }));
-    const given = await scoreMatch({ model: model.deps }, { ...input(), job: senior, seniority: "senior" });
-    expect(given.cvSeniority).toBe("senior");
-    expect(given.parts.seniority).toMatchObject({ points: 1 });
-    const read = await scoreMatch({ model: model.deps }, { ...input(), job: senior });
-    expect(read.cvSeniority).toBe("junior");
-    expect(read.parts.seniority).toMatchObject({ points: 0 });
-  });
-
-  it.each([["missing", "partial"], ["partial", "partial"], ["met", "met"]] as const)(
-    "keeps a previous partial match while its evidence remains, when the new label is %s", async (status, expected) => {
-      const work = input();
-      work.cv.basics.summary = "Designed onboarding workflows";
-      const previous = label("k:sql", { status: "partial", evidence: "Designed onboarding workflows" });
-      const model = fakeModel(() => ({ ...answer(), labels: [label(), label("k:SQL", status === "missing"
-        ? { status, evidence: null } : { status, evidence: "Designed onboarding workflows" })] }));
-      const result = await scoreMatch({ model: model.deps }, { ...work, previous: [previous] });
-      expect(result.labels.find((item) => item.ref === "k:SQL")?.status).toBe(expected);
-    });
-
-  it.each([true, false])("keeps previous keyword matches only while every evidence part remains (all present=%s)", async (present) => {
-    const work = input();
-    work.cv.basics.summary = present ? "Designed onboarding workflows using SQL" : "Designed onboarding workflows";
-    const previous = label("k:sql", { evidence: "Designed onboarding workflows | SQL" });
-    const model = fakeModel(() => ({ ...answer(), labels: [label(), label("k:SQL", { status: "missing", evidence: null })] }));
-    const result = await scoreMatch({ model: model.deps }, { ...work, previous: [previous] });
-    expect(result.labels.find((item) => item.ref === "k:SQL")).toEqual(present
-      ? { ...previous, ref: "k:SQL" } : label("k:SQL", { status: "missing", evidence: null }));
-  });
-
-  it("labels exactly the job's own ATS keywords when it has them: extras are dropped, skipped ones are missing", async () => {
-    const work = { ...input(), job: { ...job, keywords: ["SQL", "Power BI", "Kanban"] } };
-    // "Kanban" is in no requirement or duty; "TypeScript" is not one of the job's keywords; "Power BI" is skipped.
-    const model = fakeModel(() => ({ cvSeniority: "unknown", labels: [label(), label("k:SQL"), label("k:TypeScript"),
-      label("k:Kanban", { status: "missing", evidence: null })] }));
-    const result = await scoreMatch({ model: model.deps }, work);
-    expect(result.labels.filter((item) => item.kind === "keyword")).toEqual([
-      label("k:SQL"), label("k:Kanban", { status: "missing", evidence: null }), label("k:Power BI", { status: "missing", evidence: null }),
-    ]);
-    const sent = JSON.parse((model.requests[0]!.messages as { content: string }[])[1]!.content);
-    expect(sent.keywords).toEqual([{ ref: "k:SQL", term: "SQL" }, { ref: "k:Power BI", term: "Power BI" }, { ref: "k:Kanban", term: "Kanban" }]);
-  });
-
-  it("scores requirement and keyword labels using the cheap model and logs the task", async () => {
+  it("asks the cheap model, logs the task, and writes a match/2 score with the hash of the CV it read", async () => {
     const model = fakeModel(answer);
     model.deps.providers[0]!.strongModel = "expensive";
-    const score = await scoreMatch({ model: model.deps }, input());
-    expect(score).toMatchObject({ policy: "match/1", total: 100, band: "excellent", capped: false });
-    expect(score.labels).toEqual(answer().labels);
+    const work = input();
+    const score = await scoreMatch(deps(model), work);
+    expect(score).toMatchObject({ policy: "match/2", total: 100, band: "excellent", capped: false, cvHash: cvHash(work.view) });
+    expect(score.labels).toEqual([ai("r0")]);
     expect(model.requests[0]?.model).toBe("m");
     expect(model.logged[0]).toMatchObject({ task: "tailor_score", userId: "user-a", status: "ok" });
   });
 
-  it("scores a junior CV lower than a senior CV for a senior job", async () => {
-    const work = { ...input(), job: { ...job, seniority: "senior" as const } };
-    const juniorModel = fakeModel(() => ({ ...answer(), cvSeniority: "junior" }));
-    const seniorModel = fakeModel(() => ({ ...answer(), cvSeniority: "senior" }));
-    const junior = await scoreMatch({ model: juniorModel.deps }, work);
-    const senior = await scoreMatch({ model: seniorModel.deps }, work);
-    expect(junior.total).toBe(89);
-    expect(senior.total).toBe(100);
-  });
-
-  it.each(["met", "partial"] as const)("downgrades invented %s evidence, including inferred claims", async (status) => {
-    const model = fakeModel(() => ({ ...answer(), labels: answer().labels.map((label) => ({ ...label, status, evidence: "Managed 50 engineers.", inferred: true })) }));
-    const score = await scoreMatch({ model: model.deps }, input());
-    expect(score.labels).toEqual(answer().labels.map((label) => ({ ...label, status: "missing", evidence: null, inferred: false })));
-    expect(score).toMatchObject({ total: 0, capped: true });
-  });
-
-  it.each([null, ""])("does not award points without evidence (%s)", async (evidence) => {
-    const model = fakeModel(() => ({ ...answer(), labels: answer().labels.map((label) => ({ ...label, evidence })) }));
-    expect((await scoreMatch({ model: model.deps }, input())).total).toBe(0);
+  it("tells the model the four statuses, that the keywords sent are not on the CV as written, and never to quote the ad", async () => {
+    const model = fakeModel(answer);
+    await scoreMatch(deps(model), input());
+    const system = (model.requests[0]?.messages as { role: string; content: string }[]).find((m) => m.role === "system")!.content;
+    for (const status of ["met", "partial", "similar", "missing"]) expect(system).toContain(`- ${status}:`);
+    expect(system).toContain("suggests it without saying it");
+    expect(system).toContain("were not found on the CV as written");
+    expect(system).toContain("use only similar or missing for them");
+    expect(system).toContain("of the same kind as the keyword");
+    expect(system).not.toContain("use partial, similar or missing");
+    expect(system).toContain("Never quote the job ad");
+    expect(system).not.toContain("inferred");
+    expect(system).not.toContain("cvSeniority");
   });
 
   it("keeps the header out of the user message and evidence check", async () => {
@@ -137,151 +68,426 @@ describe("scoreMatch", () => {
       phone: "+40 123456789", location: "Private address", website: "https://ada.example.test",
       linkedin: "https://linkedin.com/in/ada",
     };
-    Object.assign(work.cv.basics, privateFields, { titles: ["Software Engineer"] });
-    const original = structuredClone(work.cv);
-    const model = fakeModel(() => ({ ...answer(), labels: answer().labels.map((label) => ({ ...label, evidence: privateFields.fullName })) }));
-    const score = await scoreMatch({ model: model.deps }, work);
+    Object.assign(work.view.basics, privateFields, { titles: ["Software Engineer"] });
+    const original = structuredClone(work.view);
+    const model = fakeModel(() => ({ labels: [label("r0", { evidence: privateFields.fullName })] }));
+    const score = await scoreMatch(deps(model), work);
     const messages = model.requests[0]?.messages as { role: string; content: string }[];
     const user = messages.find((message) => message.role === "user")!.content;
     for (const value of Object.values(privateFields)) expect(user).not.toContain(value);
     expect(user).toContain("Software Engineer");
     expect(score.labels[0]?.status).toBe("missing");
-    expect(work.cv).toEqual(original);
+    expect(work.view).toEqual(original);
   });
 
   it("rejects layout-only evidence in an empty CV and omits layout from the user message", async () => {
-    const work = { ...input(), cv: emptyCv() };
-    const model = fakeModel(() => ({
-      ...answer(), labels: answer().labels.map((label) => ({ ...label, evidence: "languages" })),
-    }));
-    const score = await scoreMatch({ model: model.deps }, work);
+    const work = { ...input(), view: emptyCv() };
+    const model = fakeModel(() => ({ labels: [label("r0", { evidence: "languages" })] }));
+    const score = await scoreMatch(deps(model), work);
     expect(score.labels[0]).toMatchObject({ status: "missing", evidence: null });
     expect(score.total).toBe(0);
-    const messages = model.requests[0]?.messages as { role: string; content: string }[];
-    const user = JSON.parse(messages.find((message) => message.role === "user")!.content);
-    expect(user.cv).not.toHaveProperty("layout");
+    expect(asked(model).cv).not.toHaveProperty("layout");
   });
 
-  it("checks evidence against unescaped CV text", async () => {
-    const work = input();
-    work.cv.basics.summary = 'Built "TypeScript" services.\nUsed SQL.';
-    const model = fakeModel(() => ({ ...answer(), labels: answer().labels.map((label) => ({ ...label, evidence: work.cv.basics.summary })) }));
-    expect((await scoreMatch({ model: model.deps }, work)).total).toBe(100);
+  it("labels exactly the job's own ATS keywords: one on the CV is met by code, the model's extras are dropped, its skipped ones are missing", async () => {
+    const work = { ...input(), job: { ...job, keywords: ["SQL", "Power BI", "Kanban"] } };
+    // "SQL" is on the CV, so it is not asked; "TypeScript" is not one of the job's keywords; "Power BI" is skipped.
+    const model = fakeModel(() => ({ labels: [label(), label("k:SQL"), label("k:TypeScript"), label("k:Kanban", { status: "missing", evidence: null })] }));
+    const score = await scoreMatch(deps(model), work);
+    expect(score.labels.filter((item) => item.kind === "keyword")).toEqual([
+      label("k:SQL", { evidence: "SQL", by: "text" }), ai("k:Power BI", { status: "missing", evidence: null }), ai("k:Kanban", { status: "missing", evidence: null }),
+    ]);
+    expect(asked(model).keywords).toEqual([{ ref: "k:Power BI", term: "Power BI" }, { ref: "k:Kanban", term: "Kanban" }]);
   });
 
-  it("accepts evidence quoted from several CV values joined with \" | \", only when every part is in the CV", async () => {
-    const work = input();
-    work.job = { ...job, requirements: [{ text: "English and Romanian", kind: "must", category: "language" }] };
-    work.cv.languages = [{ id: "l1", name: "Romanian", level: "Native" }, { id: "l2", name: "English", level: "C1" }];
-    const reply = (evidence: string) => () => ({ labels: [label("r0", { evidence }), label("k:SQL")], cvSeniority: "unknown" });
-    const both = await scoreMatch({ model: fakeModel(reply("Romanian | English")).deps }, work);
-    expect(both.labels[0]).toMatchObject({ status: "met", evidence: "Romanian | English" });
-    const invented = await scoreMatch({ model: fakeModel(reply("Romanian | German")).deps }, work);
-    expect(invented.labels[0]).toMatchObject({ status: "missing", evidence: null });
-    const model = fakeModel(reply("Romanian"));
-    await scoreMatch({ model: model.deps }, work);
-    expect(JSON.stringify(model.requests[0])).toContain(' | ');
+  it("drops unknown and repeated keyword labels instead of failing, and reads a keyword ref in any letter case", async () => {
+    // A keyword the CV does not write keeps only a similar pair, so the kept labels are pairs (the check says similar).
+    const work = { ...input(), job: { ...job, keywords: ["Kanban", "Scrum"] } };
+    work.view.experience = [...work.view.experience, role("b", "Coordinator", "2023-01", "2024-12", ["Planned sprints in Trello"])];
+    const pair = (ref: string, jobTerm: string) => ({ ...label(ref, { status: "similar", evidence: "Planned sprints in Trello" }), cvTerm: "Trello", jobTerm });
+    const model = fakeModel(() => (model.requests.length > 1 ? { verdicts: [{ id: "p0", verdict: "similar" }, { id: "p1", verdict: "similar" }] }
+      : { labels: [label(), pair("k:Kanban", "Kanban"), label("k:kanban", { status: "missing", evidence: null }), label("k:Insurance"), pair("k:scrum", "Scrum")] }));
+    const score = await scoreMatch(deps(model), work);
+    const kept = (ref: string, jobTerm: string) => ai(ref, { status: "similar", evidence: "Planned sprints in Trello", cvTerm: "Trello", jobTerm });
+    expect(score.labels).toEqual([ai("r0"), kept("k:Kanban", "Kanban"), kept("k:Scrum", "Scrum")]);
   });
 
-  describe("fluent or advanced language requirements", () => {
-    const languageJob = (text: string): JobExtraction => ({ ...job, requirements: [{ text, kind: "must", category: "language" }] });
-    const missing = () => ({ labels: [label("r0", { status: "missing", evidence: null }), label("k:SQL")], cvSeniority: "unknown" });
-    const run = async (text: string, languages: { name: string; level: string }[], reply = missing) => {
-      const work = { ...input(), job: languageJob(text) };
-      work.cv.languages = languages.map((language, i) => ({ id: `l${i}`, ...language }));
-      return (await scoreMatch({ model: fakeModel(reply).deps }, work)).labels[0];
-    };
-
-    it.each(["C2", "C1", "Native", "Fluent", "Advanced", "c1 (advanced)"])("counts English at %s as met, whatever the AI said", async (level) => {
-      expect(await run("Fluent English, both spoken and written (advanced level).", [{ name: "English", level }]))
-        .toEqual({ ref: "r0", kind: "requirement", status: "met", evidence: `English | ${level}`, inferred: false });
-    });
-
-    it("needs every language the requirement names", async () => {
-      const text = "Fluent English and Romanian";
-      expect(await run(text, [{ name: "English", level: "C2" }])).toMatchObject({ status: "missing" });
-      expect(await run(text, [{ name: "English", level: "C2" }, { name: "Romanian", level: "B1" }])).toMatchObject({ status: "missing" });
-      expect(await run(text, [{ name: "English", level: "C2" }, { name: "Romanian", level: "Native" }]))
-        .toMatchObject({ status: "met", evidence: "English | C2 | Romanian | Native" });
-    });
-
-    it("leaves the AI's label for a language the requirement does not name", async () => {
-      expect(await run("Fluent German", [{ name: "English", level: "C2" }])).toMatchObject({ status: "missing", evidence: null });
-    });
-
-    // Since 2 Dec 2026 a level the ad names is compared with the CV's level in code (see "a language level the ad asks for").
-    it("a level below the one asked for is a partial match, and a level above a lower one is a match", async () => {
-      expect(await run("Fluent English", [{ name: "English", level: "B2" }])).toMatchObject({ status: "partial", evidence: "English | B2" });
-      expect(await run("Basic English", [{ name: "English", level: "C2" }])).toMatchObject({ status: "met", evidence: "English | C2" });
-    });
-
-    it("applies only to language requirements, not a skill that also names a language", async () => {
-      const work = { ...input(), job: { ...job, requirements: [{ text: "Advanced English and Excel skills", kind: "must" as const, category: "skill" as const }] } };
-      work.cv.languages = [{ id: "l0", name: "English", level: "C2" }];
-      const score = await scoreMatch({ model: fakeModel(missing).deps }, work);
-      expect(score.labels[0]).toMatchObject({ status: "missing", evidence: null });
-    });
-  });
-
-  it("tells the AI that clear work evidence is a full match and inferred is only for real guesses", async () => {
-    const model = fakeModel(answer);
-    await scoreMatch({ model: model.deps }, input());
-    const system = (model.requests[0]?.messages as { role: string; content: string }[]).find((m) => m.role === "system")!.content;
-    expect(system).toContain("high confidence");
-    expect(system).toContain("label it met with inferred false");
-    expect(system).toContain("inferred to true only for a real guess");
-  });
-
-  it("awards no points for missing labels even if the model marks them inferred", async () => {
-    const model = fakeModel(() => ({ ...answer(), labels: answer().labels.map((label) => ({ ...label, status: "missing", evidence: null, inferred: true })) }));
-    expect(await scoreMatch({ model: model.deps }, input())).toMatchObject({ total: 0, capped: true });
-  });
-
-  it("passes kept inferred labels to the shared scorer", async () => {
-    const model = fakeModel(() => ({ ...answer(), labels: answer().labels.map((label) => ({ ...label, inferred: true })) }));
-    const work = input();
-    expect((await scoreMatch({ model: model.deps }, work)).total).toBe(50);
-    work.keptInferred = new Set(["r0", "k:TypeScript", "k:SQL"]);
-    expect((await scoreMatch({ model: model.deps }, work)).total).toBe(100);
-  });
-
-  it("drops invalid and duplicate keyword labels instead of failing, and matches keyword terms case-insensitively", async () => {
-    const work = input();
-    work.job = { ...job, title: "Business Analyst, Process Automation", responsibilities: ["Use SQL", "Drive process automation"] };
-    const model = fakeModel(() => ({
-      ...answer(),
-      labels: [label(), label("k:Process Automation"), label("k:Insurance"), label("k:SQL"), label("k:sql"), label("k:TypeScript")],
-    }));
-    const score = await scoreMatch({ model: model.deps }, work);
-    expect(score.labels.map((item) => item.ref)).toEqual(["r0", "k:Process Automation", "k:SQL", "k:TypeScript"]);
-  });
-
-  it("scores on requirements alone when every keyword label is dropped", async () => {
-    const model = fakeModel(() => ({ ...answer(), labels: [label(), label("k:insurance")] }));
-    const score = await scoreMatch({ model: model.deps }, input());
+  it("scores on requirements alone when the job has no keywords of its own: the model's keyword labels are dropped", async () => {
+    const model = fakeModel(() => ({ labels: [label(), label("k:insurance")] }));
+    const score = await scoreMatch(deps(model), input());
     expect(score.labels.map((item) => item.ref)).toEqual(["r0"]);
+    expect(asked(model).keywords).toEqual([]);
   });
 
   it.each([
     [], [label(), label()], [label("r9")], [label(), label("r9"), label("k:SQL")],
   ])("rejects missing, duplicate or unknown requirement labels: %j", async (...labels) => {
-    const model = fakeModel(() => ({ ...answer(), labels }));
-    await expect(scoreMatch({ model: model.deps }, input())).rejects.toMatchObject({ code: "ai_failed" });
-  });
-
-  it("rejects requirement-only replies when the job has requirements", async () => {
-    const model = fakeModel(() => ({ ...answer(), labels: [label()] }));
-    await expect(scoreMatch({ model: model.deps }, input())).rejects.toMatchObject({ code: "ai_failed" });
+    const model = fakeModel(() => ({ labels }));
+    await expect(scoreMatch(deps(model), input())).rejects.toMatchObject({ code: "ai_failed" });
   });
 
   it("reports fake provider failures as ai_failed", async () => {
     const model = fakeModel(answer, 503);
-    await expect(scoreMatch({ model: model.deps }, input())).rejects.toMatchObject({ code: "ai_failed" });
+    await expect(scoreMatch(deps(model), input())).rejects.toMatchObject({ code: "ai_failed" });
+  });
+});
+
+describe("scoreMatch: what code decides", () => {
+  it("meets a keyword whose words stand on the CV, written apart or together, and does not ask the model about it", async () => {
+    const work = { ...input(), job: { ...job, keywords: ["Power BI"] } };
+    work.view.experience = [role("a", "Analyst", "2020-01", "2022-12", ["Built PowerBI dashboards"])];
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), work);
+    expect(score.labels).toEqual([ai("r0"), label("k:Power BI", { evidence: "PowerBI", by: "text" })]);
+    expect(asked(model)).toMatchObject({ requirements: [{ ref: "r0", text: "TypeScript", kind: "must", category: "skill" }], keywords: [] });
+    expect(JSON.stringify(asked(model))).not.toContain("Power BI");
   });
 
-  it("does not let the model answer 'similar': that verdict is left to the similar check", async () => {
-    const model = fakeModel(() => ({ ...answer(), labels: [label("r0", { status: "similar" }), label("k:TypeScript"), label("k:SQL")] }));
-    await expect(scoreMatch({ model: model.deps }, input())).rejects.toMatchObject({ code: "ai_failed" });
+  it("asks about a keyword whose words are not on the CV, and reads the model's met or partial for it as missing: a keyword counts only on the CV or as a similar pair", async () => {
+    const work = { ...input(), job: { ...job, keywords: ["Java", "Kotlin"] } };
+    work.view.experience = [role("a", "Developer", "2020-01", "2022-12", ["JavaScript developer for online shops"])];
+    const model = fakeModel(() => ({ labels: [label(), label("k:Java", { evidence: "JavaScript developer" }),
+      label("k:Kotlin", { status: "partial", evidence: "JavaScript developer" })] }));
+    const score = await scoreMatch(deps(model), work);
+    expect(asked(model).keywords).toEqual([{ ref: "k:Java", term: "Java" }, { ref: "k:Kotlin", term: "Kotlin" }]);
+    expect(score.labels[1]).toEqual(ai("k:Java", { status: "missing", evidence: null }));
+    expect(score.labels[2]).toEqual(ai("k:Kotlin", { status: "missing", evidence: null }));
+  });
+
+  it("decides a language requirement by the language rule and does not ask the model about it, nor heed it when it answers anyway", async () => {
+    const work = { ...input(), job: { ...job, requirements: [...job.requirements, { text: "Fluent English", kind: "must" as const, category: "language" as const }] } };
+    work.view.languages = [{ id: "l1", name: "Engleză", level: "C1" }];
+    const model = fakeModel(() => ({ labels: [label(), label("r1", { status: "missing", evidence: null })] }));
+    expect((await scoreMatch(deps(model), work)).labels[1]).toEqual(label("r1", { evidence: "Engleză | C1", by: "rule" }));
+    expect(asked(model).requirements).toEqual([{ ref: "r0", text: "TypeScript", kind: "must", category: "skill" }]);
+    work.view.languages = [{ id: "l1", name: "English", level: "" }];
+    expect((await scoreMatch(deps(model), work)).labels[1]).toEqual(label("r1", { status: "partial", evidence: "English", by: "rule" }));
+  });
+
+  it("reads the level from the roles' dates when it is not given, and never asks the model for one", async () => {
+    const work = { ...input(), job: { ...job, seniority: "senior" as const }, today };
+    work.view.experience = [role("a", "Analyst", "2018-01", "2021-12"), role("b", "Engineer", "2022-01", "2024-12")];
+    const model = fakeModel(() => ({ ...answer(), cvSeniority: "junior" }));
+    const score = await scoreMatch(deps(model), work);
+    expect(score.cvSeniority).toBe("senior");
+    expect(score.parts.seniority).toMatchObject({ points: 1 });
+    expect(JSON.stringify(model.requests[0])).not.toContain("cvSeniority");
+    const given = await scoreMatch(deps(model), { ...work, seniority: "mid" });
+    expect(given.cvSeniority).toBe("mid");
+    expect(given.parts.seniority).toMatchObject({ points: 0.5 });
+  });
+
+  it("scores a junior CV lower than a senior CV for a senior job, by the years its roles span", async () => {
+    const work = (endDate: string) => {
+      const base = input();
+      base.view.experience = [role("a", "Engineer", "2018-01", endDate)];
+      return { ...base, job: { ...job, seniority: "senior" as const }, today };
+    };
+    const model = fakeModel(answer);
+    expect((await scoreMatch(deps(model), work("2019-12"))).total).toBe(83);
+    expect((await scoreMatch(deps(model), work("2024-12"))).total).toBe(100);
+  });
+
+  it("writes match/2 with the hash of the CV it read, and makes no model call when code decided everything", async () => {
+    const work = { ...input(), job: { ...job, requirements: [{ text: "Fluent English", kind: "must" as const, category: "language" as const }], keywords: ["SQL"] } };
+    work.view.languages = [{ id: "l1", name: "English", level: "C2" }];
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), work);
+    expect(model.requests).toHaveLength(0);
+    expect(score).toMatchObject({ policy: "match/2", total: 100, cvHash: cvHash(work.view) });
+    expect(score.labels).toEqual([label("r0", { evidence: "English | C2", by: "rule" }), label("k:SQL", { evidence: "SQL", by: "text" })]);
+  });
+
+  describe("language requirements", () => {
+    const languageJob = (text: string): JobExtraction => ({ ...job, requirements: [{ text, kind: "must", category: "language" }] });
+    const missing = () => ({ labels: [label("r0", { status: "missing", evidence: null })] });
+    const run = async (text: string, languages: { name: string; level: string }[]) => {
+      const work = { ...input(), job: languageJob(text) };
+      work.view.languages = languages.map((language, i) => ({ id: `l${i}`, ...language }));
+      return (await scoreMatch(deps(fakeModel(missing)), work)).labels[0];
+    };
+
+    it.each(["C2", "C1", "Native", "Fluent", "Advanced", "c1 (advanced)"])("count English at %s as met for a fluent requirement", async (level) => {
+      expect(await run("Fluent English, both spoken and written (advanced level).", [{ name: "English", level }]))
+        .toEqual(label("r0", { evidence: `English | ${level}`, by: "rule" }));
+    });
+
+    it("need every language they name: one the CV lacks is missing, a level below the one asked is partial", async () => {
+      const text = "Fluent English and Romanian";
+      expect(await run(text, [{ name: "English", level: "C2" }])).toEqual(label("r0", { status: "missing", evidence: null, by: "rule" }));
+      expect(await run(text, [{ name: "English", level: "C2" }, { name: "Romanian", level: "B1" }]))
+        .toEqual(label("r0", { status: "partial", evidence: "English | C2 | Romanian | B1", by: "rule" }));
+      expect(await run(text, [{ name: "English", level: "C2" }, { name: "Romanian", level: "Native" }]))
+        .toEqual(label("r0", { evidence: "English | C2 | Romanian | Native", by: "rule" }));
+      expect(await run("Fluent German", [{ name: "English", level: "C2" }])).toEqual(label("r0", { status: "missing", evidence: null, by: "rule" }));
+    });
+
+    it("compare levels both ways: below the one asked is partial, above a lower one is met", async () => {
+      expect(await run("Fluent English", [{ name: "English", level: "B2" }])).toEqual(label("r0", { status: "partial", evidence: "English | B2", by: "rule" }));
+      expect(await run("Basic English", [{ name: "English", level: "C2" }])).toEqual(label("r0", { evidence: "English | C2", by: "rule" }));
+    });
+
+    it("are only the ones of the language category: a skill that also names a language goes to the model", async () => {
+      const work = { ...input(), job: { ...job, requirements: [{ text: "Advanced English and Excel skills", kind: "must" as const, category: "skill" as const }] } };
+      work.view.languages = [{ id: "l0", name: "English", level: "C2" }];
+      const score = await scoreMatch(deps(fakeModel(missing)), work);
+      expect(score.labels[0]).toEqual(ai("r0", { status: "missing", evidence: null }));
+    });
+  });
+});
+
+describe("scoreMatch: what the model decides", () => {
+  it("keeps no guess flag: a label the model marks inferred is stored as it says, with inferred false", async () => {
+    const model = fakeModel(() => ({ labels: [label("r0", { inferred: true })] }));
+    const score = await scoreMatch(deps(model), input());
+    expect(score.labels).toEqual([ai("r0")]);
+    expect(score.total).toBe(100);
+  });
+
+  it("awards no points for a missing label even if the model marks it inferred", async () => {
+    const model = fakeModel(() => ({ labels: [label("r0", { status: "missing", evidence: null, inferred: true })] }));
+    const score = await scoreMatch(deps(model), input());
+    expect(score.labels).toEqual([ai("r0", { status: "missing", evidence: null })]);
+    expect(score).toMatchObject({ total: 0, capped: true });
+  });
+
+  it.each(["met", "partial", "similar"] as const)("downgrades invented %s evidence", async (status) => {
+    const model = fakeModel(() => ({ labels: [{ ...label("r0", { status, evidence: "Managed 50 engineers." }), cvTerm: "engineers", jobTerm: "TypeScript" }] }));
+    const score = await scoreMatch(deps(model), input());
+    expect(score.labels).toEqual([ai("r0", { status: "missing", evidence: null })]);
+    expect(score).toMatchObject({ total: 0, capped: true });
+  });
+
+  it.each([null, ""])("does not award points without evidence (%s)", async (evidence) => {
+    const model = fakeModel(() => ({ labels: [label("r0", { evidence })] }));
+    expect((await scoreMatch(deps(model), input())).total).toBe(0);
+  });
+
+  it("checks evidence against unescaped CV text", async () => {
+    const work = input();
+    work.view.basics.summary = 'Built "TypeScript" services.\nUsed SQL.';
+    const model = fakeModel(() => ({ labels: [label("r0", { evidence: work.view.basics.summary })] }));
+    expect((await scoreMatch(deps(model), work)).total).toBe(100);
+  });
+
+  it("accepts evidence quoted from several CV values joined with \" | \", only when every part is on the CV", async () => {
+    const work = { ...input(), job: { ...job, requirements: [{ text: "Docker and Kubernetes", kind: "must" as const, category: "skill" as const }] } };
+    work.view.technicalSkills = [{ id: "s1", name: "Docker" }, { id: "s2", name: "Kubernetes" }];
+    const reply = (evidence: string) => () => ({ labels: [label("r0", { evidence })] });
+    expect((await scoreMatch(deps(fakeModel(reply("Docker | Kubernetes"))), work)).labels).toEqual([ai("r0", { evidence: "Docker | Kubernetes" })]);
+    expect((await scoreMatch(deps(fakeModel(reply("Docker | Nomad"))), work)).labels).toEqual([ai("r0", { status: "missing", evidence: null })]);
+    const model = fakeModel(reply("Docker"));
+    await scoreMatch(deps(model), work);
+    expect(JSON.stringify(model.requests[0])).toContain(" | ");
+  });
+
+  it("reads a quote written with cedilla letters on a CV written with comma-below ones, and keeps the CV's own letters", async () => {
+    const work = input();
+    work.view.experience = [role("a", "Operator", "2020-01", "2022-12", ["Șef de tură la depozit"])];
+    const model = fakeModel(() => ({ labels: [label("r0", { evidence: "Şef de tură" })] }));
+    expect((await scoreMatch(deps(model), work)).labels).toEqual([ai("r0", { evidence: "Șef de tură" })]);
+  });
+
+  describe("a similar label", () => {
+    const work = (lines: string[] = []) => {
+      const base = input();
+      base.view.experience = [role("a", "Coordinator", "2020-01", "2022-12", ["Planned sprints in Trello", ...lines])];
+      return { ...base, job: { ...job, requirements: [{ text: "Experience with Asana", kind: "must" as const, category: "skill" as const }] } };
+    };
+    const similar = (terms: { cvTerm?: string; jobTerm?: string } = {}) => () => ({ labels: [
+      { ...label("r0", { status: "similar", evidence: "Planned sprints in Trello" }), cvTerm: "Trello", jobTerm: "Asana", ...terms },
+    ] });
+
+    it("names the two things it pairs: the CV's, inside the quote, and the ad's, in the requirement and not on the CV", async () => {
+      // The second request is the similar check, which finds them similar too.
+      const model = fakeModel(() => (model.requests.length > 1 ? { verdicts: [{ id: "p0", verdict: "similar" }] } : similar()()));
+      const score = await scoreMatch(deps(model), work());
+      expect(score.labels).toEqual([ai("r0", { status: "similar", evidence: "Planned sprints in Trello", cvTerm: "Trello", jobTerm: "Asana" })]);
+      expect(score.parts.requirements).toMatchObject({ points: 0.5 });
+      expect(model.logged.map((call) => call.task)).toEqual(["tailor_score", "tailor_similar"]);
+    });
+
+    it("is missing when a term is longer than the 120 characters a pair can keep, and is not checked", async () => {
+      const long = `Trello boards${" and Trello cards".repeat(7)}`;
+      const line = `Planned sprints in ${long}`;
+      const model = fakeModel(() => ({ labels: [{ ...label("r0", { status: "similar", evidence: line }), cvTerm: long, jobTerm: "Asana" }] }));
+      const score = await scoreMatch(deps(model), work([line]));
+      expect(long.length).toBeGreaterThan(120);
+      expect(score.labels).toEqual([ai("r0", { status: "missing", evidence: null })]);
+      expect(model.logged.map((call) => call.task)).toEqual(["tailor_score"]);
+    });
+
+    it.each([
+      ["the ad's thing is not in the requirement", { jobTerm: "Monday" }, []],
+      ["the CV's thing is not in the quote", { cvTerm: "Jira" }, []],
+      ["the ad's thing is on the CV too", {}, ["Moved the team off Asana"]],
+    ] as const)("is missing when %s", async (_, terms, lines) => {
+      const score = await scoreMatch(deps(fakeModel(similar(terms))), work([...lines]));
+      expect(score.labels).toEqual([ai("r0", { status: "missing", evidence: null })]);
+    });
+  });
+
+  describe("quotes come only from the texts a recruiter reads", () => {
+    const note = { id: "n1", question: "Have you used Jira?", answer: "Yes, Jira every day.", via: ["type" as const], askedAt: "2026-12-01T10:00:00.000Z" };
+    const withRole = () => {
+      const work = input();
+      work.view.experience = [{ id: "role", company: "Example", title: "Engineer", location: "", startDate: "2020", endDate: "2022", current: false,
+        description: "Owned the Jira workflows", notes: [note], facts: { items: ["Ran the Jira boards"], fromNotes: "n1", updatedAt: "2026-12-01T10:00:00.000Z" },
+        bullets: [{ id: "b1", text: "Shipped TypeScript services" }] }];
+      work.view.unclearSkills = [{ id: "u1", name: "Jira wrangling" }];
+      return work;
+    };
+
+    it.each([
+      ["a note's question", note.question], ["a note's answer", note.answer], ["a fact", "Ran the Jira boards"],
+      ["an unclear skill", "Jira wrangling"], ["a role's description", "Owned the Jira workflows"],
+    ])("a quote from %s is not on the CV", async (_, quote) => {
+      const model = fakeModel(() => ({ labels: [label("r0", { evidence: quote })] }));
+      expect((await scoreMatch(deps(model), withRole())).labels[0]).toEqual(ai("r0", { status: "missing", evidence: null }));
+    });
+
+    it("a quote from one of the role's lines is", async () => {
+      const model = fakeModel(() => ({ labels: [label("r0", { evidence: "Shipped TypeScript services" })] }));
+      expect((await scoreMatch(deps(model), withRole())).labels[0]).toEqual(ai("r0", { evidence: "Shipped TypeScript services" }));
+    });
+
+    it("an earlier label quoting a note no longer stands", async () => {
+      const model = fakeModel(() => ({ labels: [label("r0", { status: "missing", evidence: null })] }));
+      const previous = computeMatchScore({ job, labels: [label("r0", { evidence: note.answer })], cvSeniority: null, keptInferred: new Set() });
+      const result = await scoreMatch(deps(model), { ...withRole(), previous });
+      expect(result.labels[0]).toEqual(ai("r0", { status: "missing", evidence: null }));
+    });
+  });
+});
+
+// Design 6.5: the same input gives the same score; a met label still quoted is carried; the guards keep the model's
+// wobble out of the number. `previous` counts only when it is match/2 and was read on the job's own ad lines.
+describe("scoreMatch: what the previous score keeps", () => {
+  const two: JobExtraction = { ...job, requirements: [job.requirements[0]!, { text: "Kubernetes", kind: "nice", category: "skill" }] };
+  /** A stored score of these labels, read on the job's ad lines; no hash, so it is never the same input by chance. */
+  const previousOf = (on: JobExtraction, labels: MatchLabel[], changes: Partial<MatchScore> = {}): MatchScore =>
+    ({ ...computeMatchScore({ job: on, labels, cvSeniority: null, keptInferred: new Set() }), ...changes });
+
+  describe("the same input", () => {
+    it("is scored again with no model call: the same labels, the same total", async () => {
+      const model = fakeModel(answer);
+      const first = await scoreMatch(deps(model), input());
+      const again = await scoreMatch(deps(model), { ...input(), previous: first });
+      expect(model.logged).toHaveLength(1);
+      expect(again).toEqual(first);
+    });
+
+    it("counts its pairs as their verdicts say today, still with no model call", async () => {
+      const work = () => {
+        const base = input();
+        base.view.experience = [role("a", "Coordinator", "2020-01", "2022-12", ["Planned sprints in Trello"])];
+        return { ...base, job: { ...job, requirements: [{ text: "Experience with Asana", kind: "must" as const, category: "skill" as const }] } };
+      };
+      const similar = memoryTailorRepo("user-a", new Map(), memoryTailorDocs());
+      const model = fakeModel(() => (model.requests.length > 1 ? { verdicts: [{ id: "p0", verdict: "similar" }] }
+        : { labels: [{ ...label("r0", { status: "similar", evidence: "Planned sprints in Trello" }), cvTerm: "Trello", jobTerm: "Asana" }] }));
+      const first = await scoreMatch({ model: model.deps, similar }, work());
+      await similar.saveSimilarVerdicts([{ key: pairKey("Trello", "Asana"), cvTerm: "Trello", jobTerm: "Asana", verdict: "unrelated", by: "person" }]);
+      const again = await scoreMatch({ model: model.deps, similar }, { ...work(), previous: first });
+      expect(model.logged.map((call) => call.task)).toEqual(["tailor_score", "tailor_similar"]);
+      expect(again.labels).toEqual([ai("r0", { status: "missing", evidence: null, cvTerm: "Trello", jobTerm: "Asana" })]);
+      expect(again.total).toBeLessThan(first.total!);
+    });
+
+    it("takes the level given now, with no model call", async () => {
+      const model = fakeModel(answer);
+      const first = await scoreMatch(deps(model), { ...input(), seniority: "junior" });
+      const again = await scoreMatch(deps(model), { ...input(), previous: first, seniority: "senior" });
+      expect(model.logged).toHaveLength(1);
+      expect(again).toEqual({ ...first, cvSeniority: "senior" });
+    });
+
+    it("weighs its labels as the ad says today: a line made a must-have counts double, still with no model call", async () => {
+      const model = fakeModel(() => ({ labels: [label("r0"), label("r1", { status: "missing", evidence: null })] }));
+      const first = await scoreMatch(deps(model), { ...input(), job: two });
+      const musts: JobExtraction = { ...two, requirements: two.requirements.map((item) => ({ ...item, kind: "must" as const })) };
+      const again = await scoreMatch(deps(model), { ...input(), job: musts, previous: first });
+      expect(model.logged).toHaveLength(1);
+      expect(again.labels).toEqual(first.labels);
+      expect(again.total).toBeLessThan(first.total!);
+    });
+  });
+
+  it("carries a previous met label whose quote still stands, and asks only about the rest", async () => {
+    const model = fakeModel(() => ({ labels: [label("r1", { status: "missing", evidence: null })] }));
+    const previous = previousOf(two, [ai("r0"), ai("r1", { status: "missing", evidence: null })]);
+    const score = await scoreMatch(deps(model), { ...input(), job: two, previous });
+    expect(score.labels).toEqual([label("r0", { by: "carried" }), ai("r1", { status: "missing", evidence: null })]);
+    expect(asked(model).requirements.map((item: { ref: string }) => item.ref)).toEqual(["r1"]);
+  });
+
+  it("makes no model call when every label is carried or decided by code", async () => {
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), { ...input(), previous: previousOf(job, [ai("r0")]) });
+    expect(model.requests).toEqual([]);
+    expect(score.labels).toEqual([label("r0", { by: "carried" })]);
+  });
+
+  describe("a rise stands only on new text", () => {
+    const work = () => {
+      const base = input();
+      base.view.experience = [role("a", "Engineer", "2020-01", "2022-12", ["Led the TypeScript migration"])];
+      return { ...base, previous: previousOf(job, [ai("r0", { status: "partial" })]) };
+    };
+    const start = ["Built TypeScript services with SQL."];
+
+    it.each([
+      ["a line already on the start", "Built TypeScript services with SQL.", start, label("r0", { status: "partial", by: "carried" })],
+      ["a new line", "Led the TypeScript migration", start, ai("r0", { evidence: "Led the TypeScript migration" })],
+      ["a line of the start, with no start given", "Built TypeScript services with SQL.", null, ai("r0")],
+    ])("met quoting %s", async (_, quote, startTexts, expected) => {
+      const model = fakeModel(() => ({ labels: [label("r0", { evidence: quote })] }));
+      expect((await scoreMatch(deps(model), { ...work(), startTexts })).labels).toEqual([expected]);
+    });
+  });
+
+  it.each([true, false])("lets a fall stand only once the previous quote is gone (quote still there=%s)", async (present) => {
+    const work = input();
+    if (!present) work.view.basics.summary = "Built services.";
+    const model = fakeModel(() => ({ labels: [label("r0", { status: "missing", evidence: null })] }));
+    const score = await scoreMatch(deps(model), { ...work, previous: previousOf(job, [ai("r0", { status: "partial" })]) });
+    expect(score.labels).toEqual([present ? label("r0", { status: "partial", by: "carried" }) : ai("r0", { status: "missing", evidence: null })]);
+  });
+
+  it("a translated copy: the previous Romanian quotes are not on the English view, so the model's lower label stands, and a rise on a line the translated start lacks stands", async () => {
+    const work = input();
+    work.view.experience = [role("a", "Engineer", "2020-01", "2022-12", ["Led the TypeScript migration"])];
+    const startTexts = ["Built TypeScript services with SQL."];
+    const romanian = "Am dezvoltat servicii TypeScript și SQL.";
+    const down = fakeModel(() => ({ labels: [label("r0", { status: "partial" })] }));
+    expect((await scoreMatch(deps(down), { ...work, startTexts, previous: previousOf(job, [ai("r0", { evidence: romanian })]) })).labels)
+      .toEqual([ai("r0", { status: "partial" })]);
+    const up = fakeModel(() => ({ labels: [label("r0", { evidence: "Led the TypeScript migration" })] }));
+    expect((await scoreMatch(deps(up), { ...work, startTexts, previous: previousOf(job, [ai("r0", { status: "partial", evidence: romanian })]) })).labels)
+      .toEqual([ai("r0", { evidence: "Led the TypeScript migration" })]);
+  });
+
+  it("counts a keyword met by text whose word left the view as missing, with no model call", async () => {
+    const work = { ...input(), job: { ...job, keywords: ["SQL"] } };
+    work.view.basics.summary = "Built TypeScript services.";
+    const model = fakeModel(answer);
+    const previous = previousOf(work.job, [ai("r0", { evidence: "Built TypeScript services" }), label("k:SQL", { by: "text" })]);
+    const score = await scoreMatch(deps(model), { ...work, previous });
+    expect(model.requests).toEqual([]);
+    expect(score.labels).toEqual([
+      label("r0", { evidence: "Built TypeScript services", by: "carried" }),
+      label("k:SQL", { status: "missing", evidence: null, by: "text" }),
+    ]);
+  });
+
+  it.each([
+    ["a match/1 score", { policy: "match/1" as const }],
+    ["a score read on other ad lines", { requirementTexts: ["Go"] }],
+  ])("ignores %s: every label code does not decide is asked", async (_, changes) => {
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), { ...input(), previous: previousOf(job, [ai("r0")], changes) });
+    expect(asked(model).requirements.map((item: { ref: string }) => item.ref)).toEqual(["r0"]);
+    expect(score.labels).toEqual([ai("r0")]);
   });
 });
 
@@ -402,14 +608,14 @@ describe("scoreMatch: a quote the model wrapped in quotation marks", () => {
       { text: "Rezultate recunoscute.", kind: "nice", category: "other" },
       { text: "SAP.", kind: "nice", category: "skill" },
     ], responsibilities: [], keywords: ["SAGA"] };
-    return { userId: "user-a", cv, job: ad, keptInferred: new Set<string>() };
+    return { userId: "user-a", view: cv, job: ad };
   };
   const scored = async (evidence: (string | null)[]) => {
     const model = fakeModel(() => ({ cvSeniority: "mid", labels: [
       ...evidence.map((quote, i) => label(`r${i}`, quote === null ? { status: "missing", evidence: null } : { evidence: quote })),
       label("k:SAGA", { evidence: "\"SAGA\"" }),
     ] }));
-    return (await scoreMatch({ model: model.deps }, accountant())).labels;
+    return (await scoreMatch(deps(model), accountant())).labels;
   };
 
   it("reads the words inside the marks: each part, a pair around the whole, and typographic marks", async () => {
@@ -457,38 +663,39 @@ describe("scoreMatch: a quote the model wrapped in quotation marks", () => {
 });
 
 // Asked the same thing four times, the real model called "Engleză | Intermediar" a match for "English at B1 level or
-// above" three times and a partial match once: the plain case is decided in code.
+// above" three times and a partial match once: a language requirement that names a language is decided in code.
 describe("scoreMatch: a language level the ad asks for", () => {
   const scored = async (requirement: string, languages: { name: string; level: string }[], said: Partial<MatchLabel> = { status: "missing", evidence: null }) => {
     const cv = emptyCv("ro");
     cv.languages = languages.map((language, i) => ({ id: `l${i}`, ...language }));
     const ad: JobExtraction = { ...job, requirements: [{ text: requirement, kind: "must", category: "language" }], responsibilities: [], keywords: ["teamwork"] };
-    const model = fakeModel(() => ({ cvSeniority: "mid", labels: [label("r0", said)] }));
-    const result = await scoreMatch({ model: model.deps }, { userId: "user-a", cv, job: ad, keptInferred: new Set<string>() });
-    return [result.labels[0]!.status, result.labels[0]!.evidence, result.labels[0]!.inferred];
+    const model = fakeModel(() => ({ labels: [label("r0", said)] }));
+    const result = await scoreMatch(deps(model), { userId: "user-a", view: cv, job: ad });
+    return [result.labels[0]!.status, result.labels[0]!.evidence, result.labels[0]!.by];
   };
 
   it("is met by a CV level at or above it, whatever language either is written in and whatever the model said", async () => {
-    expect(await scored("English at B1 level or above.", [{ name: "Engleză", level: "Intermediar" }])).toEqual(["met", "Engleză | Intermediar", false]);
-    expect(await scored("Engleză la nivel B2.", [{ name: "English", level: "Native" }], { status: "partial", evidence: "English", inferred: true })).toEqual(["met", "English | Native", false]);
-    expect(await scored("Limba germană, nivel mediu", [{ name: "German", level: "B2 (upper-intermediate)" }])).toEqual(["met", "German | B2 (upper-intermediate)", false]);
+    expect(await scored("English at B1 level or above.", [{ name: "Engleză", level: "Intermediar" }])).toEqual(["met", "Engleză | Intermediar", "rule"]);
+    expect(await scored("Engleză la nivel B2.", [{ name: "English", level: "Native" }], { status: "partial", evidence: "English", inferred: true })).toEqual(["met", "English | Native", "rule"]);
+    expect(await scored("Limba germană, nivel mediu", [{ name: "German", level: "B2 (upper-intermediate)" }])).toEqual(["met", "German | B2 (upper-intermediate)", "rule"]);
   });
 
   it("is partly met by a CV level below it", async () => {
-    expect(await scored("Engleză la nivel B2.", [{ name: "Engleză", level: "B1" }], { status: "met", evidence: "Engleză | B1" })).toEqual(["partial", "Engleză | B1", false]);
-    expect(await scored("Upper-intermediate German", [{ name: "Germană", level: "Mediu" }])).toEqual(["partial", "Germană | Mediu", false]);
+    expect(await scored("Engleză la nivel B2.", [{ name: "Engleză", level: "B1" }], { status: "met", evidence: "Engleză | B1" })).toEqual(["partial", "Engleză | B1", "rule"]);
+    expect(await scored("Upper-intermediate German", [{ name: "Germană", level: "Mediu" }])).toEqual(["partial", "Germană | Mediu", "rule"]);
   });
 
-  it("leaves everything else to the model: no level asked for, two languages, a language the CV lacks, a level it cannot read", async () => {
+  it("decides every one that names a language: no level asked, two languages, a language the CV lacks, a level it cannot read; one that names none goes to the model", async () => {
     const said = { status: "met" as const, evidence: "Română" };
-    expect(await scored("Comunicare clară în limba română.", [{ name: "Română", level: "Limbă maternă" }], said)).toEqual(["met", "Română", false]);
-    expect(await scored("English B2 and German B1", [{ name: "English", level: "C1" }, { name: "German", level: "A2" }])).toEqual(["missing", null, false]);
-    expect(await scored("French at B2 level", [{ name: "English", level: "C1" }])).toEqual(["missing", null, false]);
-    expect(await scored("English at B2 level", [{ name: "English", level: "good" }])).toEqual(["missing", null, false]);
+    expect(await scored("Comunicare clară în limba română.", [{ name: "Română", level: "Limbă maternă" }], said)).toEqual(["met", "Română | Limbă maternă", "rule"]);
+    expect(await scored("English B2 and German B1", [{ name: "English", level: "C1" }, { name: "German", level: "A2" }])).toEqual(["partial", "English | C1 | German | A2", "rule"]);
+    expect(await scored("French at B2 level", [{ name: "English", level: "C1" }])).toEqual(["missing", null, "rule"]);
+    expect(await scored("English at B2 level", [{ name: "English", level: "good" }])).toEqual(["partial", "English | good", "rule"]);
+    expect(await scored("Good written communication in the client's language", [{ name: "Română", level: "Limbă maternă" }], said)).toEqual(["met", "Română", "ai"]);
   });
 
   it("keeps the owner's rule for a fluent or advanced requirement", async () => {
-    expect(await scored("Fluent English", [{ name: "English", level: "C1" }])).toEqual(["met", "English | C1", false]);
-    expect(await scored("Fluent English", [{ name: "English", level: "B2" }])).toEqual(["partial", "English | B2", false]);
+    expect(await scored("Fluent English", [{ name: "English", level: "C1" }])).toEqual(["met", "English | C1", "rule"]);
+    expect(await scored("Fluent English", [{ name: "English", level: "B2" }])).toEqual(["partial", "English | B2", "rule"]);
   });
 });

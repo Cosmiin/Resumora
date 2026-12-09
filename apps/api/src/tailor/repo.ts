@@ -1,5 +1,6 @@
 import { StoredCvSchema, type CvContent, type JobScore, type MatchScore, type Steering, type TailoredCv, type TailorLanguage, type TailorRun, type TailorSection, type Tone } from "@resumora/shared";
 import type { SaveResult } from "../cv/repo.ts";
+import type { SimilarVerdict } from "./similar.ts";
 
 export type ScoreTarget = "base" | "tailored";
 
@@ -17,16 +18,20 @@ export const sameCv = (a: unknown, b: unknown): boolean =>
 
 /**
  * The job's scores for one tailored copy: the one named by `cvId` when it is a copy of this job,
- * otherwise the copy saved last. The tailored score is always that copy's own.
+ * otherwise the copy saved last. The tailored score is always that copy's own. With `baseStale`, the answer says whether
+ * the Base score is stale (design 6.11), when there is one.
  */
-export async function jobScore(tailor: TailorRepo, jobId: string, cvId?: string): Promise<JobScore> {
+export async function jobScore(
+  tailor: TailorRepo, jobId: string, cvId?: string, baseStale?: (base: MatchScore) => boolean | Promise<boolean>,
+): Promise<JobScore> {
   const [base, copies, hasTailoredCv] = await Promise.all([
     tailor.getScore(jobId, "base"), tailor.scoreCopies(jobId), tailor.hasTailoredCv(jobId),
   ]);
+  const said = base && baseStale ? { baseStale: await baseStale(base) } : {};
   const copy = copies.find((item) => item.id === cvId) ?? copies[0];
-  if (!copy) return { base, tailored: null, tailoredCvId: null, stale: false, hasTailoredCv };
+  if (!copy) return { base, tailored: null, tailoredCvId: null, stale: false, hasTailoredCv, ...said };
   const tailored = await tailor.getScore(jobId, "tailored", copy.id) ?? copy.score;
-  return { base, tailored, tailoredCvId: copy.id, stale: copy.scoreStale || !tailored, hasTailoredCv };
+  return { base, tailored, tailoredCvId: copy.id, stale: copy.scoreStale || !tailored, hasTailoredCv, ...said };
 }
 
 export type NewTailoredCv = {
@@ -109,6 +114,10 @@ export interface TailorRepo {
   /** The job's cached tone examples (jobs.tone_examples); null when none. */
   getToneExamples(jobId: string): Promise<ToneExamples | null>;
   saveToneExamples(jobId: string, examples: ToneExamples): Promise<void>;
+  /** The person's verdicts on these pairs (by `pairKey`); a pair never judged is not in the map. */
+  similarVerdicts(keys: string[]): Promise<Map<string, SimilarVerdict>>;
+  /** A person's verdict replaces any verdict on its pair; an AI verdict is saved only for a pair without one. */
+  saveSimilarVerdicts(rows: SimilarVerdict[]): Promise<void>;
 }
 
 export type Review = Record<string, unknown>;

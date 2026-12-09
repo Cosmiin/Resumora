@@ -46,6 +46,7 @@ export const USER_TABLES = [
   "tailored_cvs",
   "tailor_runs",
   "match_scores",
+  "similar_pairs",
   "ai_calls",
 ] as const;
 

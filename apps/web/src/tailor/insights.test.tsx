@@ -52,23 +52,20 @@ describe("what the person learns after a tailoring", () => {
     ]);
   });
 
-  it("lists what still holds the match down, the biggest gain first, each with its points and what to do", () => {
+  it("lists what still holds the match down, grouped by where it is fixed, each with its points and what to do", () => {
     setLanguage("en");
     render(<Insights base={base} final={final} job={job} cv={cv} />);
-    const steps = within(screen.getByRole("list", { name: "Raise your match" })).getAllByRole("listitem");
-    // The must-have that is not shown at all caps the match, so it leads.
-    expect(steps[0]).toHaveTextContent("English at B2 level.");
-    expect(steps[0]).toHaveTextContent("Must-have");
+    const rows = (name: string) => within(screen.getByRole("region", { name })).getAllByRole("listitem").map((item) => item.textContent ?? "");
     // What to do names the place on the CV: a language goes under Languages, a certificate under Education or Certifications.
-    expect(steps[0]).toHaveTextContent("If it is true for you, add the language and your level under Languages.");
-    expect(steps[0]!.textContent).toMatch(/^\+\d+/);
-    const texts = steps.map((step) => step.textContent ?? "");
-    expect(texts.some((text) => text.includes("ISTQB certificate") && text.includes("write it under Education or Certifications"))).toBe(true);
-    expect(texts.some((text) => text.includes("SQL") && text.includes("Not on your CV. If it is true for you, say so in your answers"))).toBe(true);
-    expect(texts.some((text) => text.includes("Cypress") && text.includes("Keyword") && text.includes("Your CV hints at it"))).toBe(true);
-    // Five at most; the rest are counted.
-    expect(steps).toHaveLength(5);
-    expect(screen.queryByText(/smaller ones/)).toBeNull();
+    expect(rows("Languages")).toEqual([expect.stringMatching(/^\+\d+/)]);
+    expect(rows("Languages")[0]).toMatch(/English at B2 level\..*Must-have.*If it is true for you, add the language and your level under Languages\./);
+    expect(rows("Studies and certificates")).toEqual([expect.stringMatching(/ISTQB certificate.*write it under Education or Certifications/)]);
+    expect(rows("Skills and experience")).toEqual([expect.stringMatching(/SQL.*Not on your CV\. If it is true for you, say so in your answers/)]);
+    // The biggest gain first: a keyword not on the CV before one it hints at.
+    expect(rows("Keywords")).toEqual([expect.stringContaining("CI/CD"), expect.stringMatching(/Cypress.*Keyword.*Your CV hints at it/)]);
+    // Without where the CV opens and without questions to go back to, nothing to press.
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("says so when nothing holds the match down", () => {
@@ -87,7 +84,7 @@ describe("what the person learns after a tailoring", () => {
     const rows = within(screen.getByRole("list", { name: "Unde apare fiecare cuvânt-cheie în CV-ul tău" })).getAllByRole("listitem").map((item) => item.textContent);
     expect(rows[0]).toBe("Selenium în Tester · Brândușa adăugat la adaptare");
     expect(rows[3]).toBe("CI/CD nu apare în CV");
-    expect(within(screen.getByRole("list", { name: "Crește potrivirea" })).getAllByRole("listitem")[0]).toHaveTextContent("Obligatoriu");
+    expect(within(screen.getByRole("region", { name: "Limbi străine" })).getAllByRole("listitem")[0]).toHaveTextContent("Obligatoriu");
     setLanguage("en");
   });
 });

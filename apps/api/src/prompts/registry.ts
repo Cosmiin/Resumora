@@ -52,7 +52,8 @@ export const PROMPT_FILES: PromptFile[] = [
   { path: "prompts/language.ts", version: 2, hash: "29c65aa7ceaa" },
   { path: "tailor/question-prompts.ts", version: 1, hash: "65d0a1f22597" },
   { path: "tailor/tone-examples.ts", version: 1, hash: "c69718cc1881" },
-  { path: "tailor/score-prompts.ts", version: 2, hash: "eb1968516eff" },
+  { path: "tailor/score-prompts.ts", version: 4, hash: "d9a63497282f" },
+  { path: "tailor/similar-prompts.ts", version: 1, hash: "f205ebc68dfc" },
   { path: "tailor/translate-prompts.ts", version: 2, hash: "47f211b78ca8" },
   { path: "tailor/section-prompts.ts", version: 2, hash: "b239641258ee" },
   { path: "tailor/layout-pass.ts", version: 1, hash: "3a2175af7abb" },
@@ -113,8 +114,11 @@ export const PROMPTS: PromptEntry[] = [
 
   // Tailoring
   { task: "tailor_score", flow: "tailor", tier: "base", files: ["tailor/score-prompts.ts"],
-    purpose: "Labels each requirement and keyword of the ad as met, partial or missing, with a quote from the CV as evidence.",
-    checks: "Schema; the quote is read as the CV has it and must be on the CV, else the label falls to missing; a language level is compared in code; the total is computed in code." },
+    purpose: "Labels the requirements and keywords code could not decide as met, partial, similar or missing, with a quote from the CV as evidence; a similar label names the CV's thing and the ad's.",
+    checks: "Schema; keywords found on the CV, language requirements and the level are decided in code and never asked; the quote must stand in a text the recruiter reads, else the label falls to missing; a keyword not on the CV counts only as a similar pair (the model's met or partial for it is missing); a similar label must name its terms in the quote and in the ad's line; the total is computed in code." },
+  { task: "tailor_similar", flow: "tailor", tier: "base", files: ["tailor/similar-prompts.ts"],
+    purpose: "Checks each new pair of a similar label, the CV's thing and the ad's thing, as the same thing, a similar one or unrelated, before the score counts it; the verdict is kept per person and reused at every job.",
+    checks: "Schema; one call for all new pairs, each answered exactly once or the score fails and nothing is kept; only the two terms and the ad's line are sent, never a line of the CV; a pair with a kept verdict, the person's above all, is never sent again; the status follows from the verdict in code." },
   { task: "tailor_questions", flow: "tailor", tier: "base", files: ["tailor/question-prompts.ts", "skill-name.ts"],
     purpose: "Writes the few questions that close the ad's gaps (asked once, and again only when the match would end lower).",
     checks: "Schema; capped per run and per role; a question about something the CV already shows is dropped." },

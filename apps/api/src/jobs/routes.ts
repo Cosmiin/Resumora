@@ -1,10 +1,15 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { CreateJobBodySchema, JobListQuerySchema, JobPatchBodySchema, findJobPosting, normalizeJobUrl } from "@resumora/shared";
+import {
+  CreateJobBodySchema, JobListQuerySchema, JobPatchBodySchema, findJobPosting, normalizeJobUrl,
+  type Job, type JobExtraction, type JobScore, type MatchScore,
+} from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
+import { baseView, freshBaseScore, isStale } from "../tailor/base-score.ts";
 import { jobScore, type TailorRepo } from "../tailor/repo.ts";
-import { scoreMatch } from "../tailor/score.ts";
+import { usableScore } from "../tailor/score.ts";
+import { pairKey, remapSimilar, TERM_MAX, type SimilarVerdict } from "../tailor/similar.ts";
 import type { AppEnv } from "../app.ts";
 import { ApiError } from "../errors.ts";
 import { JOBS_PER_DAY, decodeJobCursor, encodeJobCursor, type JobMessage, type JobRepo } from "./repo.ts";
@@ -16,6 +21,20 @@ const tooLarge = () => new ApiError(413, "payload_too_large", "This page is too 
 const tooShort = () => new ApiError(400, "text_too_short", "Not enough text on this page. Select the job description and try again.");
 const notFound = () => new ApiError(404, "not_found", "That job doesn't exist.");
 
+/** The person's "Nu e similar": the CV's term and the ad's, as the final page shows the pair. */
+const SimilarBodySchema = z.object({ cvTerm: z.string().trim().min(1).max(TERM_MAX), jobTerm: z.string().trim().min(1).max(TERM_MAX) });
+
+/** The pairs the scores' similar labels name, once each (`pairKey`). */
+const pairsOf = (scores: readonly (MatchScore | null)[]) => [...new Set(scores.flatMap((score) => (score?.labels ?? [])
+  .flatMap(({ cvTerm, jobTerm }) => (cvTerm && jobTerm ? [pairKey(cvTerm, jobTerm)] : []))))];
+
+/**
+ * A kept score as the person's pair verdicts count today (design 6.4): worked out again in code when a verdict moved
+ * one of its labels, else the same score. A score read on other lines of the ad is left as it is.
+ */
+const follow = (score: MatchScore | null, verdicts: ReadonlyMap<string, SimilarVerdict>, job: JobExtraction) =>
+  (score && usableScore(score, job) ? remapSimilar(score, verdicts, job) : score);
+
 export function jobRoutes(deps: {
   repoFor(c: Context<AppEnv>): JobRepo;
   tailorRepoFor(c: Context<AppEnv>): TailorRepo;
@@ -25,6 +44,29 @@ export function jobRoutes(deps: {
   now(): Date;
 }) {
   const app = new Hono<AppEnv>();
+
+  /**
+   * The job's scores for the copy `?cv=` picks (anything else counts as absent), as GET /:id/score answers them. Each
+   * follows the person's pair verdicts (design 6.4): one a verdict moved is saved, with no AI call. A copy edited since
+   * its score is only shown so: saving its score would mark it up to date.
+   */
+  async function scoresFor(c: Context<AppEnv>, tailor: TailorRepo, job: Job): Promise<JobScore> {
+    const { extracted } = job;
+    // A Base score under the old rule is stale whatever the CV says; else the Base CV is read to compare hashes.
+    const stale = async (base: MatchScore) => base.policy !== "match/2"
+      || (extracted != null && isStale(base, baseView((await deps.cvFor(c).get()).content, extracted).hash));
+    const answer = await jobScore(tailor, job.id, c.req.query("cv"), stale);
+    const keys = pairsOf([answer.base, answer.tailored]);
+    if (!extracted || keys.length === 0) return answer;
+    const verdicts = await tailor.similarVerdicts(keys);
+    const base = follow(answer.base, verdicts, extracted);
+    const tailored = follow(answer.tailored, verdicts, extracted);
+    if (base && base !== answer.base) await tailor.saveScore(job.id, "base", null, base);
+    if (tailored && tailored !== answer.tailored && answer.tailoredCvId && !answer.stale) {
+      await tailor.saveScore(job.id, "tailored", answer.tailoredCvId, tailored);
+    }
+    return { ...answer, base, tailored };
+  }
 
   app.post("/", async (c) => {
     if (Number(c.req.header("content-length") ?? 0) > MAX_BODY_BYTES) throw tooLarge();
@@ -91,25 +133,48 @@ export function jobRoutes(deps: {
 
   app.get("/:id/score", async (c) => {
     const id = c.req.param("id");
-    if (!isUuid(id) || !(await deps.repoFor(c).get(id))) throw notFound();
-    // ?cv= picks one of the job's tailored CVs; anything else counts as absent.
-    return c.json(await jobScore(deps.tailorRepoFor(c), id, c.req.query("cv")));
+    const job = isUuid(id) ? await deps.repoFor(c).get(id) : null;
+    if (!job) throw notFound();
+    return c.json(await scoresFor(c, deps.tailorRepoFor(c), job));
   });
 
-  /** Score 1 for a ready job that has none yet (saved before scoring existed, or scoring failed once); never rescores. */
+  /**
+   * The person's "Nu e similar" on a similar pair (design 6.4, 6.12): unrelated from then on, at every job, and never
+   * sent to the AI again. This job's Base score and each copy's latest score follow it in code, with no AI call (a copy
+   * edited since its score is left to its re-check); other jobs follow on their next read. Answers as GET /:id/score.
+   */
+  app.post("/:id/similar", async (c) => {
+    const id = c.req.param("id");
+    const { cvTerm, jobTerm } = SimilarBodySchema.parse(await c.req.json().catch(() => ({})));
+    const job = isUuid(id) ? await deps.repoFor(c).get(id) : null;
+    if (!job) throw notFound();
+    const tailor = deps.tailorRepoFor(c);
+    await tailor.saveSimilarVerdicts([{ key: pairKey(cvTerm, jobTerm), cvTerm, jobTerm, verdict: "unrelated", by: "person" }]);
+    if (job.extracted) {
+      const copies = (await tailor.scoreCopies(id)).filter((copy) => !copy.scoreStale);
+      const latest = await Promise.all(copies.map(async (copy) => ({ id: copy.id, score: await tailor.getScore(id, "tailored", copy.id) ?? copy.score })));
+      const keys = pairsOf(latest.map(({ score }) => score));
+      const verdicts = keys.length > 0 ? await tailor.similarVerdicts(keys) : new Map<string, SimilarVerdict>();
+      for (const copy of latest) {
+        const moved = follow(copy.score, verdicts, job.extracted);
+        if (moved && moved !== copy.score) await tailor.saveScore(id, "tailored", copy.id, moved);
+      }
+    }
+    return c.json(await scoresFor(c, tailor, job));
+  });
+
+  /**
+   * Score 1 for a ready job: worked out when it has none (saved before scoring existed, or scoring failed once) or a
+   * stale one (design 6.11); a fresh one is returned as it is.
+   */
   app.post("/:id/score", async (c) => {
     const id = c.req.param("id");
     const job = isUuid(id) ? await deps.repoFor(c).get(id) : null;
     if (!job) throw notFound();
     if (job.status !== "ready" || !job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
     const tailor = deps.tailorRepoFor(c);
-    if (!(await tailor.getScore(id, "base"))) {
-      const base = await scoreMatch({ model: deps.modelFor(c) }, {
-        userId: c.get("user").id, cv: (await deps.cvFor(c).get()).content, job: job.extracted, keptInferred: new Set(),
-      });
-      await tailor.saveScore(id, "base", null, base);
-    }
-    return c.json(await jobScore(tailor, id));
+    await freshBaseScore({ model: deps.modelFor(c), tailor, cv: deps.cvFor(c) }, { userId: c.get("user").id, jobId: id, job: job.extracted });
+    return c.json(await jobScore(tailor, id, undefined, () => false));
   });
 
   app.patch("/:id", async (c) => {
