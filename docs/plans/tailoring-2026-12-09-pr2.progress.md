@@ -247,3 +247,15 @@ Make.com and Zapier are on the CV; several keyword partials rest on loose lines 
 cause: design 6.4 lets the AI give a keyword code did not find met (read as partial), partial, similar or missing; a
 partial on a loose line flips between runs. Decision for Cosmin before any merge.
 spend so far: 109 real calls, about $1.22 (announced: 75-110 calls, $1-1.5).
+
+## Task G: a keyword the CV does not write counts only as a similar pair — done, waiting for Cosmin's pick
+session: project thread · builder: claude
+commit: 4a7e06a4 (base 8333003c) · reviews: 2 (agents) · fix rounds: 1 · guard denials: 0
+open: built ahead of Cosmin's answer on the decision page (option 1, recommended): if he picks another option, revert
+4a7e06a4 before the merge. Then the trial again on Claude (about 90-110 calls, $1.1-1.4), only after his pick.
+rulings: `apps/api/src/prompts/registry.ts` was outside the brief's files: the registry test asks for the score prompt's
+version to be raised with any text change (3 to 4, hash d9a63497282f), and its check line said the model's met for a
+keyword counts as partial (now: only a similar pair counts). The prompt's example stays outside the trial's jobs
+(ArchiCAD for Revit, already in the prompt), so the trial does not test the prompt's own example. The test that drops
+unknown and repeated keyword labels now keeps similar pairs: with partials gone it would have passed whatever the code did.
+fix round 1: the full suite failed on the prompt registry (version not raised); raised, re-reviewed, all suites green.
