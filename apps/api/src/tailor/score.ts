@@ -6,7 +6,9 @@ import { asOnCv, languageLevel } from "./evidence.ts";
 import { scoreSystemPrompt, scoreUserMessage } from "./score-prompts.ts";
 import { stripHeader } from "./strip-header.ts";
 
-const ScoreLabelsSchema = z.object({ labels: z.array(MatchLabelSchema), cvSeniority: JobExtractionSchema.shape.seniority });
+/** What the model may answer: three statuses. "similar" is the similar check's verdict, never the model's. */
+const ModelLabelSchema = MatchLabelSchema.extend({ status: z.enum(["met", "partial", "missing"]) });
+const ScoreLabelsSchema = z.object({ labels: z.array(ModelLabelSchema), cvSeniority: JobExtractionSchema.shape.seniority });
 
 function cvText(value: unknown): string[] {
   if (typeof value === "string") return [value];

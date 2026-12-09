@@ -39,7 +39,7 @@ describe("tailoring schemas", () => {
     ["ToneSchema", ToneSchema, "neutral", "casual"],
     ["TailorSectionSchema", TailorSectionSchema, "experience", "education"],
     ["MatchLabelSchema", MatchLabelSchema, label, { ...label, status: "unknown" }],
-    ["MatchScoreSchema", MatchScoreSchema, score, { ...score, policy: "match/2" }],
+    ["MatchScoreSchema", MatchScoreSchema, score, { ...score, policy: "match/3" }],
     ["QuestionSchema", QuestionSchema, question, { ...question, kind: "freeform" }],
     ["AnswerSchema", AnswerSchema, answer, { ...answer, via: "email" }],
     ["FlagSchema", FlagSchema, flag, { ...flag, rule: "unknown" }],
@@ -74,6 +74,13 @@ describe("tailoring schemas", () => {
       ...score, parts: { ...score.parts, keywords: { points: "many", max: 30 } },
     }).success).toBe(false);
     expect(MatchLabelSchema.safeParse({ ...label, evidence: null }).success).toBe(true);
+  });
+
+  it("reads what the next score rule and the new questions will store", () => {
+    const similar = { ...label, status: "similar" };
+    expect(MatchScoreSchema.safeParse({ ...score, policy: "match/2", labels: [similar] }).success).toBe(true);
+    expect(MatchLabelSchema.safeParse({ ...label, status: "close" }).success).toBe(false);
+    for (const kind of ["level", "holds"]) expect(QuestionSchema.safeParse({ ...question, kind }).success).toBe(true);
   });
 
   it("accepts skipped answers and questions without a role", () => {

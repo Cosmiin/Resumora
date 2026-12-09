@@ -1,13 +1,13 @@
 import { useId, useState, type ReactNode } from "react";
-import type { JobExtraction, MatchLabel, MatchScore } from "@resumora/shared";
+import { labelState, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
 import { useT } from "../i18n/t.ts";
 import { Progress } from "../ui/Progress.tsx";
 
 type Requirements = JobExtraction["requirements"];
 export type MatchStatus = "met" | "partial" | "missing";
 
-/** An inferred match counts as partly met until the person confirms it during tailoring. */
-const statusOf = (label: MatchLabel | undefined): MatchStatus => (label?.inferred ? "partial" : label?.status ?? "missing");
+/** As the score counts it: a guess, a partial or a similar match is partly met. */
+const statusOf = (label: MatchLabel | undefined): MatchStatus => labelState(label);
 const labelFor = (score: MatchScore, index: number) => score.labels.find((item) => item.kind === "requirement" && item.ref === `r${index}`);
 
 /**
