@@ -8,7 +8,7 @@ vi.mock("./tailor-api.ts", () => ({
   startTailoring: vi.fn(), getRun: vi.fn(), getScores: vi.fn(), askGaps: vi.fn(), sendAnswers: vi.fn(), prepareRun: vi.fn(), writeStep: vi.fn(), finishRun: vi.fn(),
   getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(),
 }));
-vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(), scoreJob: vi.fn() }));
+vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(), scoreJob: vi.fn(), recheckScore: vi.fn() }));
 vi.mock("../cv/enrich/useVoice.ts", () => ({ useVoice: vi.fn() }));
 vi.mock("../cv/cv-api.ts", () => ({ getCv: vi.fn() }));
 vi.mock("./tailored-api.ts", () => ({ getTailored: vi.fn(), reviewItem: vi.fn() }));
@@ -16,7 +16,7 @@ vi.mock("./tailored-api.ts", () => ({ getTailored: vi.fn(), reviewItem: vi.fn() 
 vi.mock("./fit-run.ts", () => ({ fitRun: vi.fn(async () => {}) }));
 import { getCv } from "../cv/cv-api.ts";
 import { useVoice } from "../cv/enrich/useVoice.ts";
-import { getJob, scoreJob } from "../jobs/jobs-api.ts";
+import { getJob, recheckScore, scoreJob } from "../jobs/jobs-api.ts";
 import { ApiClientError } from "../lib/api.ts";
 import { askGaps, changeSteering, finishRun, getRun, getScores, getSteering, getToneExamples, prepareRun, sendAnswers, startTailoring, writeStep } from "./tailor-api.ts";
 import { getTailored } from "./tailored-api.ts";
@@ -33,7 +33,8 @@ const makeRun = (over: Partial<TailorRun> = {}): TailorRun => ({
   id: "run1", userId: "u1", jobId: "one", tailoredCvId: "cv1", kind: "tailor", sections, status: "running", currentSection: "experience",
   questions: null, answers: null, proposals: null, errorCode: null, roleOrder: ["r1", "r2"], currentRoleId: "r1", createdAt: at, updatedAt: at, ...over,
 });
-const score = (total: number): MatchScore => ({ policy: "match/1", total, band: "fair", capped: false, labels: [],
+/** A score under today's rule; one under the old rule (match/1) is checked again on the final page. */
+const score = (total: number, policy: MatchScore["policy"] = "match/2"): MatchScore => ({ policy, total, band: "fair", capped: false, labels: [],
   parts: { requirements: null, keywords: null, seniority: null, langEdu: null } });
 const gap = (id: string, skill: string): TailorQuestion => ({
   id, section: "experience", roleId: null, text: `Did you use ${skill}?`, kind: "skill", options: [], reason: `The ad asks for ${skill}.`, gap: `k:${skill}`, skill, scope: "all",
@@ -154,6 +155,30 @@ describe("tailoring in three screens", () => {
     expect(writeStep).not.toHaveBeenCalled();
     expect(finishRun).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByLabelText("Match")).toHaveTextContent("79"));
+    // A match under today's rule is not checked again.
+    expect(recheckScore).not.toHaveBeenCalled();
+  });
+
+  it("checks a final match under the old rule once, and shows the new one", async () => {
+    localStorage.setItem("resumora.tailorRun.one", "run1");
+    vi.mocked(getRun).mockResolvedValue(done());
+    vi.mocked(getScores).mockResolvedValue({ base: score(62), tailored: score(79, "match/1") });
+    vi.mocked(recheckScore).mockResolvedValue({ base: score(62), tailored: score(83), tailoredCvId: "cv1", stale: false, hasTailoredCv: true });
+    renderFlow();
+    expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Match")).toHaveTextContent("83"));
+    expect(screen.getByLabelText("Match")).not.toHaveTextContent("79");
+    expect(recheckScore).toHaveBeenCalledExactlyOnceWith("cv1");
+  });
+
+  it("works a stale match with the Base CV out before using it, and never shows the old one", async () => {
+    vi.mocked(getScores).mockResolvedValue({ base: score(48, "match/1"), tailored: null, baseStale: true });
+    vi.mocked(scoreJob).mockResolvedValue({ base: score(55), tailored: null, tailoredCvId: null, stale: false, hasTailoredCv: false, baseStale: false });
+    renderFlow();
+    expect(await screen.findByRole("heading", { name: "The job asks for 2 things your CV doesn't show" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Match")).toHaveTextContent("55"));
+    expect(screen.getByLabelText("Match")).not.toHaveTextContent("48");
+    expect(scoreJob).toHaveBeenCalledExactlyOnceWith("one");
   });
 
   it("names a part that couldn't be tailored on the final page", async () => {

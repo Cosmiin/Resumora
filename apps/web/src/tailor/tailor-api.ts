@@ -28,10 +28,10 @@ export async function sendAnswers(id: string, answers: Answer[]): Promise<void> 
   await apiFetch(`${run(id)}/answers`, { method: "POST", json: { answers }, schema: z.object({ ok: z.literal(true) }) });
 }
 
-/** Score 1 (base) and the newest Score 2 (tailored) for the job. */
-export function getScores(jobId: string): Promise<{ base: MatchScore | null; tailored: MatchScore | null }> {
+/** Score 1 (base) and the newest Score 2 (tailored) for the job; baseStale: Score 1 is to be worked out again (design 6.11). */
+export function getScores(jobId: string): Promise<{ base: MatchScore | null; tailored: MatchScore | null; baseStale?: boolean }> {
   return apiFetch(`/v1/jobs/${encodeURIComponent(jobId)}/score`, {
-    schema: z.object({ base: MatchScoreSchema.nullable(), tailored: MatchScoreSchema.nullable() }),
+    schema: z.object({ base: MatchScoreSchema.nullable(), tailored: MatchScoreSchema.nullable(), baseStale: z.boolean().optional() }),
   });
 }
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { JobExtraction, JobListPage, MatchScore } from "@resumora/shared";
+import { computeMatchScore, cvHash, recruiterView, type CvContent, type Experience, type JobExtraction, type JobListPage, type MatchLabel, type MatchScore } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
+import type { CvRepo } from "../src/cv/repo.ts";
 import { memoryJobs } from "../src/jobs/memory-repo.ts";
 import { JOBS_PER_DAY, type JobMessage } from "../src/jobs/repo.ts";
 
@@ -335,7 +336,8 @@ describe("job endpoints", () => {
     await memoryTailorRepo("user-a", scores).saveScore(id, "tailored", "cv-a", score);
     const res = await request(id);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ base: score, ...none });
+    // Read under the old rule: it is worked out again (design 6.11).
+    expect(await res.json()).toEqual({ base: score, baseStale: true, ...none });
     await error(await request(id, "token-b"), 404, "not_found");
     await error(await request(crypto.randomUUID()), 404, "not_found");
     await error(await request("invalid"), 404, "not_found");
@@ -370,6 +372,83 @@ describe("job endpoints", () => {
     await store.admin.finish(id, toAsk);
     await error(await app.request(`/v1/jobs/${id}/score`, { method: "POST", headers: { authorization: "Bearer token-a" } }), 502, "ai_failed");
     expect(await memoryTailorRepo("user-a", scores).getScore(id, "base")).toBeNull();
+  });
+
+  describe("a Base score read under the old rule, or on a Base CV that changed since", () => {
+    const role: Experience = {
+      id: "role", company: "Example", title: "Developer", location: "", startDate: "2019-01", endDate: "", current: true,
+      description: "", notes: [], bullets: [{ id: "b0", text: "Built TypeScript services." }, { id: "b1", text: "Ran the payroll export." }],
+    };
+    const content: CvContent = { ...emptyCv("en"), experience: [role] };
+    /** The same Base CV with its second line worded otherwise. */
+    const edited: CvContent = { ...content, experience: [{ ...role, bullets: [role.bullets[0]!, { id: "b1", text: "Mentored two new developers." }] }] };
+    const withLines: JobExtraction = { ...extracted, requirements: [
+      { text: "TypeScript", kind: "must", category: "skill" }, { text: "Mentoring", kind: "nice", category: "experience" },
+    ] };
+    const labels: MatchLabel[] = [
+      { ref: "r0", kind: "requirement", status: "met", evidence: "Built TypeScript services.", inferred: false, by: "ai" },
+      { ref: "r1", kind: "requirement", status: "missing", evidence: null, inferred: false, by: "ai" },
+    ];
+    /** A Base score read on `cv` under today's rule, as the job page saves it. */
+    const readOn = (cv: CvContent) =>
+      computeMatchScore({ job: withLines, labels, cvSeniority: "mid", keptInferred: new Set(), cvHash: cvHash(recruiterView(cv, { job: withLines })) });
+    const headers = { authorization: "Bearer token-a" };
+    let cv: CvRepo;
+    let model: ReturnType<typeof fakeModel>;
+    let id: string;
+    beforeEach(async () => {
+      cv = memoryCvRepo();
+      await cv.save(content, 0);
+      model = fakeModel(() => ({ labels: [{ ref: "r1", kind: "requirement", status: "missing", evidence: null }] }));
+      app = createApp({ ...deps, cvRepo: () => cv, model: () => model.deps });
+      id = await create();
+      await store.admin.finish(id, withLines);
+    });
+    type Answer = { base: MatchScore | null; baseStale?: boolean };
+    const read = async () => await (await app.request(`/v1/jobs/${id}/score`, { headers })).json() as Answer;
+    const score1 = async () => await (await app.request(`/v1/jobs/${id}/score`, { method: "POST", headers })).json() as Answer;
+    const saveBase = (base: MatchScore) => memoryTailorRepo("user-a", scores).saveScore(id, "base", null, base);
+
+    it("GET says so: stale under the old rule and after a visible line changed, not after a role note was added", async () => {
+      expect(await read()).not.toHaveProperty("baseStale");
+      await saveBase(score);
+      expect((await read()).baseStale).toBe(true);
+      await saveBase(readOn(content));
+      expect((await read()).baseStale).toBe(false);
+      const note = { id: "n1", question: "Did you mentor anyone?", answer: "Two juniors.", via: ["type" as const], askedAt: "2026-12-01T10:00:00.000Z" };
+      await cv.save({ ...content, experience: [{ ...role, notes: [note] }] }, 1);
+      expect((await read()).baseStale).toBe(false);
+      await cv.save(edited, 2);
+      expect((await read()).baseStale).toBe(true);
+      // Reading never works anything out.
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it("POST returns a fresh one as it is, with no model call", async () => {
+      await saveBase(readOn(content));
+      expect(await score1()).toMatchObject({ base: readOn(content), baseStale: false });
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it("POST works a stale one out again once, asking only what its kept labels leave open, and saves it", async () => {
+      await saveBase(readOn(content));
+      await cv.save(edited, 1);
+      const answer = await score1();
+      expect(model.logged.map((call) => call.task)).toEqual(["tailor_score"]);
+      const sent = JSON.parse((model.requests[0]!.messages as { content: string }[])[1]!.content) as { requirements: { ref: string }[] };
+      // The TypeScript line is still on the CV: its label is carried, not asked again.
+      expect(sent.requirements.map(({ ref }) => ref)).toEqual(["r1"]);
+      expect(answer.baseStale).toBe(false);
+      expect(answer.base).toMatchObject({ policy: "match/2", cvHash: cvHash(recruiterView(edited, { job: withLines })) });
+      expect(answer.base!.labels).toEqual([
+        expect.objectContaining({ ref: "r0", status: "met", by: "carried" }), expect.objectContaining({ ref: "r1", status: "missing" }),
+      ]);
+      expect(await memoryTailorRepo("user-a", scores).getScore(id, "base")).toEqual(answer.base);
+      expect((await read()).baseStale).toBe(false);
+      // Fresh from then on: nothing more is worked out.
+      expect((await score1()).base).toEqual(answer.base);
+      expect(model.requests).toHaveLength(1);
+    });
   });
 
   it("lists each job with its application status and the ad's own closed flag", async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { computeMatchScore, emptyCv, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion } from "@resumora/shared";
+import { computeMatchScore, cvHash, emptyCv, recruiterView, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
 import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import type { CvRepo } from "../src/cv/repo.ts";
@@ -29,6 +29,8 @@ const baseLabels = [
 ];
 const scoreOf = (labels: MatchLabel[], cvSeniority: JobExtraction["seniority"] = "senior") =>
   computeMatchScore({ job, labels, cvSeniority, keptInferred: new Set() });
+/** The Base score read on the Base CV as it stands: the gap questions take it as it is (design 6.11). */
+const onBase = (labels: MatchLabel[]) => ({ ...scoreOf(labels), cvHash: cvHash(recruiterView(base, { job })) });
 
 let replies: unknown[];
 let model: ReturnType<typeof fakeModel>;
@@ -177,7 +179,7 @@ describe("a match that ends lower is never silent", () => {
   });
 
   it("supplementary questions are asked about exactly what fell, marked as such, and only once", async () => {
-    const { runId, docId } = await start();
+    const { runId, docId } = await start(onBase(baseLabels));
     await without(docId, "Prepared the yearly audit files");
     replies = [{ labels: [...baseLabels.slice(0, 3), label("k:audit", "missing", null)], cvSeniority: "senior" }];
     expect((await finish(runId)).fell).toEqual([{ ref: "k:audit", kind: "keyword", text: "audit" }]);
@@ -199,7 +201,7 @@ describe("a match that ends lower is never silent", () => {
   });
 
   it("nothing fell: no supplementary question, and no model call for one", async () => {
-    const { runId } = await start();
+    const { runId } = await start(onBase(baseLabels));
     replies = [{ labels: baseLabels, cvSeniority: "senior" }];
     expect((await finish(runId)).fell).toEqual([]);
     const asked = await (await post(`/v1/tailor-runs/${runId}/gap-questions`, { supplement: true })).json() as { questions: TailorQuestion[] };

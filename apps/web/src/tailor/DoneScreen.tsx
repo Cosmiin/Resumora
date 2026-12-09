@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { fallen, labelState, type JobExtraction, type LabelState, type MatchScore, type TailoredCv } from "@resumora/shared";
 import { getTemplate } from "../cv/page/templates.ts";
@@ -6,6 +6,7 @@ import { exportFile, unreviewedItems, type ExportFormat, type ExportResult } fro
 import { ExportNotes, LeftOutList, leftOutSummary } from "../export/ExportNotes.tsx";
 import { missingFrom } from "../export/fit-content.ts";
 import { t } from "../i18n/t.ts";
+import { recheckScore } from "../jobs/jobs-api.ts";
 import { ChangesList } from "./ChangesList.tsx";
 import { Insights } from "./Insights.tsx";
 import { keywordsOf } from "./KeywordsStep.tsx";
@@ -17,6 +18,8 @@ type Props = {
   onAnswers?(): void;
   /** The parts this tailoring could not write: they stay as the person wrote them, and are named. */
   failed?: string[];
+  /** The copy's new score, once checked again; with it, a final score under the old rule (match/1) is checked once. */
+  onScore?(final: MatchScore): void;
 };
 
 /** The job's must-haves in ad order, each with how the tailored CV shows it, as the score counts it: fully, in part, or not. */
@@ -33,7 +36,7 @@ const dot = { met: "tailor-dot is-met", partial: "tailor-dot is-partly", missing
  * (what the ad asks for, where the CV shows each keyword, what would raise the match), what changed and why, and how
  * the CV stands on the must-haves (one it does not show is named).
  */
-export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed = [] }: Props) {
+export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed = [], onScore }: Props) {
   // The tailored CV as it stands: the list of changes reads it, an undo replaces it, a download uses it.
   const [cv, setCv] = useState<TailoredCv | null>(null);
   const [busy, setBusy] = useState<ExportFormat | null>(null);
@@ -46,6 +49,14 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
     getTailored(docId).then((doc) => { if (live) setCv(doc); }, () => {});
     return () => { live = false; };
   }, [docId]);
+  // A match read under the old rule is checked again once for this copy, so before and after count by one rule
+  // (design 6.11); the number on the page changes when the new one is in. A failed check leaves the old one.
+  const rechecked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!docId || !onScore || final?.policy !== "match/1" || rechecked.current === docId) return;
+    rechecked.current = docId;
+    recheckScore(docId).then((answer) => { if (answer.tailored) onScore(answer.tailored); }, () => {});
+  }, [docId, final?.policy]); // eslint-disable-line react-hooks/exhaustive-deps
   const unchecked = cv ? unreviewedItems(cv.review).length : 0;
   // What the person's own CV holds that this one leaves out: lines past four a role, and what two pages had no room for.
   const left = useMemo(() => (cv ? missingFrom(cv.baseSnapshot, cv.content) : null), [cv]);

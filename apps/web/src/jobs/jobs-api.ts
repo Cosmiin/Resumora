@@ -37,7 +37,7 @@ export function getJobScore(id: string, cvId?: string): Promise<JobScore> {
   return apiFetch(`/v1/jobs/${encodeURIComponent(id)}/score${query}`, { schema: JobScoreSchema });
 }
 
-/** Computes Score 1 when the job has none yet (never rescores). */
+/** Score 1 as it stands: computed when the job has none or a stale one (design 6.11); a fresh one comes back as it is. */
 export function scoreJob(id: string): Promise<JobScore> {
   return apiFetch(`/v1/jobs/${encodeURIComponent(id)}/score`, { method: "POST", schema: JobScoreSchema });
 }

@@ -208,8 +208,9 @@ export function TailorFlow() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    // The match with the base CV is worked out on the job page; someone who lands here first gets it now.
-    api.getScores(jobId).then((scores) => (scores.base ? scores : scoreJob(jobId))).then((scores) => {
+    // The match with the base CV is worked out on the job page; someone who lands here first gets it now, and one read
+    // under the old rule or on another Base CV is worked out again before it is used (design 6.11).
+    api.getScores(jobId).then((scores) => (scores.base && !scores.baseStale ? scores : scoreJob(jobId))).then((scores) => {
       setBaseScore((known) => known ?? scores.base);
       setScore((known) => known ?? scores.tailored);
     }, () => {});
@@ -248,7 +249,7 @@ export function TailorFlow() {
   } else if (phase.kind === "working") body = <Working done={phase.done} total={phase.total} />;
   else if (phase.kind === "done") {
     body = <DoneScreen jobId={jobId} docId={run?.tailoredCvId ?? null} base={baseScore} final={score ?? baseScore} job={job} failed={phase.failed}
-      onAnswers={gaps.length > 0 ? () => void reopen(gaps, phase) : undefined} />;
+      onAnswers={gaps.length > 0 ? () => void reopen(gaps, phase) : undefined} onScore={setScore} />;
   } else if (phase.kind === "deleted") {
     body = <section className="ui-stack tailor-narrow" role="alert"><h1 className="ui-title">{t("tailor.error.deleted")}</h1>
       <p><Link className="ui-btn" to="/jobs">{t("tailor.error.toJobs")}</Link></p></section>;

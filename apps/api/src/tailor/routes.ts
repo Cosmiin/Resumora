@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { AnswerSchema, recruiterView, stepOf, SteeringSchema, TailorLanguageSchema, TailorSectionSchema } from "@resumora/shared";
-import type { CvContent, Preferences } from "@resumora/shared";
+import { AnswerSchema, stepOf, SteeringSchema, TailorLanguageSchema, TailorSectionSchema } from "@resumora/shared";
+import type { Preferences } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { AppEnv } from "../app.ts";
 import type { CvRepo } from "../cv/repo.ts";
@@ -15,7 +15,7 @@ import type { TailorRepo } from "./repo.ts";
 import { restartWithSteering } from "./retailor.ts";
 import { runSectionPass } from "./section-pass.ts";
 import { ensureSameBaseCv } from "./base-changed.ts";
-import { scoreMatch } from "./score.ts";
+import { freshBaseScore } from "./base-score.ts";
 import { jobNotFound, startTailoring, tailorLanguages } from "./start.ts";
 import { toneExamples } from "./tone-examples.ts";
 import { fallenLabels, finishRun, writeStep } from "./write-step.ts";
@@ -49,14 +49,12 @@ export function tailorRoutes(deps: {
       .parse(await c.req.json().catch(() => ({})));
     if (!isUuid(id)) throw jobNotFound();
     const tailor = deps.tailorFor(c);
-    /** Score 1 again, for a job tailored from a Base CV that was replaced since; tailoring goes on without it. */
-    const rescoreBase = async (base: CvContent) => {
+    /** Score 1 for the current Base CV, for a job tailored from a Base CV that was replaced since; tailoring goes on without it. */
+    const rescoreBase = async () => {
       try {
         const extracted = (await deps.jobsFor(c).get(id))?.extracted;
         if (!extracted) return null;
-        const score = await scoreMatch({ model: deps.modelFor(c), similar: tailor }, { userId: c.get("user").id, view: recruiterView(base, { job: extracted }), job: extracted });
-        await tailor.saveScore(id, "base", null, score);
-        return score;
+        return await freshBaseScore({ model: deps.modelFor(c), tailor, cv: deps.cvFor(c) }, { userId: c.get("user").id, jobId: id, job: extracted });
       } catch (cause) {
         deps.log?.({ msg: "base rescore failed", jobId: id, error: cause instanceof Error ? cause.message : String(cause) });
         return null;
@@ -132,6 +130,10 @@ export function tailorRoutes(deps: {
     const { supplement } = z.object({ supplement: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})));
     const { run, job } = await stepRun(c);
     if (!job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
+    // The gaps come from the Base score: one read under the old rule or on another Base CV is worked out again first,
+    // so the questions and the match after tailoring count by one rule (design 6.11).
+    await freshBaseScore({ model: deps.modelFor(c), tailor: deps.tailorFor(c), cv: deps.cvFor(c) },
+      { userId: c.get("user").id, jobId: run.jobId, job: job.extracted });
     const questions = await askGaps({ model: deps.modelFor(c), tailor: deps.tailorFor(c) }, {
       userId: c.get("user").id, run, job: job.extracted, cv: (await deps.cvFor(c).get()).content, questionLanguage: c.get("interfaceLanguage"),
       adText: job.rawText, ...(supplement ? { supplement: await fallenLabels(deps.tailorFor(c), run) } : {}),

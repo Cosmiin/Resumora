@@ -1,10 +1,10 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { CreateJobBodySchema, JobListQuerySchema, JobPatchBodySchema, findJobPosting, normalizeJobUrl, recruiterView } from "@resumora/shared";
+import { CreateJobBodySchema, JobListQuerySchema, JobPatchBodySchema, findJobPosting, normalizeJobUrl, type MatchScore } from "@resumora/shared";
 import type { ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
+import { baseView, freshBaseScore, isStale } from "../tailor/base-score.ts";
 import { jobScore, type TailorRepo } from "../tailor/repo.ts";
-import { scoreMatch } from "../tailor/score.ts";
 import type { AppEnv } from "../app.ts";
 import { ApiError } from "../errors.ts";
 import { JOBS_PER_DAY, decodeJobCursor, encodeJobCursor, type JobMessage, type JobRepo } from "./repo.ts";
@@ -91,25 +91,28 @@ export function jobRoutes(deps: {
 
   app.get("/:id/score", async (c) => {
     const id = c.req.param("id");
-    if (!isUuid(id) || !(await deps.repoFor(c).get(id))) throw notFound();
+    const job = isUuid(id) ? await deps.repoFor(c).get(id) : null;
+    if (!job) throw notFound();
+    const { extracted } = job;
+    // A Base score under the old rule is stale whatever the CV says; else the Base CV is read to compare hashes.
+    const stale = async (base: MatchScore) => base.policy !== "match/2"
+      || (extracted != null && isStale(base, baseView((await deps.cvFor(c).get()).content, extracted).hash));
     // ?cv= picks one of the job's tailored CVs; anything else counts as absent.
-    return c.json(await jobScore(deps.tailorRepoFor(c), id, c.req.query("cv")));
+    return c.json(await jobScore(deps.tailorRepoFor(c), id, c.req.query("cv"), stale));
   });
 
-  /** Score 1 for a ready job that has none yet (saved before scoring existed, or scoring failed once); never rescores. */
+  /**
+   * Score 1 for a ready job: worked out when it has none (saved before scoring existed, or scoring failed once) or a
+   * stale one (design 6.11); a fresh one is returned as it is.
+   */
   app.post("/:id/score", async (c) => {
     const id = c.req.param("id");
     const job = isUuid(id) ? await deps.repoFor(c).get(id) : null;
     if (!job) throw notFound();
     if (job.status !== "ready" || !job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
     const tailor = deps.tailorRepoFor(c);
-    if (!(await tailor.getScore(id, "base"))) {
-      const base = await scoreMatch({ model: deps.modelFor(c), similar: tailor }, {
-        userId: c.get("user").id, view: recruiterView((await deps.cvFor(c).get()).content, { job: job.extracted }), job: job.extracted,
-      });
-      await tailor.saveScore(id, "base", null, base);
-    }
-    return c.json(await jobScore(tailor, id));
+    await freshBaseScore({ model: deps.modelFor(c), tailor, cv: deps.cvFor(c) }, { userId: c.get("user").id, jobId: id, job: job.extracted });
+    return c.json(await jobScore(tailor, id, undefined, () => false));
   });
 
   app.patch("/:id", async (c) => {
