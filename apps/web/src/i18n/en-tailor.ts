@@ -118,7 +118,7 @@ export const tailorEn = {
   "tailor.gains.quote": "“{text}”",
   "tailor.gains.all": "Show all ({n})",
   "tailor.similar.title": "Similar things",
-  "tailor.similar.lead": "Your CV shows something close to what the ad names, so each of these counts half. If one isn't alike, say so: the match is worked out again.",
+  "tailor.similar.lead": "Your CV shows something close to what the ad names. Each pair counted as a full or a half match. If one isn't alike, say so: the match is worked out again.",
   "tailor.similar.reject": "Not similar",
   "tailor.similar.failed": "That didn't save. Try again.",
   "tailor.working.reading": "Reading your answers…",

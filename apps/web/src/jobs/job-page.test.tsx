@@ -279,6 +279,14 @@ describe("job page", () => {
       expect(within(tailor).queryByRole("button", { name: "Tailor my CV" })).toBeNull();
     });
 
+    it("compares no two scores read under different rules: a match/1 copy shows no before → after", async () => {
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: { ...match, total: 62, band: "fair" }, tailored: { ...match, policy: "match/1", total: 78 } }));
+      renderJob(); await ready();
+      const tailor = await box();
+      expect(within(tailor).getByRole("link", { name: "Open tailored CV" })).toHaveAttribute("href", "/jobs/one/cv");
+      expect(tailor).not.toHaveTextContent("→");
+    });
+
     it("offers Continue for an unfinished run, at the step it stopped", async () => {
       localStorage.setItem("resumora.tailorRun.one", "run1");
       vi.mocked(getRun).mockResolvedValue({ id: "run1", userId: "u1", jobId: "one", tailoredCvId: "cv1", kind: "tailor",

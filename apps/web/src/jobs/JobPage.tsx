@@ -141,6 +141,9 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   const jobPath = `/jobs/${encodeURIComponent(id)}`;
   const run = openRun.data;
   const tailored = score.data?.tailored;
+  const base = score.data?.base ?? null;
+  // A before → after only within one rule: a Base worked out again here may be match/2 while the copy is still match/1.
+  const sameRule = !base || !tailored || base.policy === tailored.policy;
   const runStep = run ? t("job.tailor.step", { n: run.sections.indexOf(run.currentSection!) + 1, total: run.sections.length,
     section: t(`tailor.section.${run.currentSection!}`) }) : null;
   // The one main action of the page: continue a run, open the tailored CV, or start tailoring.
@@ -155,7 +158,7 @@ function JobView({ id, userId }: { id: string; userId: string }) {
         <Link className="ui-btn ui-btn--primary" to={`${jobPath}/cv`}>{t("job.tailor.open")}</Link>
         <Link className="ui-btn" to={`${jobPath}/cv?retailor=1`}>{t("job.tailor.again")}</Link>
       </div>
-      {tailored.total !== null && <p className="ui-small ui-muted">{t("job.tailor.lift", { base: score.data?.base?.total ?? "–", latest: tailored.total })}</p>}
+      {tailored.total !== null && sameRule && <p className="ui-small ui-muted">{t("job.tailor.lift", { base: base?.total ?? "–", latest: tailored.total })}</p>}
     </div>
   ) : (
     <div className="job-tailor">
@@ -176,7 +179,6 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   const salaryText = salary && (salary.min !== null || salary.max !== null)
     ? [salary.min, salary.max].filter((value) => value !== null).map((value) => value.toLocaleString("en")).join("–")
       + (salary.currency ? ` ${salary.currency}` : "") + (salary.period ? ` / ${t(`job.period.${salary.period}`)}` : "") : null;
-  const base = score.data?.base ?? null;
   const musts = extracted ? mustCount(extracted.requirements, base) : null;
   // A job is tailored once a tailoring run is done; only then the page turns into the tailored CV's page.
   const isTailored = score.data?.hasTailoredCv === true;

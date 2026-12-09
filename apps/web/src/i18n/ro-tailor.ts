@@ -125,7 +125,7 @@ export const tailorRo: Record<FlowKey, string> = {
   "tailor.gains.quote": "„{text}”",
   "tailor.gains.all": "Arată toate ({n})",
   "tailor.similar.title": "Lucruri asemănătoare",
-  "tailor.similar.lead": "CV-ul tău arată ceva apropiat de ce cere anunțul, așa că fiecare dintre ele contează pe jumătate. Dacă una nu seamănă, spune-ne: potrivirea se recalculează.",
+  "tailor.similar.lead": "CV-ul tău arată ceva apropiat de ce cere anunțul. Fiecare pereche a contat ca potrivire întreagă sau pe jumătate. Dacă una nu seamănă, spune-ne: potrivirea se recalculează.",
   "tailor.similar.reject": "Nu e similar",
   "tailor.similar.failed": "Nu s-a salvat. Încearcă din nou.",
   "tailor.working.reading": "Citim răspunsurile tale…",
