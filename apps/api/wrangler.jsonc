@@ -3,6 +3,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
+  // The order the AI providers are tried in (see providersFromEnv). Claude first while OpenRouter and OpenAI have no
+  // credit (9 Dec 2026); set it back to "openrouter,openai,anthropic" once they are recharged.
+  "vars": { "AI_PROVIDER_ORDER": "anthropic,openrouter,openai" },
   // Imports: the API sends one message per upload; the same Worker consumes them.
   // Every 5 minutes: fail imports stuck for 15+ minutes and delete their files.
   "triggers": { "crons": ["*/5 * * * *"] },

@@ -7,9 +7,14 @@ const score = (labels: MatchLabel[]): MatchScore => ({ policy: "match/1", total:
   parts: { requirements: null, keywords: null, seniority: null, langEdu: null } });
 
 describe("the ad's keywords on a CV", () => {
-  it("counts only keywords the CV fully shows; requirements are not keywords", () => {
+  it("sorts the keywords into shown, something similar shown, and missing; requirements are not keywords", () => {
     expect(keywordsOf(score([label("k:SQL", "met"), label("k:dbt", "partial"), label("k:Excel", "missing"), label("r0", "met", "requirement")])))
-      .toEqual({ has: ["SQL"], missing: ["dbt", "Excel"] });
-    expect(keywordsOf(null)).toEqual({ has: [], missing: [] });
+      .toEqual({ has: ["SQL"], similar: ["dbt"], missing: ["Excel"] });
+    expect(keywordsOf(null)).toEqual({ has: [], similar: [], missing: [] });
+  });
+
+  it("puts a similar keyword and a guessed one with the similar ones", () => {
+    expect(keywordsOf(score([label("k:Looker", "similar"), { ...label("k:Python", "met"), inferred: true }])))
+      .toEqual({ has: [], similar: ["Looker", "Python"], missing: [] });
   });
 });

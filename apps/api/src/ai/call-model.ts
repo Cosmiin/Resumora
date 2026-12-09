@@ -106,8 +106,9 @@ class AttemptError extends Error {
 }
 
 /**
- * The providers that have a key and a model, in the order they are tried: OpenRouter, OpenAI, then Claude.
- * Claude is last, so it answers what the other two refuse and the prompts keep running on the models they were tuned on.
+ * The providers that have a key and a model, in the order they are tried. The usual order is OpenRouter, OpenAI, then
+ * Claude, so Claude answers what the other two refuse. `AI_PROVIDER_ORDER` (comma-separated names) puts the providers it
+ * names first; the others follow in the usual order, and an unknown name is ignored, so a typo never drops a provider.
  */
 export function providersFromEnv(
   env: Pick<
@@ -115,6 +116,7 @@ export function providersFromEnv(
     | "OPENROUTER_API_KEY" | "OPENROUTER_MODEL" | "OPENROUTER_MODEL_STRONG"
     | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_MODEL_STRONG"
     | "ANTHROPIC_API_KEY" | "ANTHROPIC_MODEL" | "ANTHROPIC_MODEL_STRONG"
+    | "AI_PROVIDER_ORDER"
   >,
 ): Provider[] {
   const all: Provider[] = [
@@ -131,7 +133,12 @@ export function providersFromEnv(
       ...(env.ANTHROPIC_MODEL_STRONG ? { strongModel: env.ANTHROPIC_MODEL_STRONG } : {}),
     },
   ];
-  return all.filter((p) => p.apiKey && p.model);
+  const named = (env.AI_PROVIDER_ORDER ?? "").split(",").map((name) => name.trim().toLowerCase());
+  const rank = (provider: Provider) => {
+    const at = named.indexOf(provider.name);
+    return at < 0 ? named.length + all.indexOf(provider) : at;
+  };
+  return all.filter((p) => p.apiKey && p.model).sort((a, b) => rank(a) - rank(b));
 }
 
 /**

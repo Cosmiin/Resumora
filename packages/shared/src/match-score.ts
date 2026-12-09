@@ -21,7 +21,7 @@ export function bandOf(total: number): Band {
 function labelPoints(label: MatchLabel | undefined, keptInferred: Set<string>): number {
   if (!label) return 0;
   if (label.inferred && !keptInferred.has(label.ref)) return 0.5;
-  return label.status === "met" ? 1 : label.status === "partial" ? 0.5 : 0;
+  return label.status === "met" ? 1 : label.status === "partial" || label.status === "similar" ? 0.5 : 0;
 }
 
 // Requirement refs use their zero-based job.requirements index: r0, r1, ...
@@ -114,9 +114,16 @@ export function computeMatchScore(input: MatchInput): MatchScore {
 /** Something the job asks for that counts for less than it did, in the ad's own words. */
 export type Fallen = { ref: string; kind: MatchLabel["kind"]; text: string };
 
-/** What a label counts for when nothing says a guess was kept: a guess counts half, like a partial match. */
+/** What a label counts for when nothing says a guess was kept: a guess counts half, like a partial or similar match. */
 export const labelWorth = (label: MatchLabel | undefined): number =>
-  !label || label.status === "missing" ? 0 : label.inferred || label.status === "partial" ? 0.5 : 1;
+  !label || label.status === "missing" ? 0 : label.inferred || label.status === "partial" || label.status === "similar" ? 0.5 : 1;
+
+/** How a screen shows a label, from what it is worth: fully on the CV, partly (partial, similar or a guess), or not. */
+export type LabelState = "met" | "partial" | "missing";
+export function labelState(label: MatchLabel | undefined): LabelState {
+  const worth = labelWorth(label);
+  return worth === 1 ? "met" : worth > 0 ? "partial" : "missing";
+}
 const keywordOf = (ref: string) => ref.slice(2).trim().toLowerCase();
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandOf, computeMatchScore, fallen, MatchScoreSchema, type JobExtraction, type MatchLabel } from "./index.ts";
+import { bandOf, computeMatchScore, fallen, labelState, labelWorth, MatchScoreSchema, type JobExtraction, type MatchLabel } from "./index.ts";
 
 const job: JobExtraction = {
   title: "Developer", company: null, location: null, workMode: "unknown",
@@ -39,6 +39,22 @@ describe("computeMatchScore", () => {
       ...input, labels: labels.map((label) => label.ref === "r0" ? { ...label, status: "missing" } : label),
     });
     expect(score).toMatchObject({ total: 69, band: "fair", capped: true });
+  });
+
+  it("counts a similar must like a partial one: half its points, and no cap", () => {
+    const as = (status: MatchLabel["status"]) =>
+      computeMatchScore({ ...input, labels: labels.map((label) => label.ref === "r0" ? { ...label, status } : label) });
+    expect(as("similar").total).toBe(as("partial").total);
+    expect(as("similar")).toMatchObject({ capped: false, cappedBy: [] });
+    expect(as("similar").total).toBeLessThan(100);
+  });
+
+  it("counts a kept guess labelled similar at half, like partial", () => {
+    const guess = labels.map((label) => label.ref === "r0" ? { ...label, status: "similar" as const, inferred: true } : label);
+    const partial = labels.map((label) => label.ref === "r0" ? { ...label, status: "partial" as const, inferred: true } : label);
+    const kept = new Set(["r0"]);
+    expect(computeMatchScore({ ...input, labels: guess, keptInferred: kept }).total)
+      .toBe(computeMatchScore({ ...input, labels: partial, keptInferred: kept }).total);
   });
 
   it("weighs must requirements twice as much as nice requirements", () => {
@@ -132,6 +148,27 @@ describe("computeMatchScore", () => {
     const score = computeMatchScore({ ...input, labels: labels.filter((label) => label.ref !== "r0") });
     expect(score.parts.requirements?.points).toBe(2 / 3);
     expect(score).toMatchObject({ total: 69, capped: true });
+  });
+});
+
+describe("what a label is worth, and how a screen shows it", () => {
+  const one = (change: Partial<MatchLabel>): MatchLabel => ({ ...labels[0]!, ...change });
+  it.each([
+    ["met", false, 1, "met"],
+    ["met", true, 0.5, "partial"],
+    ["partial", false, 0.5, "partial"],
+    ["similar", false, 0.5, "partial"],
+    ["similar", true, 0.5, "partial"],
+    ["missing", false, 0, "missing"],
+    ["missing", true, 0, "missing"],
+  ] as const)("%s (guess: %s) is worth %s and shows as %s", (status, inferred, worth, state) => {
+    expect(labelWorth(one({ status, inferred }))).toBe(worth);
+    expect(labelState(one({ status, inferred }))).toBe(state);
+  });
+
+  it("shows no label as missing", () => {
+    expect(labelWorth(undefined)).toBe(0);
+    expect(labelState(undefined)).toBe("missing");
   });
 });
 

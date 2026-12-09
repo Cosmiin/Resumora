@@ -81,7 +81,7 @@ describe("the finish screen", () => {
   it("names a must-have the CV does not show and offers to change the answer", async () => {
     const user = userEvent.setup();
     const onAnswers = vi.fn();
-    renderDone({ final: score(70, [label("r0", "partial"), label("r1", "met"), label("r2", "met")]), onAnswers });
+    renderDone({ final: score(70, [label("r0", "missing"), label("r1", "met"), label("r2", "met")]), onAnswers });
     expect(screen.getByRole("heading", { name: "One must-have isn't covered yet" })).toBeInTheDocument();
     const open = within(screen.getByRole("list", { name: "Must-haves" })).getAllByRole("listitem")[0]!;
     expect(open).toHaveTextContent("Payroll accuracy");
@@ -91,9 +91,35 @@ describe("the finish screen", () => {
   });
 
   it("counts several open must-haves, and has no Change my answer without somewhere to go back to", () => {
-    renderDone({ final: score(60, [label("r0", "missing"), label("r1", "partial")]) });
+    renderDone({ final: score(60, [label("r0", "missing"), label("r1", "missing")]) });
     expect(screen.getByRole("heading", { name: "2 must-haves aren't covered yet" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change my answer" })).toBeNull();
+  });
+
+  it("counts in the title only the must-haves not covered at all", () => {
+    renderDone({ final: score(60, [label("r0", "missing"), label("r1", "partial")]) });
+    expect(screen.getByRole("heading", { name: "One must-have isn't covered yet" })).toBeInTheDocument();
+  });
+
+  it("says when every must-have shows but one only in part, and offers to change that answer", async () => {
+    const user = userEvent.setup();
+    const onAnswers = vi.fn();
+    renderDone({ final: score(75, [label("r0", "partial"), label("r1", "met"), label("r2", "met")]), onAnswers });
+    expect(screen.getByRole("heading", { name: "Your CV shows every must-have, one of them only in part" })).toBeInTheDocument();
+    expect(screen.getByText("A clearer line or a changed answer can show the rest in full.")).toBeInTheDocument();
+    const partly = within(screen.getByRole("list", { name: "Must-haves" })).getAllByRole("listitem")[0]!;
+    expect(partly).toHaveTextContent("Payroll accuracy");
+    expect(within(partly).getByText("Partly covered")).toBeInTheDocument();
+    expect(partly.querySelector(".tailor-dot")).toHaveClass("is-partly");
+    await user.click(within(partly).getByRole("button", { name: "Change my answer" }));
+    expect(onAnswers).toHaveBeenCalled();
+  });
+
+  it("shows a similar must-have and a guessed one as partly covered, and does not count them as shown", () => {
+    renderDone({ final: score(70, [label("r0", "similar"), { ...label("r1", "met"), inferred: true }]) });
+    expect(screen.getByRole("heading", { name: "Your CV shows every must-have, 2 of them only in part" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Must-haves" })).getAllByText("Partly covered")).toHaveLength(2);
+    expect(screen.getByText("Must-haves shown: 1 of 2 → 0 of 2")).toBeInTheDocument();
   });
 
   it("shows how the CV stands on each keyword of the ad, which ones tailoring added, and what would raise the match", async () => {
@@ -101,7 +127,7 @@ describe("the finish screen", () => {
       base: score(62, [keyword("SQL", "met"), keyword("dbt", "missing"), keyword("Excel", "missing"), keyword("Tableau", "missing")]),
       final: score(80, [label("r0", "met"), label("r1", "met"), keyword("SQL", "met"), keyword("dbt", "met"), { ...keyword("Excel", "partial"), evidence: "Excel" }, keyword("Tableau", "missing")]),
     });
-    expect(screen.getByText("Keywords from the ad: 1 of 4 → 2 of 4")).toBeInTheDocument();
+    expect(screen.getByText("Keywords from the ad: 1 of 4 → 2 of 4, plus 1 similar")).toBeInTheDocument();
     const rows = within(await screen.findByRole("list", { name: "Where your CV shows each keyword" })).getAllByRole("listitem").map((item) => item.textContent);
     expect(rows).toEqual(["SQL on your CV", "dbt on your CV added by tailoring", "Excel partly: in your skills", "Tableau not on your CV"]);
     const steps = within(screen.getByRole("list", { name: "Raise your match" })).getAllByRole("listitem").map((item) => item.textContent ?? "");

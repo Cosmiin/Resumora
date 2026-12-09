@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useInfiniteQuery, useQueries, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type { JobListItem, JobListPage } from "@resumora/shared";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { AppShell } from "../layout/AppShell.tsx";
@@ -39,6 +39,7 @@ export function JobsPage() {
 function JobsList({ userId }: { userId: string }) {
   const t = useT();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [initialUrl, setInitialUrl] = useState<string>();
@@ -98,8 +99,10 @@ function JobsList({ userId }: { userId: string }) {
     [job.title, job.company, job.location, hostOf(job)].some((value) => value?.toLowerCase().includes(q)));
 
   async function loadMore() {
-    // Finish a running refetch so the next page uses its updated cursor.
-    if (query.isRefetching) await query.refetch({ cancelRefetch: false });
+    // Finish a running refresh first, so the next page uses its updated cursor; otherwise the request for the next page
+    // joins the refresh and is lost. Read live: a refresh started by the 3-second poll doesn't re-render this page, so
+    // `query.isRefetching` from the last render can still say no.
+    if (queryClient.isFetching({ queryKey: ["jobs", userId], exact: true }) > 0) await query.refetch({ cancelRefetch: false });
     await query.fetchNextPage({ cancelRefetch: false });
   }
   function open(event: MouseEvent<HTMLButtonElement>) {
@@ -107,13 +110,10 @@ function JobsList({ userId }: { userId: string }) {
     setInitialUrl(undefined);
     setDialogOpen(true);
   }
-  async function added() {
-    // A first add removes the empty-state button; use the persistent button in the heading.
-    if (opener.current !== addButton.current && rows.length === 0) opener.current = addButton.current;
-    setPollStartedAt(Date.now());
-    setPollStopped(false);
-    await queryClient.cancelQueries({ queryKey: ["jobs", userId] });
-    await query.refetch();
+  /** A new job opens its own page, which shows the ad being read; the list is fetched afresh when the person comes back. */
+  function added(id: string) {
+    void queryClient.invalidateQueries({ queryKey: ["jobs", userId] });
+    void navigate(`/jobs/${encodeURIComponent(id)}`);
   }
   function closeRemove() {
     if (deleting) return;

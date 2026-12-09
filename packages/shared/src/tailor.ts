@@ -71,14 +71,16 @@ export function stepOrder(run: Pick<TailorRun, "roleOrder">, cv: Scored, section
 export const MatchLabelSchema = z.object({
   ref: z.string(),
   kind: z.enum(["requirement", "keyword"]),
-  status: z.enum(["met", "partial", "missing"]),
+  /** similar: the CV shows another thing of the same kind, used for the same work. Worth half, like partial. */
+  status: z.enum(["met", "partial", "similar", "missing"]),
   evidence: z.string().nullable(),
   inferred: z.boolean(),
 });
 export type MatchLabel = z.infer<typeof MatchLabelSchema>;
 
 export const MatchScoreSchema = z.object({
-  policy: z.literal("match/1"),
+  /** The rule set that worked the score out. Two scores of different policies are never compared. */
+  policy: z.enum(["match/1", "match/2"]),
   total: z.number().nullable(),
   band: z.enum(["excellent", "strong", "fair", "low"]).nullable(),
   parts: z.record(
@@ -113,7 +115,8 @@ export const QuestionSchema = z.object({
   section: TailorSectionSchema,
   roleId: z.string().nullable(),
   text: z.string(),
-  kind: z.enum(["options", "confirm_inferred", "flag", "skill"]),
+  /** level: a language, answered with a level from a list. holds: a certificate, answered yes or no. */
+  kind: z.enum(["options", "confirm_inferred", "flag", "skill", "level", "holds"]),
   options: z.array(z.string()),
   reason: z.string(),
   /** The Score 1 gap a job question is about ("r0", "k:SQL"), so a topic isn't asked again in other words. */

@@ -281,6 +281,33 @@ describe("providersFromEnv", () => {
     expect(providersFromEnv({ ...two, ANTHROPIC_API_KEY: "k3" }).map((p) => p.name)).toEqual(["openrouter", "openai"]);
     expect(providersFromEnv({ ...two, ANTHROPIC_MODEL: "m3" }).map((p) => p.name)).toEqual(["openrouter", "openai"]);
   });
+
+  type ProviderEnv = Parameters<typeof providersFromEnv>[0];
+  const all: ProviderEnv = { ...two, ANTHROPIC_API_KEY: "k3", ANTHROPIC_MODEL: "m3" };
+  const order = (setting: string | undefined, env: ProviderEnv = all) =>
+    providersFromEnv(setting === undefined ? env : { ...env, AI_PROVIDER_ORDER: setting }).map((p) => p.name);
+
+  it("tries the providers in the order the setting names", () => {
+    expect(order("anthropic,openrouter,openai")).toEqual(["anthropic", "openrouter", "openai"]);
+  });
+
+  it("puts the providers the setting leaves out after it, in the usual order", () => {
+    expect(order("anthropic")).toEqual(["anthropic", "openrouter", "openai"]);
+    expect(order("openai")).toEqual(["openai", "openrouter", "anthropic"]);
+  });
+
+  it("ignores unknown names, repeats, spaces and letter case", () => {
+    expect(order(" Anthropic , claude, anthropic ,OPENAI")).toEqual(["anthropic", "openai", "openrouter"]);
+  });
+
+  it("keeps the usual order without the setting or with an empty one", () => {
+    expect(order(undefined)).toEqual(["openrouter", "openai", "anthropic"]);
+    expect(order("")).toEqual(["openrouter", "openai", "anthropic"]);
+  });
+
+  it("still skips a provider without a key, wherever the setting puts it", () => {
+    expect(order("anthropic,openai", { ...two, ANTHROPIC_MODEL: "m3" })).toEqual(["openai", "openrouter"]);
+  });
 });
 
 /** Every object in a JSON schema, with the path to it. */

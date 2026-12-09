@@ -5,8 +5,11 @@ import { useT } from "../i18n/t.ts";
 import { Dialog } from "../ui/Dialog.tsx";
 import { createJob } from "./jobs-api.ts";
 
-/** "Add a job by hand": the ad's link and its text, for when the browser extension isn't used. */
-export function AddJobDialog({ onClose, onAdded, initialUrl }: { onClose(): void; onAdded(): void; initialUrl?: string }) {
+/**
+ * "Add a job by hand": the ad's link and its text, for when the browser extension isn't used. A new job is handed to
+ * `onAdded` with its id (the page opens it); an ad already in the list keeps the dialog open with a link to it.
+ */
+export function AddJobDialog({ onClose, onAdded, initialUrl }: { onClose(): void; onAdded(id: string): void; initialUrl?: string }) {
   const t = useT();
   const [url, setUrl] = useState(initialUrl ?? "");
   const [text, setText] = useState("");
@@ -44,10 +47,8 @@ export function AddJobDialog({ onClose, onAdded, initialUrl }: { onClose(): void
     setSending(true);
     try {
       const result = await createJob(url.trim(), text);
-      if (!result.existing) {
-        onAdded();
-        if (active.current) onClose();
-      } else if (active.current) setExistingId(result.id);
+      if (!result.existing) onAdded(result.id);
+      else if (active.current) setExistingId(result.id);
     } catch (err) {
       if (!active.current) return;
       const code = err instanceof ApiClientError ? err.code : "generic";

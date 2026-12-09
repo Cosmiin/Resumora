@@ -278,6 +278,11 @@ describe("scoreMatch", () => {
     const model = fakeModel(answer, 503);
     await expect(scoreMatch({ model: model.deps }, input())).rejects.toMatchObject({ code: "ai_failed" });
   });
+
+  it("does not let the model answer 'similar': that verdict is left to the similar check", async () => {
+    const model = fakeModel(() => ({ ...answer(), labels: [label("r0", { status: "similar" }), label("k:TypeScript"), label("k:SQL")] }));
+    await expect(scoreMatch({ model: model.deps }, input())).rejects.toMatchObject({ code: "ai_failed" });
+  });
 });
 
 describe("score repositories", () => {
