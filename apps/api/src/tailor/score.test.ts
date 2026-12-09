@@ -53,6 +53,9 @@ describe("scoreMatch", () => {
     for (const status of ["met", "partial", "similar", "missing"]) expect(system).toContain(`- ${status}:`);
     expect(system).toContain("suggests it without saying it");
     expect(system).toContain("were not found on the CV as written");
+    expect(system).toContain("use only similar or missing for them");
+    expect(system).toContain("of the same kind as the keyword");
+    expect(system).not.toContain("use partial, similar or missing");
     expect(system).toContain("Never quote the job ad");
     expect(system).not.toContain("inferred");
     expect(system).not.toContain("cvSeniority");
@@ -98,11 +101,15 @@ describe("scoreMatch", () => {
   });
 
   it("drops unknown and repeated keyword labels instead of failing, and reads a keyword ref in any letter case", async () => {
+    // A keyword the CV does not write keeps only a similar pair, so the kept labels are pairs (the check says similar).
     const work = { ...input(), job: { ...job, keywords: ["Kanban", "Scrum"] } };
-    const model = fakeModel(() => ({ labels: [label(), label("k:Kanban", { status: "partial" }), label("k:kanban", { status: "missing", evidence: null }),
-      label("k:Insurance"), label("k:scrum", { status: "partial" })] }));
+    work.view.experience = [...work.view.experience, role("b", "Coordinator", "2023-01", "2024-12", ["Planned sprints in Trello"])];
+    const pair = (ref: string, jobTerm: string) => ({ ...label(ref, { status: "similar", evidence: "Planned sprints in Trello" }), cvTerm: "Trello", jobTerm });
+    const model = fakeModel(() => (model.requests.length > 1 ? { verdicts: [{ id: "p0", verdict: "similar" }, { id: "p1", verdict: "similar" }] }
+      : { labels: [label(), pair("k:Kanban", "Kanban"), label("k:kanban", { status: "missing", evidence: null }), label("k:Insurance"), pair("k:scrum", "Scrum")] }));
     const score = await scoreMatch(deps(model), work);
-    expect(score.labels).toEqual([ai("r0"), ai("k:Kanban", { status: "partial" }), ai("k:Scrum", { status: "partial" })]);
+    const kept = (ref: string, jobTerm: string) => ai(ref, { status: "similar", evidence: "Planned sprints in Trello", cvTerm: "Trello", jobTerm });
+    expect(score.labels).toEqual([ai("r0"), kept("k:Kanban", "Kanban"), kept("k:Scrum", "Scrum")]);
   });
 
   it("scores on requirements alone when the job has no keywords of its own: the model's keyword labels are dropped", async () => {
@@ -136,13 +143,15 @@ describe("scoreMatch: what code decides", () => {
     expect(JSON.stringify(asked(model))).not.toContain("Power BI");
   });
 
-  it("asks about a keyword whose words are not on the CV, and reads the model's met for it as partial: only code meets a keyword", async () => {
-    const work = { ...input(), job: { ...job, keywords: ["Java"] } };
+  it("asks about a keyword whose words are not on the CV, and reads the model's met or partial for it as missing: a keyword counts only on the CV or as a similar pair", async () => {
+    const work = { ...input(), job: { ...job, keywords: ["Java", "Kotlin"] } };
     work.view.experience = [role("a", "Developer", "2020-01", "2022-12", ["JavaScript developer for online shops"])];
-    const model = fakeModel(() => ({ labels: [label(), label("k:Java", { evidence: "JavaScript developer" })] }));
+    const model = fakeModel(() => ({ labels: [label(), label("k:Java", { evidence: "JavaScript developer" }),
+      label("k:Kotlin", { status: "partial", evidence: "JavaScript developer" })] }));
     const score = await scoreMatch(deps(model), work);
-    expect(asked(model).keywords).toEqual([{ ref: "k:Java", term: "Java" }]);
-    expect(score.labels[1]).toEqual(ai("k:Java", { status: "partial", evidence: "JavaScript developer" }));
+    expect(asked(model).keywords).toEqual([{ ref: "k:Java", term: "Java" }, { ref: "k:Kotlin", term: "Kotlin" }]);
+    expect(score.labels[1]).toEqual(ai("k:Java", { status: "missing", evidence: null }));
+    expect(score.labels[2]).toEqual(ai("k:Kotlin", { status: "missing", evidence: null }));
   });
 
   it("decides a language requirement by the language rule and does not ask the model about it, nor heed it when it answers anyway", async () => {

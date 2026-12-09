@@ -89,7 +89,8 @@ async function ask(
 
 /**
  * The model's label as the score keeps it (design 6.4), or missing. Its quote must stand in one visible text, and is
- * kept in the CV's own letters. Only code meets a keyword, so the model's met for one is partial. A similar label must
+ * kept in the CV's own letters. Only code meets a keyword, and one not on the CV counts only as a similar pair the second
+ * check confirms, so the model's met or partial for a keyword is missing (a guess on a loose line flips between runs). A similar label must
  * name the CV's thing inside its quote and the ad's thing inside the ad's line, each in at most TERM_MAX letters, and
  * the ad's thing must be on no text of the CV (else it is no other thing).
  */
@@ -100,7 +101,7 @@ function fromModel(
   if (!label || label.status === "missing" || !label.evidence?.trim()) return missing;
   const evidence = cvQuote(asOnCv(label.evidence, texts, cv.languages), texts);
   if (evidence === null) return missing;
-  if (label.status !== "similar") return { ...missing, status: asked.kind === "keyword" && label.status === "met" ? "partial" : label.status, evidence };
+  if (label.status !== "similar") return asked.kind === "keyword" ? missing : { ...missing, status: label.status, evidence };
   const cvTerm = label.cvTerm?.trim();
   const jobTerm = label.jobTerm?.trim();
   if (!cvTerm || !jobTerm || cvTerm.length > TERM_MAX || jobTerm.length > TERM_MAX) return missing;
