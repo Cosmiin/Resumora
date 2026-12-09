@@ -1,14 +1,18 @@
 import { useId, useState, type ReactNode } from "react";
-import { labelState, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
+import { labelState, type JobExtraction, type LabelState, type MatchScore } from "@resumora/shared";
 import { useT } from "../i18n/t.ts";
 import { Progress } from "../ui/Progress.tsx";
 
 type Requirements = JobExtraction["requirements"];
-export type MatchStatus = "met" | "partial" | "missing";
 
-/** As the score counts it: a guess, a partial or a similar match is partly met. */
-const statusOf = (label: MatchLabel | undefined): MatchStatus => labelState(label);
 const labelFor = (score: MatchScore, index: number) => score.labels.find((item) => item.kind === "requirement" && item.ref === `r${index}`);
+
+/** How a keyword or nice-to-have chip looks in each state, and what a screen reader hears after its text. */
+const chip = {
+  met: { className: "is-has", sr: "job.keywords.has" },
+  partial: { className: "is-part", sr: "job.keywords.similar" },
+  missing: { className: "is-miss", sr: "job.keywords.miss" },
+} as const satisfies Record<LabelState, { className: string; sr: string }>;
 
 /**
  * Whether the score's marks still line up with the requirement lines: an edit after scoring changes the
@@ -22,13 +26,13 @@ export function marksUsable(requirements: Requirements, score: MatchScore | null
 export function mustCount(requirements: Requirements, score: MatchScore | null): { met: number; total: number } | null {
   if (!marksUsable(requirements, score)) return null;
   const musts = requirements.map((r, index) => ({ r, index })).filter(({ r }) => r.kind === "must");
-  return { met: musts.filter(({ index }) => statusOf(labelFor(score, index)) === "met").length, total: musts.length };
+  return { met: musts.filter(({ index }) => labelState(labelFor(score, index)) === "met").length, total: musts.length };
 }
 
 /** The must-haves the CV doesn't fully show yet, in ad order. Empty when there are no usable marks. */
 export function openMusts(requirements: Requirements, score: MatchScore | null): string[] {
   if (!marksUsable(requirements, score)) return [];
-  return requirements.flatMap((r, index) => (r.kind === "must" && statusOf(labelFor(score, index)) !== "met" ? [r.text] : []));
+  return requirements.flatMap((r, index) => (r.kind === "must" && labelState(labelFor(score, index)) !== "met" ? [r.text] : []));
 }
 
 type MustProps = {
@@ -78,7 +82,7 @@ export function MustHaves({ requirements, score, state, children }: MustProps) {
   });
   const rows = marked ? musts.map(({ requirement, index }) => {
     const label = labelFor(score, index);
-    return { text: requirement.text, index, evidence: label?.evidence ?? null, status: statusOf(label) };
+    return { text: requirement.text, index, evidence: label?.evidence ?? null, status: labelState(label) };
   }) : [];
   type Row = (typeof rows)[number];
   const line = (row: Row) => {
@@ -151,12 +155,12 @@ export function MustHaves({ requirements, score, state, children }: MustProps) {
 
 /**
  * The words a screening system (ATS) is likely to look for: how many the CV already has, then each one, solid
- * when it is there and dashed when it is not. Before there is a match, the job's own list (`terms`) is shown
- * plain. `inside` makes it a part of another block.
+ * when it is there, half filled when something similar is, and dashed when it is not. Before there is a match,
+ * the job's own list (`terms`) is shown plain. `inside` makes it a part of another block.
  */
 export function Keywords({ score, terms = [], inside = false }: { score: MatchScore | null; terms?: readonly string[]; inside?: boolean }) {
   const t = useT();
-  const words = (score?.labels ?? []).filter((label) => label.kind === "keyword").map((label) => ({ term: label.ref.replace(/^k:/, ""), has: statusOf(label) === "met" }));
+  const words = (score?.labels ?? []).filter((label) => label.kind === "keyword").map((label) => ({ term: label.ref.replace(/^k:/, ""), state: labelState(label) }));
   if (words.length === 0 && terms.length === 0) return null;
   const Title = inside ? "h3" : "h2";
   if (words.length === 0) {
@@ -168,16 +172,20 @@ export function Keywords({ score, terms = [], inside = false }: { score: MatchSc
       </section>
     );
   }
-  const has = words.filter((w) => w.has).length;
+  const has = words.filter((w) => w.state === "met").length;
+  const similar = words.filter((w) => w.state === "partial").length;
+  const count = similar > 0
+    ? t("job.keywords.countSimilar", { n: has, total: words.length, similar })
+    : t("job.keywords.count", { n: has, total: words.length });
   return (
     <section className={inside ? "sec job-ats" : "ui-sheet ui-stack"}>
       <Title className={inside ? undefined : "ui-heading"}>{t("job.keywords.title")}</Title>
       <p className="ui-muted ui-small">{t("job.keywords.hint")}</p>
-      <Progress tone="good" label={t("job.keywords.onCv")} valueText={t("job.keywords.count", { n: has, total: words.length })} value={has} max={words.length} />
+      <Progress tone="good" label={t("job.keywords.onCv")} valueText={count} value={has} max={words.length} />
       <ul className="job-kw">
         {words.map((w) => (
-          <li key={w.term} className={w.has ? "is-has" : "is-miss"}>
-            {w.term}<span className="ui-sr">{t(w.has ? "job.keywords.has" : "job.keywords.miss")}</span>
+          <li key={w.term} className={chip[w.state].className}>
+            {w.term}<span className="ui-sr">{t(chip[w.state].sr)}</span>
           </li>
         ))}
       </ul>
@@ -195,10 +203,10 @@ export function NiceToHave({ requirements, score, inside = false }: { requiremen
   const list = (
       <ul className="job-kw">
         {nice.map(({ requirement, index }) => {
-          const has = marked && statusOf(labelFor(score, index)) === "met";
+          const state = marked ? labelState(labelFor(score, index)) : null;
           return (
-            <li key={index} className={!marked ? undefined : has ? "is-has" : "is-miss"}>
-              {requirement.text}{marked && <span className="ui-sr">{t(has ? "job.keywords.has" : "job.keywords.miss")}</span>}
+            <li key={index} className={state ? chip[state].className : undefined}>
+              {requirement.text}{state && <span className="ui-sr">{t(chip[state].sr)}</span>}
             </li>
           );
         })}

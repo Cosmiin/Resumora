@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { JobExtraction, MatchScore } from "@resumora/shared";
+import type { JobExtraction, MatchLabel, MatchScore } from "@resumora/shared";
 import { Keywords, MatchNumber, MustHaves, NiceToHave, mustCount } from "./JobMatch.tsx";
 import { JobScoreHow } from "./JobScoreCard.tsx";
 
@@ -99,6 +99,17 @@ describe("must-haves", () => {
     expect(screen.queryByRole("img", { name: "Met" })).toBeNull();
   });
 
+  it("puts a similar must-have with the partly met ones, and a guess the score counts as missing with the missing ones", () => {
+    const labels: MatchLabel[] = [
+      { ref: "r0", kind: "requirement", status: "similar", evidence: "Built PostgreSQL reports", inferred: false },
+      { ref: "r1", kind: "requirement", status: "missing", evidence: null, inferred: true },
+    ];
+    render(<MustHaves requirements={requirements.slice(0, 2)} score={{ ...score, labels }} />);
+    expect(group("Partly on your CV · 1").map((line) => line.textContent)).toEqual(["SQL"]);
+    expect(within(group("Partly on your CV · 1")[0]!).getByRole("img", { name: "Partly met" })).toHaveClass("is-partial");
+    expect(group("Not on your CV yet · 1").map((line) => line.textContent)).toEqual(["Reporting"]);
+  });
+
   it("says when the ad has nothing to score, without marks or a total", () => {
     render(<MustHaves requirements={[]} score={{ ...score, total: null, band: null, capped: false, labels: [],
       parts: { requirements: null, keywords: null, seniority: null, langEdu: null } }} />);
@@ -135,16 +146,32 @@ describe("the match on top", () => {
 });
 
 describe("keywords", () => {
-  it("counts the keywords the CV has and lists every one, marked", () => {
+  it("counts the keywords the CV has, then the ones it shows something similar for, and lists every one, marked", () => {
     render(<Keywords score={score} />);
     const bar = screen.getByRole("progressbar", { name: "On your CV" });
     expect(bar).toHaveAttribute("aria-valuenow", "1");
     expect(bar).toHaveAttribute("aria-valuemax", "3");
-    expect(bar).toHaveAttribute("aria-valuetext", "1 of 3");
+    expect(bar).toHaveAttribute("aria-valuetext", "1 of 3, plus 1 similar");
     const chips = screen.getAllByRole("listitem");
-    // Partly there does not count as on the CV.
-    expect(chips.map((chip) => chip.textContent)).toEqual(["SQL (on your CV)", "dbt (not on your CV yet)", "Excel (not on your CV yet)"]);
-    expect(chips.map((chip) => chip.className)).toEqual(["is-has", "is-miss", "is-miss"]);
+    // Partly there is not on the CV, but it is not missing either.
+    expect(chips.map((chip) => chip.textContent)).toEqual(["SQL (on your CV)", "dbt (not on your CV yet)", "Excel (something similar on your CV)"]);
+    expect(chips.map((chip) => chip.className)).toEqual(["is-has", "is-miss", "is-part"]);
+    expect(screen.getByText("Green: on your CV. Half green: something similar is. Dashed: not there yet.")).toBeInTheDocument();
+  });
+
+  it("marks a similar keyword and a guessed one half, and a guess the score counts as missing as missing", () => {
+    const keyword = (ref: string, change: Partial<MatchLabel>): MatchLabel =>
+      ({ ref, kind: "keyword", status: "met", evidence: null, inferred: false, ...change });
+    render(<Keywords score={{ ...score, labels: [
+      keyword("k:Looker", { status: "similar" }), keyword("k:Python", { inferred: true }), keyword("k:Spark", { status: "missing", inferred: true }),
+    ] }} />);
+    expect(screen.getAllByRole("listitem").map((chip) => chip.className)).toEqual(["is-part", "is-part", "is-miss"]);
+    expect(screen.getByRole("progressbar", { name: "On your CV" })).toHaveAttribute("aria-valuetext", "0 of 3, plus 2 similar");
+  });
+
+  it("says only how many it has when none is similar", () => {
+    render(<Keywords score={{ ...score, labels: score.labels.filter((label) => label.ref !== "k:Excel") }} />);
+    expect(screen.getByRole("progressbar", { name: "On your CV" })).toHaveAttribute("aria-valuetext", "1 of 2");
   });
 
   it("says what they are, and inside another block uses a smaller heading", () => {
@@ -174,6 +201,14 @@ describe("nice to have", () => {
     const chips = screen.getAllByRole("listitem");
     expect(chips.map((chip) => chip.textContent)).toEqual(["French (not on your CV yet)", "Tableau (on your CV)"]);
     expect(chips.map((chip) => chip.className)).toEqual(["is-miss", "is-has"]);
+  });
+
+  it("marks a nice-to-have the CV shows something similar for half", () => {
+    const labels = score.labels.map((label) => (label.ref === "r3" ? { ...label, status: "similar" as const } : label));
+    render(<NiceToHave requirements={requirements} score={{ ...score, labels }} />);
+    const chips = screen.getAllByRole("listitem");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["French (something similar on your CV)", "Tableau (on your CV)"]);
+    expect(chips.map((chip) => chip.className)).toEqual(["is-part", "is-has"]);
   });
 
   it("lists them plain without a usable score, and shows nothing when the ad has none", () => {

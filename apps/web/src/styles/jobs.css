@@ -51,6 +51,8 @@
 .job-kw { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .job-kw li { padding: 3px 14px; border: var(--border-control) solid var(--color-ink); border-radius: var(--radius-pill); background: var(--color-paper); font-size: var(--text-small); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .job-kw li.is-has { background: var(--color-good-soft); border-color: var(--color-good); color: #14553a; }
+/* Something similar on the CV: half filled, like the half dot of a partly met must-have. */
+.job-kw li.is-part { background: linear-gradient(90deg, var(--color-good-soft) 50%, var(--color-paper) 50%); border-color: var(--color-good); }
 .job-kw li.is-miss { border-style: dashed; }
 .job-ats { display: grid; gap: var(--space-2); }
 .job-more .job-ats > p { font-size: var(--text-small); }
