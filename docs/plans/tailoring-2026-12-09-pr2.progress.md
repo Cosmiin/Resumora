@@ -35,3 +35,15 @@ and writes `cv_hash`). Rulings: the Supabase store quotes every value of the `pa
 escapes), so a term with a comma, a bracket or a quotation mark is found; a pair named twice in one save keeps the
 person's last word or the AI's first (Postgres refuses to update one row twice in one statement); the queue's memory
 store takes the same `docs` as the person's, so both see one person's verdicts.
+
+## Task 5: Every score reads the recruiter view — done
+session: project thread · builder: claude
+commit: 3e9de171 (base 6309db81) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings: `eval/keywords/run.eval.ts` (outside the brief's list) calls `scoreMatch` and `scoredTexts` and is
+type-checked with the API, so it got the same two one-line changes; `score-probe.eval.ts` now builds its request and
+its quote check from the recruiter view, as `scoreMatch` does. The test "counts a kept inferred skill in Score 2"
+gave full credit through the earlier-label check as well as through the kept text: it now makes the Experience
+step miss the requirement first, so it shows the guess counting half. The acceptance test "a note still has the
+words" passes before and after (the old count saw the line and the note, so it dropped the change too); the test
+"keeps a change to a line past a role's four" is the one that fails on the old code. The rescore after a replaced Base
+CV (`rescoreBase`) changed by one line and has no test of its own.
