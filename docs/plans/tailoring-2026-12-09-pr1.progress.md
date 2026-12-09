@@ -21,3 +21,8 @@ session: project thread · builder: claude
 commit: e546772c (base ffd224a1) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
 open: the jobs-list flake is a 5 s timeout ("Test timed out in 5000ms" at jobs-page.test.tsx:288) under the full
 parallel run only; it already failed in Task 1, which touched no web code. Task 5 rewrites that test.
+
+## Task 4: The final page agrees with the score — done
+session: project thread · builder: claude
+commit: a918037d (base fa31a6c6) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none (the jobs-list flake failed once more in the full run; Task 5 rewrites it)
