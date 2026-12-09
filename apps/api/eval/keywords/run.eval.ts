@@ -147,7 +147,9 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   row.keywordLabels = keywordLabels.map((label) => ({ term: label.ref.slice(2), status: label.status, evidence: label.evidence }));
   const supplied = (job.keywords ?? []).map((term) => `k:${term}`.toLowerCase());
   const modelKeywordRefs = modelLabels.filter((label) => label.kind === "keyword").map((label) => label.ref.toLowerCase());
-  row.skippedByModel = supplied.filter((ref) => !modelKeywordRefs.includes(ref)).map((ref) => ref.slice(2));
+  // A keyword code found on the CV, or one the language rule decided, is never asked of the model.
+  const byCode = new Set(score.labels.filter((label) => label.by === "text" || label.by === "rule").map((label) => label.ref.toLowerCase()));
+  row.skippedByModel = supplied.filter((ref) => !byCode.has(ref) && !modelKeywordRefs.includes(ref)).map((ref) => ref.slice(2));
   row.extraFromModel = modelKeywordRefs.filter((ref) => !supplied.includes(ref)).map((ref) => ref.slice(2));
   const final = new Map(score.labels.map((label) => [label.ref.toLowerCase(), label]));
   row.evidenceRejected = modelLabels
