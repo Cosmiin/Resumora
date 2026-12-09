@@ -83,19 +83,20 @@ function adLine(label: MatchLabel, job: JobExtraction): string {
 }
 
 /**
- * The labels with every pair's verdict applied. The pairs with no verdict yet go to one check and are kept as the AI's
- * before they count; a kept verdict, the person's above all, is never asked again. A failed check keeps nothing.
+ * The verdicts of every pair the labels name, for `applyVerdicts`. The pairs with no verdict yet go to one check and
+ * are kept as the AI's before any score counts them; a kept verdict, the person's above all, is never asked again. A
+ * failed check keeps nothing.
  */
-export async function withVerdicts(
-  deps: { model: ModelDeps; similar: SimilarStore }, input: { userId: string; job: JobExtraction; labels: MatchLabel[] },
-): Promise<MatchLabel[]> {
+export async function verdictsFor(
+  deps: { model: ModelDeps; similar: SimilarStore }, input: { userId: string; job: JobExtraction; labels: readonly MatchLabel[] },
+): Promise<Map<string, SimilarVerdict>> {
   const pairs = new Map<string, { key: string; cvTerm: string; jobTerm: string; adLine: string }>();
   for (const label of input.labels) {
     if (!label.cvTerm || !label.jobTerm) continue;
     const key = pairKey(label.cvTerm, label.jobTerm);
     if (!pairs.has(key)) pairs.set(key, { key, cvTerm: label.cvTerm, jobTerm: label.jobTerm, adLine: adLine(label, input.job) });
   }
-  if (pairs.size === 0) return input.labels;
+  if (pairs.size === 0) return new Map();
   const verdicts = await deps.similar.similarVerdicts([...pairs.keys()]);
   const fresh = [...pairs.values()].filter(({ key }) => !verdicts.has(key));
   if (fresh.length > 0) {
@@ -104,5 +105,5 @@ export async function withVerdicts(
     await deps.similar.saveSimilarVerdicts(rows);
     for (const row of rows) verdicts.set(row.key, row);
   }
-  return applyVerdicts(input.labels, verdicts);
+  return verdicts;
 }

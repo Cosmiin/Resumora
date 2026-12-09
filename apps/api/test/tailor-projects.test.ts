@@ -86,9 +86,14 @@ async function runItem(runId: string, section: string, roleId: string, ...items:
   expect(res.status).toBe(200);
   return res.json() as Promise<{ proposals: Proposal[] }>;
 }
+/** The step's score reply is taken back when the step makes no score call (every label carried or decided by code). */
 async function acceptItem(runId: string, section: string, roleId: string, keep: string[] = []) {
-  replies.push(scoreReply);
-  return post(`/v1/tailor-runs/${runId}/sections/${section}/accept`, { roleId, decisions: keep.map((itemId) => ({ itemId, keep: true })) });
+  const reply = { ...scoreReply };
+  replies.push(reply);
+  const res = await post(`/v1/tailor-runs/${runId}/sections/${section}/accept`, { roleId, decisions: keep.map((itemId) => ({ itemId, keep: true })) });
+  const left = replies.indexOf(reply);
+  if (left >= 0) replies.splice(left, 1);
+  return res;
 }
 
 describe("Projects & volunteering step", () => {

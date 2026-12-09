@@ -7,7 +7,7 @@ import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import { ApiError } from "../errors.ts";
 import { asOnCv, cvQuote } from "./evidence.ts";
 import { scoreSystemPrompt, scoreUserMessage, type AskedKeyword, type AskedRequirement } from "./score-prompts.ts";
-import { TERM_MAX, withVerdicts, type SimilarStore } from "./similar.ts";
+import { applyVerdicts, pairKey, TERM_MAX, verdictsFor, type SimilarStore } from "./similar.ts";
 import { stripHeader } from "./strip-header.ts";
 
 /**
@@ -108,51 +108,90 @@ function fromModel(
   return { ...missing, status: "similar", evidence, cvTerm, jobTerm };
 }
 
+/** An earlier score that speaks about this job's ad: match/2, read on the same requirement lines in the same order. */
+export function usableScore(previous: MatchScore | null | undefined, job: JobExtraction): MatchScore | null {
+  const lines = previous?.requirementTexts;
+  return previous?.policy === "match/2" && lines?.length === job.requirements.length
+    && lines.every((text, index) => text === job.requirements[index]!.text) ? previous : null;
+}
+
+/** A label's place in the ad: a requirement by its index, a keyword whatever its letter case. */
+const refKey = (ref: string) => (ref.startsWith("k:") ? ref.toLowerCase() : ref);
+const keywordKeys = (refs: readonly string[]) => refs.filter((ref) => ref.startsWith("k:")).map(refKey).sort().join("\n");
+
 /**
- * Until the carry rule replaces it (plan Task 8): the strongest earlier label of the same ref whose quote still stands
- * in the view stands against a weaker label of the model's. What it brings back keeps the match/2 rules: a guess is a
- * partial match, and a keyword is never more than partial.
+ * The model's label against the previous label of its ref, both as their pairs' verdicts count today (design 6.5). A
+ * rise stands only on new text: with the copy's start texts given, at least one quoted part must be on none of them.
+ * A fall stands only once a part the previous label quoted is gone from the view. Otherwise the previous label stays,
+ * quoted as the view has it now.
  */
-function earlier(label: MatchLabel, previous: readonly MatchLabel[], texts: readonly string[]): MatchLabel {
-  if (label.by !== "ai" || label.status === "met") return label;
-  const word = (ref: string) => ref.slice(2).trim().toLowerCase();
-  const best = previous
-    .filter((old) => old.kind === label.kind && (label.kind === "keyword" ? word(old.ref) === word(label.ref) : old.ref === label.ref))
-    .map((old) => ({ old, quote: old.evidence ? cvQuote(old.evidence, texts) : null }))
-    .filter(({ quote }) => quote !== null)
-    .sort((a, b) => labelWorth(b.old) - labelWorth(a.old))[0];
-  if (!best) return label;
-  const status = best.old.inferred || (label.kind === "keyword" && best.old.status === "met") ? "partial" : best.old.status;
-  const kept: MatchLabel = { ...best.old, ref: label.ref, status, evidence: best.quote, inferred: false, by: "carried" };
-  return labelWorth(kept) > labelWorth(label) ? kept : label;
+function guarded(label: MatchLabel, old: MatchLabel | undefined, texts: readonly string[], startTexts: readonly string[] | null | undefined): MatchLabel {
+  const now = labelWorth(label);
+  if (!old || now === labelWorth(old)) return label;
+  const quote = old.evidence ? cvQuote(old.evidence, texts) : null;
+  const stands = now > labelWorth(old)
+    ? !startTexts || (label.evidence ?? "").split(" | ").some((part) => part.trim() !== "" && cvQuote(part, startTexts) === null)
+    : quote === null;
+  if (stands) return label;
+  return { ...old, ref: label.ref, evidence: old.status === "missing" ? null : quote ?? label.evidence, inferred: false, by: "carried" };
 }
 
 export async function scoreMatch(
-  /** similar: the person's kept pair verdicts; the pairs of the similar labels with none yet are checked once (`withVerdicts`). */
+  /** similar: the person's kept pair verdicts; the new pairs the labels name are checked once (`verdictsFor`). */
   deps: { model: ModelDeps; similar: SimilarStore },
   /**
    * view: the CV as a recruiter gets it for this job (`recruiterView`). Code decides what it can (`splitByCode`), and
    * the level comes from the roles' dates as of `today` (default now) unless `seniority` gives it: the model labels
-   * only the rest, and every quote must stand in one of the view's visible texts. previous: labels of earlier scores
-   * of the same career (the Base CV's, the copy's own); one still quoted on this view stands against a weaker label
-   * of the model's. Every pair a label names counts as its verdict says. The score is match/2 and keeps the hash of the view.
+   * only the rest, and every quote must stand in one of the view's visible texts. previous: the score this one starts
+   * from, used only when `usableScore` keeps it (design 6.5). On the same input (the view's hash, the ad's lines and
+   * keywords) its labels are reused with today's pair verdicts, scored under today's ad and level, with no model call.
+   * Else code decides again what it decides, a met label of it whose quote stands is carried, one code found before
+   * and finds no more is missing, and the model labels only the rest, each guarded by the previous label (`guarded`).
+   * startTexts: the visible texts of the copy's start (its Base snapshot as a recruiter gets it); given, the rise guard
+   * is on. The score is match/2 and keeps the hash of the view.
    */
-  input: { userId: string; view: CvContent; job: JobExtraction; previous?: MatchLabel[]; seniority?: Seniority | null; today?: Date },
+  input: {
+    userId: string; view: CvContent; job: JobExtraction; previous?: MatchScore | null; startTexts?: readonly string[] | null;
+    seniority?: Seniority | null; today?: Date;
+  },
 ): Promise<MatchScore> {
+  const { job } = input;
   const { cv } = stripHeader(input.view);
   const texts = visibleTexts(cv);
+  const hash = cvHash(input.view);
   try {
-    const { decided, requirements, keywords, refs } = splitByCode(cv, input.job);
-    const answered = await ask(deps, input.userId, cv, requirements, keywords, decided);
-    const labels = await withVerdicts(deps, { userId: input.userId, job: input.job, labels: refs.map((ref) => {
-      const code = decided.get(ref);
-      if (code) return code;
-      const keyword = ref.startsWith("k:");
-      const adText = keyword ? ref.slice(2) : input.job.requirements[Number(ref.slice(1))]!.text;
-      return earlier(fromModel(answered.get(ref), { ref, kind: keyword ? "keyword" : "requirement", adText }, cv, texts), input.previous ?? [], texts);
-    }) });
+    const { decided, requirements, keywords, refs } = splitByCode(cv, job);
     const cvSeniority = input.seniority ?? seniorityOf(cv.experience, input.today ?? new Date());
-    return computeMatchScore({ job: input.job, labels, cvSeniority, keptInferred: new Set(), cvHash: cvHash(input.view) });
+    const previous = usableScore(input.previous, job);
+    if (previous && previous.cvHash === hash && keywordKeys(previous.labels.map(({ ref }) => ref)) === keywordKeys(refs)) {
+      const keys = previous.labels.flatMap(({ cvTerm, jobTerm }) => (cvTerm && jobTerm ? [pairKey(cvTerm, jobTerm)] : []));
+      const verdicts = keys.length > 0 ? await deps.similar.similarVerdicts(keys) : new Map();
+      return computeMatchScore({ job, labels: applyVerdicts(previous.labels, verdicts), cvSeniority, keptInferred: new Set(), cvHash: hash });
+    }
+    const before = new Map((previous?.labels ?? []).map((label) => [refKey(label.ref), label]));
+    const fixed = new Map(decided);
+    for (const ref of refs) {
+      const old = before.get(refKey(ref));
+      if (!old || fixed.has(ref)) continue;
+      const quote = old.status === "met" && old.evidence ? cvQuote(old.evidence, texts) : null;
+      if (old.by === "text" || old.by === "rule") fixed.set(ref, { ref, kind: old.kind, status: "missing", evidence: null, inferred: false, by: old.by });
+      else if (quote !== null) fixed.set(ref, { ...old, ref, evidence: quote, inferred: false, by: "carried" });
+    }
+    const asked = <T extends { ref: string }>(list: T[]) => list.filter(({ ref }) => !fixed.has(ref));
+    const answered = await ask(deps, input.userId, cv, asked(requirements), asked(keywords), fixed);
+    const fromAi = new Map(refs.filter((ref) => !fixed.has(ref)).map((ref): [string, MatchLabel] => {
+      const keyword = ref.startsWith("k:");
+      const adText = keyword ? ref.slice(2) : job.requirements[Number(ref.slice(1))]!.text;
+      return [ref, fromModel(answered.get(ref), { ref, kind: keyword ? "keyword" : "requirement", adText }, cv, texts)];
+    }));
+    const prior = new Map([...fromAi.keys()].flatMap((ref): [string, MatchLabel][] => {
+      const old = before.get(refKey(ref));
+      return old ? [[ref, { ...old, ref }]] : [];
+    }));
+    const verdicts = await verdictsFor(deps, { userId: input.userId, job, labels: [...fixed.values(), ...fromAi.values(), ...prior.values()] });
+    const judged = (label: MatchLabel | undefined) => (label ? applyVerdicts([label], verdicts)[0] : undefined);
+    const labels = refs.map((ref) => fixed.get(ref) ?? guarded(judged(fromAi.get(ref))!, judged(prior.get(ref)), texts, input.startTexts));
+    return computeMatchScore({ job, labels: applyVerdicts(labels, verdicts), cvSeniority, keptInferred: new Set(), cvHash: hash });
   } catch {
     throw new ApiError(502, "ai_failed", "The AI could not score this CV. Try again.");
   }

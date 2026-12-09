@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cvHash, emptyCv, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
+import { computeMatchScore, cvHash, emptyCv, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
 import { fakeModel } from "./fake-model.ts";
 import { memoryTailorDocs, memoryTailorRepo, type MemoryTailorStore } from "./memory-repo.ts";
 import { scoreMatch } from "./score.ts";
+import { pairKey } from "./similar.ts";
 import { supabaseTailorAdmin, supabaseTailorRepo } from "./supabase-repo.ts";
 
 const job: JobExtraction = {
@@ -343,61 +344,141 @@ describe("scoreMatch: what the model decides", () => {
 
     it("an earlier label quoting a note no longer stands", async () => {
       const model = fakeModel(() => ({ labels: [label("r0", { status: "missing", evidence: null })] }));
-      const result = await scoreMatch(deps(model), { ...withRole(), previous: [label("r0", { evidence: note.answer })] });
+      const previous = computeMatchScore({ job, labels: [label("r0", { evidence: note.answer })], cvSeniority: null, keptInferred: new Set() });
+      const result = await scoreMatch(deps(model), { ...withRole(), previous });
       expect(result.labels[0]).toEqual(ai("r0", { status: "missing", evidence: null }));
     });
   });
 });
 
-// The earlier-label check stays until the carry rule replaces it (plan Task 8). It reads only the labels the model
-// gave: what code decided is decided again every time. What it brings back keeps the match/2 rules: no guess flag, and
-// a keyword met only by code.
-describe("scoreMatch: an earlier label still quoted", () => {
-  it.each([
-    ["missing", false, false, "previous"],
-    // A met label of the model's own: nothing earlier is stronger.
-    ["met", false, false, "new"],
-    ["missing", true, false, "missing"],
-    // A guess of an earlier (match/1) score whose words are still on the CV stands against "missing", as a partial match.
-    ["missing", false, true, "previous"],
-    // Against a new partial match it is no stronger: the new label is kept.
-    ["partial", false, true, "new"],
-  ] as const)("rescores r4 (%s, rewritten=%s, earlier a guess=%s): %s", async (status, rewritten, previouslyInferred, expected) => {
-    const evidence = "Designed onboarding workflows";
-    const view = input().view;
-    view.experience = [role("role", "Designer", "2020", "2022", [rewritten ? "Improved the onboarding process" : evidence])];
-    const work = { ...input(), view, job: { ...job, requirements: Array.from({ length: 5 }, (_, i) => ({ ...job.requirements[0]!, text: `Requirement ${i}` })) },
-      previous: [label("r4", { evidence, inferred: previouslyInferred })] };
-    const model = fakeModel(() => ({ labels: work.job.requirements.map((_, i) => label(`r${i}`, { status, evidence: status === "missing" ? null : evidence })) }));
-    const result = await scoreMatch(deps(model), work);
-    expect(result.labels.find((item) => item.ref === "r4")).toEqual(expected === "previous"
-      ? label("r4", { evidence, status: previouslyInferred ? "partial" : "met", by: "carried" })
-      : expected === "new" ? ai("r4", { status, evidence }) : ai("r4", { status: "missing", evidence: null }));
+// Design 6.5: the same input gives the same score; a met label still quoted is carried; the guards keep the model's
+// wobble out of the number. `previous` counts only when it is match/2 and was read on the job's own ad lines.
+describe("scoreMatch: what the previous score keeps", () => {
+  const two: JobExtraction = { ...job, requirements: [job.requirements[0]!, { text: "Kubernetes", kind: "nice", category: "skill" }] };
+  /** A stored score of these labels, read on the job's ad lines; no hash, so it is never the same input by chance. */
+  const previousOf = (on: JobExtraction, labels: MatchLabel[], changes: Partial<MatchScore> = {}): MatchScore =>
+    ({ ...computeMatchScore({ job: on, labels, cvSeniority: null, keptInferred: new Set() }), ...changes });
+
+  describe("the same input", () => {
+    it("is scored again with no model call: the same labels, the same total", async () => {
+      const model = fakeModel(answer);
+      const first = await scoreMatch(deps(model), input());
+      const again = await scoreMatch(deps(model), { ...input(), previous: first });
+      expect(model.logged).toHaveLength(1);
+      expect(again).toEqual(first);
+    });
+
+    it("counts its pairs as their verdicts say today, still with no model call", async () => {
+      const work = () => {
+        const base = input();
+        base.view.experience = [role("a", "Coordinator", "2020-01", "2022-12", ["Planned sprints in Trello"])];
+        return { ...base, job: { ...job, requirements: [{ text: "Experience with Asana", kind: "must" as const, category: "skill" as const }] } };
+      };
+      const similar = memoryTailorRepo("user-a", new Map(), memoryTailorDocs());
+      const model = fakeModel(() => (model.requests.length > 1 ? { verdicts: [{ id: "p0", verdict: "similar" }] }
+        : { labels: [{ ...label("r0", { status: "similar", evidence: "Planned sprints in Trello" }), cvTerm: "Trello", jobTerm: "Asana" }] }));
+      const first = await scoreMatch({ model: model.deps, similar }, work());
+      await similar.saveSimilarVerdicts([{ key: pairKey("Trello", "Asana"), cvTerm: "Trello", jobTerm: "Asana", verdict: "unrelated", by: "person" }]);
+      const again = await scoreMatch({ model: model.deps, similar }, { ...work(), previous: first });
+      expect(model.logged.map((call) => call.task)).toEqual(["tailor_score", "tailor_similar"]);
+      expect(again.labels).toEqual([ai("r0", { status: "missing", evidence: null, cvTerm: "Trello", jobTerm: "Asana" })]);
+      expect(again.total).toBeLessThan(first.total!);
+    });
+
+    it("takes the level given now, with no model call", async () => {
+      const model = fakeModel(answer);
+      const first = await scoreMatch(deps(model), { ...input(), seniority: "junior" });
+      const again = await scoreMatch(deps(model), { ...input(), previous: first, seniority: "senior" });
+      expect(model.logged).toHaveLength(1);
+      expect(again).toEqual({ ...first, cvSeniority: "senior" });
+    });
+
+    it("weighs its labels as the ad says today: a line made a must-have counts double, still with no model call", async () => {
+      const model = fakeModel(() => ({ labels: [label("r0"), label("r1", { status: "missing", evidence: null })] }));
+      const first = await scoreMatch(deps(model), { ...input(), job: two });
+      const musts: JobExtraction = { ...two, requirements: two.requirements.map((item) => ({ ...item, kind: "must" as const })) };
+      const again = await scoreMatch(deps(model), { ...input(), job: musts, previous: first });
+      expect(model.logged).toHaveLength(1);
+      expect(again.labels).toEqual(first.labels);
+      expect(again.total).toBeLessThan(first.total!);
+    });
   });
 
-  it("lets the strongest earlier label still quoted stand, wherever it is in the list", async () => {
-    const work = { ...input(), previous: [label("r0", { status: "partial" }), label("r0", { evidence: "words no longer on the CV" }), label("r0")] };
-    const model = fakeModel(() => ({ labels: [label("r0", { status: "missing", evidence: null })] }));
-    expect((await scoreMatch(deps(model), work)).labels).toEqual([label("r0", { by: "carried" })]);
+  it("carries a previous met label whose quote still stands, and asks only about the rest", async () => {
+    const model = fakeModel(() => ({ labels: [label("r1", { status: "missing", evidence: null })] }));
+    const previous = previousOf(two, [ai("r0"), ai("r1", { status: "missing", evidence: null })]);
+    const score = await scoreMatch(deps(model), { ...input(), job: two, previous });
+    expect(score.labels).toEqual([label("r0", { by: "carried" }), ai("r1", { status: "missing", evidence: null })]);
+    expect(asked(model).requirements.map((item: { ref: string }) => item.ref)).toEqual(["r1"]);
   });
 
-  it.each([true, false])("keeps an earlier match only while every part it quotes remains (all present=%s)", async (present) => {
+  it("makes no model call when every label is carried or decided by code", async () => {
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), { ...input(), previous: previousOf(job, [ai("r0")]) });
+    expect(model.requests).toEqual([]);
+    expect(score.labels).toEqual([label("r0", { by: "carried" })]);
+  });
+
+  describe("a rise stands only on new text", () => {
+    const work = () => {
+      const base = input();
+      base.view.experience = [role("a", "Engineer", "2020-01", "2022-12", ["Led the TypeScript migration"])];
+      return { ...base, previous: previousOf(job, [ai("r0", { status: "partial" })]) };
+    };
+    const start = ["Built TypeScript services with SQL."];
+
+    it.each([
+      ["a line already on the start", "Built TypeScript services with SQL.", start, label("r0", { status: "partial", by: "carried" })],
+      ["a new line", "Led the TypeScript migration", start, ai("r0", { evidence: "Led the TypeScript migration" })],
+      ["a line of the start, with no start given", "Built TypeScript services with SQL.", null, ai("r0")],
+    ])("met quoting %s", async (_, quote, startTexts, expected) => {
+      const model = fakeModel(() => ({ labels: [label("r0", { evidence: quote })] }));
+      expect((await scoreMatch(deps(model), { ...work(), startTexts })).labels).toEqual([expected]);
+    });
+  });
+
+  it.each([true, false])("lets a fall stand only once the previous quote is gone (quote still there=%s)", async (present) => {
     const work = input();
-    work.view.basics.summary = present ? "Designed onboarding workflows using SQL" : "Designed onboarding workflows";
-    const previous = label("r0", { evidence: "Designed onboarding workflows | SQL" });
+    if (!present) work.view.basics.summary = "Built services.";
     const model = fakeModel(() => ({ labels: [label("r0", { status: "missing", evidence: null })] }));
-    const result = await scoreMatch(deps(model), { ...work, previous: [previous] });
-    expect(result.labels[0]).toEqual(present ? { ...previous, by: "carried" } : ai("r0", { status: "missing", evidence: null }));
+    const score = await scoreMatch(deps(model), { ...work, previous: previousOf(job, [ai("r0", { status: "partial" })]) });
+    expect(score.labels).toEqual([present ? label("r0", { status: "partial", by: "carried" }) : ai("r0", { status: "missing", evidence: null })]);
   });
 
-  it.each(["missing", "partial", "met"] as const)("keeps an earlier keyword match while its quote remains, when the model now says %s; never more than partial", async (status) => {
+  it("a translated copy: the previous Romanian quotes are not on the English view, so the model's lower label stands, and a rise on a line the translated start lacks stands", async () => {
+    const work = input();
+    work.view.experience = [role("a", "Engineer", "2020-01", "2022-12", ["Led the TypeScript migration"])];
+    const startTexts = ["Built TypeScript services with SQL."];
+    const romanian = "Am dezvoltat servicii TypeScript și SQL.";
+    const down = fakeModel(() => ({ labels: [label("r0", { status: "partial" })] }));
+    expect((await scoreMatch(deps(down), { ...work, startTexts, previous: previousOf(job, [ai("r0", { evidence: romanian })]) })).labels)
+      .toEqual([ai("r0", { status: "partial" })]);
+    const up = fakeModel(() => ({ labels: [label("r0", { evidence: "Led the TypeScript migration" })] }));
+    expect((await scoreMatch(deps(up), { ...work, startTexts, previous: previousOf(job, [ai("r0", { status: "partial", evidence: romanian })]) })).labels)
+      .toEqual([ai("r0", { evidence: "Led the TypeScript migration" })]);
+  });
+
+  it("counts a keyword met by text whose word left the view as missing, with no model call", async () => {
     const work = { ...input(), job: { ...job, keywords: ["SQL"] } };
-    work.view.basics.summary = "Designed onboarding workflows";
-    const previous = label("k:sql", { status: "met", evidence: "Designed onboarding workflows" });
-    const model = fakeModel(() => ({ labels: [label("r0", { status: "missing", evidence: null }), label("k:SQL", status === "missing"
-      ? { status, evidence: null } : { status, evidence: "Designed onboarding workflows" })] }));
-    const result = await scoreMatch(deps(model), { ...work, previous: [previous] });
-    expect(result.labels.find((item) => item.ref === "k:SQL")?.status).toBe("partial");
+    work.view.basics.summary = "Built TypeScript services.";
+    const model = fakeModel(answer);
+    const previous = previousOf(work.job, [ai("r0", { evidence: "Built TypeScript services" }), label("k:SQL", { by: "text" })]);
+    const score = await scoreMatch(deps(model), { ...work, previous });
+    expect(model.requests).toEqual([]);
+    expect(score.labels).toEqual([
+      label("r0", { evidence: "Built TypeScript services", by: "carried" }),
+      label("k:SQL", { status: "missing", evidence: null, by: "text" }),
+    ]);
+  });
+
+  it.each([
+    ["a match/1 score", { policy: "match/1" as const }],
+    ["a score read on other ad lines", { requirementTexts: ["Go"] }],
+  ])("ignores %s: every label code does not decide is asked", async (_, changes) => {
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), { ...input(), previous: previousOf(job, [ai("r0")], changes) });
+    expect(asked(model).requirements.map((item: { ref: string }) => item.ref)).toEqual(["r0"]);
+    expect(score.labels).toEqual([ai("r0")]);
   });
 });
 

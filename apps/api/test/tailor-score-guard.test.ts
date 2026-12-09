@@ -131,14 +131,35 @@ describe("the tailored match is steady", () => {
     expect(done.fell).toEqual([{ ref: "r1", kind: "requirement", text: "SAP" }]);
   });
 
-  it("the Base CV's own label stands for the tailored CV too, even after the copy was once scored without it", async () => {
-    const { runId, docId } = await start();
-    // The copy's own earlier score lost the requirement; the words are on the CV again now.
-    await repo().saveScore(jobId, "tailored", docId, scoreOf(missing));
-    replies = [{ labels: missing, cvSeniority: "senior" }];
+  it("starts from the copy's own score: a met label it holds is carried while its quote stands, though the Base CV's lacks it", async () => {
+    const { runId, docId } = await start(scoreOf(missing));
+    await repo().saveScore(jobId, "tailored", docId, scoreOf(baseLabels));
     const done = await finish(runId);
-    expect(done.score.labels.find((item) => item.ref === "r1")).toMatchObject({ status: "met", inferred: false });
-    expect(done.fell).toEqual([]);
+    expect(done.score.labels.find((item) => item.ref === "r1")).toMatchObject({ status: "met", by: "carried" });
+    expect(scoreCalls()).toBe(0);
+  });
+
+  it("starts from the Base score when the copy's own is an old (match/1) one", async () => {
+    const { runId, docId } = await start();
+    await repo().saveScore(jobId, "tailored", docId, { ...scoreOf(missing), policy: "match/1" });
+    const done = await finish(runId);
+    expect(done.score.labels.find((item) => item.ref === "r1")).toMatchObject({ status: "met", by: "carried" });
+    expect(scoreCalls()).toBe(0);
+  });
+
+  it.each([
+    ["a line of the Base CV: the rise is the model's wobble, so the partial label stays", "Ran monthly payroll in SAP", { status: "partial", by: "carried" }],
+    ["a line tailoring added: the rise stands", "Moved payroll onto SAP S/4HANA", { status: "met", by: "ai" }],
+  ])("a rise quoting %s", async (_, quote, expected) => {
+    const { runId, docId } = await start(scoreOf(guessed));
+    const doc = (await repo().readTailoredCv(docId))!;
+    const content = structuredClone(doc.content);
+    content.experience[0]!.bullets.push({ id: "added", text: "Moved payroll onto SAP S/4HANA" });
+    expect(await repo().saveTailoredCv(docId, doc.version, { content, review: {}, score: null })).toBe("ok");
+    replies = [{ labels: [baseLabels[0]!, label("r1", "met", quote), ...baseLabels.slice(2)] }];
+    const done = await finish(runId);
+    expect(done.score.labels.find((item) => item.ref === "r1")).toMatchObject({ ...expected, evidence: expected.status === "met" ? quote : "Ran monthly payroll in SAP" });
+    expect(scoreCalls()).toBe(1);
   });
 });
 

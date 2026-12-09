@@ -10,7 +10,7 @@ import { ApiError } from "../errors.ts";
 import type { JobRepo } from "../jobs/repo.ts";
 import { newestRole } from "./questions.ts";
 import type { Review, TailorRepo } from "./repo.ts";
-import { scoreMatch } from "./score.ts";
+import { scoreMatch, usableScore } from "./score.ts";
 import { currentRole, lightList, NEW_BULLET, sectionItems } from "./section-pass.ts";
 import { jobNotFound } from "./start.ts";
 
@@ -112,10 +112,10 @@ async function previousLabels(
 }
 
 /**
- * Score 2 for a tailored CV as a recruiter gets it: an AI change nobody confirmed reads in the Base wording, and the
- * earlier labels (the copy's own and the Base CV's) keep the result steady while their words are still on it. The
- * person's level is the one the Base score read: tailoring changes the wording, not the career. `base`: the job's Base
- * score when the caller holds it.
+ * Score 2 for a tailored CV as a recruiter gets it: an AI change nobody confirmed reads in the Base wording. It starts
+ * from the copy's own latest score while that speaks about this ad, else from the Base score (design 6.5), and its rise
+ * guard reads the copy's start: the Base snapshot as a recruiter gets it. The person's level is the one a match/2 Base
+ * score read: tailoring changes the wording, not the career. `base`: the job's Base score when the caller holds it.
  */
 export async function scoreTailored(
   deps: { model: ModelDeps; tailor: TailorRepo },
@@ -129,7 +129,8 @@ export async function scoreTailored(
   const own = cv.score ?? await deps.tailor.getScore(cv.jobId, "tailored", cv.id);
   return scoreMatch({ model: deps.model, similar: deps.tailor }, {
     userId: input.userId, view: recruiterView(cv.content, { job, review: cv.review, baseSnapshot: cv.baseSnapshot }), job,
-    previous: [...comparable(own, job), ...comparable(base, job)], seniority: base?.cvSeniority ?? own?.cvSeniority,
+    previous: usableScore(own, job) ?? base, startTexts: visibleTexts(recruiterView(cv.baseSnapshot, { job })),
+    seniority: base?.policy === "match/2" ? base.cvSeniority : undefined,
   });
 }
 
