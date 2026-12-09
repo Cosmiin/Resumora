@@ -8,6 +8,7 @@ import { JOBS_PER_DAY, type JobMessage } from "../src/jobs/repo.ts";
 import { memoryTailorDocs, memoryTailorRepo, type MemoryTailorDocs, type MemoryTailorStore } from "../src/tailor/memory-repo.ts";
 import { supabaseTailorRepo } from "../src/tailor/supabase-repo.ts";
 import { fakeModel } from "../src/tailor/fake-model.ts";
+import { pairKey } from "../src/tailor/similar.ts";
 import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import { emptyCv } from "@resumora/shared";
 
@@ -448,6 +449,109 @@ describe("job endpoints", () => {
       // Fresh from then on: nothing more is worked out.
       expect((await score1()).base).toEqual(answer.base);
       expect(model.requests).toHaveLength(1);
+    });
+  });
+
+  describe("the person's \"Nu e similar\" on a similar pair (design 6.4)", () => {
+    const role: Experience = {
+      id: "role", company: "Example", title: "Analyst", location: "", startDate: "2019-01", endDate: "", current: true,
+      description: "", notes: [], bullets: [{ id: "b0", text: "Built approval flows in Make.com." }],
+    };
+    const content: CvContent = { ...emptyCv("en"), experience: [role] };
+    const paired: JobExtraction = { ...extracted, keywords: ["Kissflow"],
+      requirements: [{ text: "Workflow automation in Kissflow", kind: "must", category: "skill" }] };
+    const like = (ref: string, kind: MatchLabel["kind"]): MatchLabel => ({ ref, kind, status: "similar",
+      evidence: "Built approval flows in Make.com.", inferred: false, by: "ai", cvTerm: "Make.com", jobTerm: "Kissflow" });
+    /** A score that counts Make.com as like Kissflow, read on the Base CV under today's rule against `job`'s lines. */
+    const scoreOn = (job = paired) => computeMatchScore({ job, labels: [like("r0", "requirement"), like("k:Kissflow", "keyword")],
+      cvSeniority: "mid", keptInferred: new Set(), cvHash: cvHash(recruiterView(content, { job })) });
+    const key = pairKey("Make.com", "Kissflow");
+    let docs: MemoryTailorDocs;
+    let model: ReturnType<typeof fakeModel>;
+    const tailor = () => memoryTailorRepo("user-a", scores, docs);
+    beforeEach(async () => {
+      docs = memoryTailorDocs();
+      const cv = memoryCvRepo();
+      await cv.save(content, 0);
+      // Any call fails: nothing here asks the model.
+      model = fakeModel(() => ({}), 500);
+      app = createApp({ ...deps, cvRepo: () => cv, tailorRepo: (user) => memoryTailorRepo(user.id, scores, docs), model: () => model.deps });
+    });
+    /** A ready job asking for Kissflow, with its Base score and a copy's own score, both counting Make.com as like it. */
+    async function pairedJob(url = body.url) {
+      const jobId = await create({ ...body, url });
+      await store.admin.finish(jobId, paired);
+      await tailor().saveScore(jobId, "base", null, scoreOn());
+      const copy = await tailor().createTailoredCv({
+        jobId, language: "en", content, baseSnapshotAt: clock.toISOString(), tone: "neutral", instruction: null, steering: {},
+      }) as string;
+      await tailor().saveScore(jobId, "tailored", copy, scoreOn());
+      return { jobId, copy };
+    }
+    type Answer = { base: MatchScore; tailored: MatchScore; tailoredCvId: string; stale: boolean };
+    const reject = (jobId: string, terms: unknown = { cvTerm: "Make.com", jobTerm: "Kissflow" }, query = "", token = "token-a") =>
+      app.request(`/v1/jobs/${jobId}/similar${query}`, {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(terms),
+      });
+    const statuses = (score: MatchScore) => score.labels.map(({ status }) => status);
+
+    it("keeps the pair as the person's, and the Base score and the copy's fall in code, with no model call", async () => {
+      const { jobId, copy } = await pairedJob();
+      const res = await reject(jobId, { cvTerm: " Make.com ", jobTerm: "Kissflow" }, `?cv=${copy}`);
+      expect(res.status).toBe(200);
+      const answer = await res.json() as Answer;
+      expect(await tailor().similarVerdicts([key])).toEqual(new Map([[key, { key, cvTerm: "Make.com", jobTerm: "Kissflow", verdict: "unrelated", by: "person" }]]));
+      expect(answer).toMatchObject({ tailoredCvId: copy, stale: false });
+      for (const kept of [answer.base, answer.tailored]) {
+        expect(statuses(kept)).toEqual(["missing", "missing"]);
+        expect(kept.total).toBeLessThan(scoreOn().total!);
+        expect(kept.cvHash).toBe(scoreOn().cvHash);
+      }
+      expect(await tailor().getScore(jobId, "base")).toEqual(answer.base);
+      expect(await tailor().getScore(jobId, "tailored", copy)).toEqual(answer.tailored);
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it("moves another job's scores on their next read: worked out again in code and saved", async () => {
+      const first = await pairedJob();
+      const other = await pairedJob("https://example.test/jobs/other");
+      expect((await reject(first.jobId)).status).toBe(200);
+      expect(statuses((await tailor().getScore(other.jobId, "base"))!)).toEqual(["similar", "similar"]);
+      const answer = await (await app.request(`/v1/jobs/${other.jobId}/score`, { headers: { authorization: "Bearer token-a" } })).json() as Answer;
+      expect(statuses(answer.base)).toEqual(["missing", "missing"]);
+      expect(statuses(answer.tailored)).toEqual(["missing", "missing"]);
+      expect(await tailor().getScore(other.jobId, "base")).toEqual(answer.base);
+      expect(await tailor().getScore(other.jobId, "tailored", other.copy)).toEqual(answer.tailored);
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it("leaves a copy edited since its score marked so: its score is shown as the pair counts now, not saved", async () => {
+      const { jobId, copy } = await pairedJob();
+      docs.scoreStale.add(copy);
+      const answer = await (await reject(jobId)).json() as Answer;
+      expect(answer.stale).toBe(true);
+      expect(statuses(answer.tailored)).toEqual(["missing", "missing"]);
+      expect(await tailor().getScore(jobId, "tailored", copy)).toEqual(scoreOn());
+      expect(docs.scoreStale.has(copy)).toBe(true);
+    });
+
+    it("leaves a score read on other ad lines as it is", async () => {
+      const { jobId } = await pairedJob();
+      const older = scoreOn({ ...paired, requirements: [{ text: "Workflow automation", kind: "must", category: "skill" }] });
+      await tailor().saveScore(jobId, "base", null, older);
+      expect((await (await reject(jobId)).json() as Answer).base).toEqual(older);
+      expect(await tailor().getScore(jobId, "base")).toEqual(older);
+    });
+
+    it("answers 404 for an unknown job or another person's, and 400 for a term past 120 letters, keeping nothing", async () => {
+      const { jobId } = await pairedJob();
+      await error(await reject(crypto.randomUUID()), 404, "not_found");
+      await error(await reject("invalid"), 404, "not_found");
+      await error(await reject(jobId, undefined, "", "token-b"), 404, "not_found");
+      await error(await reject(jobId, { cvTerm: "x".repeat(121), jobTerm: "Kissflow" }), 400, "invalid_content");
+      await error(await reject(jobId, { cvTerm: "Make.com", jobTerm: " " }), 400, "invalid_content");
+      expect(docs.similar.size).toBe(0);
+      expect(await tailor().getScore(jobId, "base")).toEqual(scoreOn());
     });
   });
 

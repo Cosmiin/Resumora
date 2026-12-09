@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyCv, MAX_CV_BYTES, TailoredCvSchema, type CvContent, type JobExtraction } from "@resumora/shared";
+import { computeMatchScore, cvHash, emptyCv, MAX_CV_BYTES, recruiterView, TailoredCvSchema, type CvContent, type JobExtraction, type MatchScore } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
 import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import type { CvRepo } from "../src/cv/repo.ts";
 import { memoryJobs } from "../src/jobs/memory-repo.ts";
+import { fakeModel } from "../src/tailor/fake-model.ts";
 import { memoryTailorDocs, memoryTailorRepo, type MemoryTailorDocs } from "../src/tailor/memory-repo.ts";
 
 const USERS: Record<string, string> = { "token-a": "user-a", "token-b": "user-b" };
@@ -18,6 +19,7 @@ const base: CvContent = { ...emptyCv("en"), basics: { ...emptyCv("en").basics, f
 let jobs: ReturnType<typeof memoryJobs>;
 let docs: MemoryTailorDocs;
 let cvs: Record<string, CvRepo>;
+let deps: AppDeps;
 let app: ReturnType<typeof createApp>;
 
 beforeEach(async () => {
@@ -25,7 +27,7 @@ beforeEach(async () => {
   docs = memoryTailorDocs();
   cvs = { "user-a": memoryCvRepo(), "user-b": memoryCvRepo() };
   await cvs["user-a"]!.save(base, 0);
-  const deps: AppDeps = {
+  deps = {
     appOrigin: "http://127.0.0.1:5173",
     verifyToken: async (token) => (USERS[token] ? { id: USERS[token], token } : null),
     cvRepo: (user) => cvs[user.id]!,
@@ -42,10 +44,10 @@ beforeEach(async () => {
 });
 
 const auth = (token = "token-a") => ({ authorization: `Bearer ${token}`, "content-type": "application/json" });
-async function tailoredCv() {
+async function tailoredCv(extraction = job) {
   const jobId = crypto.randomUUID();
   await jobs.repoFor("user-a").create({ id: jobId, source: "link", url: `https://example.test/${jobId}`, urlNormalized: jobId, rawText: "x", jsonLd: null });
-  await jobs.admin.finish(jobId, job);
+  await jobs.admin.finish(jobId, extraction);
   const res = await app.request(`/v1/jobs/${jobId}/tailor`, { method: "POST", headers: auth(), body: JSON.stringify({ tone: "neutral" }) });
   const { tailoredCvId } = await res.json() as { tailoredCvId: string };
   return { jobId, id: tailoredCvId };
@@ -135,8 +137,8 @@ describe("PATCH /v1/tailored/:id/review (guided review)", () => {
     endDate: "", current: true, description: "", bullets: [{ id: "00000000-0000-4000-8000-0000000000b1", text: "Moved payroll" }], notes: [] };
   const bullet = role.bullets[0]!.id;
   const guess = (text: string) => ({ kept: true, inferred: true, reviewed: false, text, reason: "From your notes." });
-  async function seeded() {
-    const { id } = await tailoredCv();
+  async function seeded(extraction = job) {
+    const { id } = await tailoredCv(extraction);
     const row = docs.cvs.get(id)!;
     row.baseSnapshot = { ...base, basics: { ...base.basics, summary: "Payroll lead." }, experience: [role] };
     row.content = { ...base, basics: { ...base.basics, summary: "Payroll lead who works abroad." },
@@ -160,35 +162,62 @@ describe("PATCH /v1/tailored/:id/review (guided review)", () => {
     expect(cv.version).toBe(version + 1);
   });
 
-  describe("the edited mark (score_stale)", () => {
-    const scored = { policy: "match/1" as const, total: 84, band: "strong" as const, capped: false, labels: [],
-      parts: { requirements: null, keywords: null, seniority: null, langEdu: null } };
-    /** A seeded copy whose score is current, and how its job's score answer reads. */
-    async function current() {
-      const { id, version } = await seeded();
-      const jobId = docs.cvs.get(id)!.jobId;
-      await memoryTailorRepo("user-a", new Map(), docs).saveScore(jobId, "tailored", id, scored);
-      const answer = async () => await (await app.request(`/v1/jobs/${jobId}/score`, { headers: auth() })).json() as { stale: boolean; tailored: { total: number } | null };
-      expect(await answer()).toMatchObject({ stale: false, tailored: { total: 84 } });
-      return { id, version, answer };
+  describe("a decision re-checks the copy's score at once (design 6.12)", () => {
+    const asks: JobExtraction = { ...job, requirements: [{ text: "Payroll system migration", kind: "must", category: "experience" }] };
+    const met = { labels: [{ ref: "r0", kind: "requirement", status: "met", evidence: "Led the payroll migration" }] };
+    let model: ReturnType<typeof fakeModel>;
+    /**
+     * A seeded copy of a job asking for a migration, with its score as tailoring left it (the guesses not counted, the
+     * migration missing), and how its job's score answer reads.
+     */
+    async function current(answer: () => unknown = () => met, status = 200) {
+      model = fakeModel(answer, status);
+      app = createApp({ ...deps, model: () => model.deps });
+      const { id, version } = await seeded(asks);
+      const doc = docs.cvs.get(id)!;
+      const own = computeMatchScore({
+        job: asks, labels: [{ ref: "r0", kind: "requirement", status: "missing", evidence: null, inferred: false, by: "ai" }],
+        cvSeniority: "mid", keptInferred: new Set(), cvHash: cvHash(recruiterView(doc.content, { job: asks, review: doc.review, baseSnapshot: doc.baseSnapshot })),
+      });
+      await memoryTailorRepo("user-a", new Map(), docs).saveScore(doc.jobId, "tailored", id, own);
+      const read = async () => await (await app.request(`/v1/jobs/${doc.jobId}/score`, { headers: auth() })).json() as { stale: boolean; tailored: MatchScore | null };
+      return { id, version, own, read };
     }
+    const sentCv = () => (JSON.parse((model.requests[0]!.messages as { content: string }[])[1]!.content) as { cv: CvContent }).cv;
 
-    it("Remove changes the wording, so the score reads as edited since, with its old number", async () => {
-      const { id, version, answer } = await current();
-      expect((await review(id, { section: "experience", key: bullet, action: "remove", version })).status).toBe(200);
-      expect(await answer()).toMatchObject({ stale: true, tailored: { total: 84 } });
+    it("Keep on a guessed line: the score request reads its new wording, and the new score is saved and returned", async () => {
+      const { id, version, own, read } = await current();
+      const res = await review(id, { section: "experience", key: bullet, action: "keep", version });
+      expect(res.status).toBe(200);
+      const cv = await row(res);
+      expect(model.logged.map((call) => call.task)).toEqual(["tailor_score"]);
+      expect(JSON.stringify(sentCv())).toContain("Led the payroll migration");
+      expect(JSON.stringify(sentCv())).not.toContain("Moved payroll");
+      expect(cv.score).toMatchObject({ policy: "match/2", labels: [expect.objectContaining({ ref: "r0", status: "met" })] });
+      expect(cv.score!.total).toBeGreaterThan(own.total!);
+      expect(cv.version).toBe(version + 1);
+      expect(await read()).toMatchObject({ stale: false, tailored: { total: cv.score!.total } });
     });
 
-    it("Edit changes the wording too", async () => {
-      const { id, version, answer } = await current();
-      expect((await review(id, { section: "summary", key: "summary#0", action: "edit", text: "who led teams abroad", version })).status).toBe(200);
-      expect(await answer()).toMatchObject({ stale: true, tailored: { total: 84 } });
+    it("Remove on a guessed line: the recruiter reads the same CV, so the score stands with no model request", async () => {
+      const { id, version, own, read } = await current();
+      const cv = await row(await review(id, { section: "experience", key: bullet, action: "remove", version }));
+      expect(cv.content.experience[0]!.bullets[0]!.text).toBe("Moved payroll");
+      expect(model.requests).toHaveLength(0);
+      expect(cv.score).toMatchObject({ labels: own.labels, cvHash: own.cvHash });
+      expect(await read()).toMatchObject({ stale: false, tailored: { total: cv.score!.total } });
     });
 
-    it("Keep changes no wording and leaves the mark alone", async () => {
-      const { id, version, answer } = await current();
-      expect((await review(id, { section: "skills", key: "new-skill:BPMN", action: "keep", version })).status).toBe(200);
-      expect(await answer()).toMatchObject({ stale: false, tailored: { total: 84 } });
+    it("keeps the decision when the score fails: the copy reads as edited since its score, with its old number", async () => {
+      const { id, version, own, read } = await current(() => ({}), 500);
+      const res = await review(id, { section: "experience", key: bullet, action: "keep", version });
+      expect(res.status).toBe(200);
+      const cv = await row(res);
+      expect(cv.review!.experience).toMatchObject({ [bullet]: { kept: true, reviewed: true } });
+      expect(cv.version).toBe(version + 1);
+      expect(cv.score).toEqual(own);
+      expect(docs.cvs.get(id)!.review).toMatchObject({ experience: { [bullet]: { kept: true, reviewed: true } } });
+      expect(await read()).toMatchObject({ stale: true, tailored: { total: own.total } });
     });
   });
 
