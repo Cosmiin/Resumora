@@ -124,3 +124,26 @@ open: none. Rulings:
   next); the three-roles test checks a new score per role and one model call in all.
 - `write-step.ts` needed no change: the finish request scores through `scoreTailored`, which now starts from the
   copy's own score.
+
+## Task 9: A fresh before-score — done
+session: project thread · builder: claude
+commit: d6acb1f2 (base 5634a5a4) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings:
+- The job-page acceptance tests are in `apps/web/src/jobs/job-page.test.tsx`, which has the page harness
+  (`job-score.test.tsx` renders single components). Its `match` fixture is now `match/2`, so the tailored-layout tests
+  that are not about the old rule don't start the new re-check.
+- `apps/web/src/tailor/tailor-api.ts` (outside the brief's files): `getScores` keeps `baseStale`; its schema dropped the
+  field, so the flow could not see it.
+- `apps/web/src/jobs/jobs-api.ts` (outside the brief's files): only `scoreJob`'s doc comment, which said it never rescores.
+- Two test files outside the brief changed with the rule: `test/tailor-score-guard.test.ts` (the two supplement tests
+  store a Base score with its CV hash, else it is stale and worked out again first) and
+  `src/tailor/lower-match.test.tsx` (its score helper is `match/2`, else the final page re-checks it).
+- GET reads the Base CV only for a `match/2` Base score: one under the old rule is stale whatever the CV says.
+- The gap questions call `freshBaseScore` every time, also with stored questions or for a supplement: a fresh score
+  costs two reads and no model call.
+- `rescoreBase` (a run on a replaced Base CV) goes through `freshBaseScore`, which reads the Base CV itself; its declared
+  type in `start.ts` and `base-changed.ts` is unchanged and the argument is unused.
+- The tailored re-check route answers without `baseStale` (out of scope). The job page takes only `base` from the
+  rescore's answer, so a copy picked with `?cv=` keeps its own tailored score.
+- Known limit: the job page, the flow's start and the gap questions can work out the same stale Base score at the same
+  time (one extra cheap call per old job, once; the last save wins).
