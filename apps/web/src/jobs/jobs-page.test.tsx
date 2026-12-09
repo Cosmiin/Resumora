@@ -8,7 +8,8 @@ import type { JobListItem } from "@resumora/shared";
 const auth = vi.hoisted(() => ({ getSession: vi.fn(), onAuthStateChange: vi.fn(), signOut: vi.fn() }));
 vi.mock("../lib/supabase.ts", () => ({ supabase: { auth } }));
 vi.mock("../cv/cv-api.ts", () => ({ getCv: () => new Promise(() => {}) }));
-vi.mock("./jobs-api.ts", () => ({ listJobs: vi.fn(), createJob: vi.fn(), deleteJob: vi.fn() }));
+// getJob: what the job page asks for when an add opens it; left pending.
+vi.mock("./jobs-api.ts", () => ({ listJobs: vi.fn(), createJob: vi.fn(), deleteJob: vi.fn(), getJob: vi.fn() }));
 vi.mock("../tailor/tailor-api.ts", async (original) => ({ ...(await original<object>()), getRun: vi.fn() }));
 import { getRun } from "../tailor/tailor-api.ts";
 import { readFileSync } from "node:fs";
@@ -19,7 +20,7 @@ import { AuthProvider } from "../auth/AuthProvider.tsx";
 import { routes } from "../router.tsx";
 import { setUnsavedChanges } from "../cv/unsaved.ts";
 import { ApiClientError } from "../lib/api.ts";
-import { createJob, deleteJob, listJobs } from "./jobs-api.ts";
+import { createJob, deleteJob, getJob, listJobs } from "./jobs-api.ts";
 
 const job: JobListItem = {
   id: "one", title: "Engineer", company: "Acme", location: "London", status: "ready",
@@ -51,6 +52,7 @@ beforeEach(() => {
   auth.getSession.mockResolvedValue({ data: { session: { access_token: "t", user: { id: "u1", email: "ana@example.com" } } } });
   auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
   vi.mocked(listJobs).mockResolvedValue(page([job]));
+  vi.mocked(getJob).mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); setUnsavedChanges(false); });
 
@@ -285,46 +287,62 @@ describe("jobs list", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
-  it("keeps loaded jobs across the 50th row when adding shifts page boundaries", async () => {
-    const old = Array.from({ length: 60 }, (_, i) => ({ ...job, id: `old-${i}`, title: `Job ${i + 1}` }));
+  // The first job is still being read, so the list refreshes every loaded page every 3 seconds; a job saved meanwhile
+  // (from the extension, say) moves the page boundaries.
+  const reading = Array.from({ length: 60 }, (_, i) => ({ ...job, id: `old-${i}`, title: `Job ${i + 1}`, status: i === 0 ? "queued" as const : "ready" as const }));
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  // The titles the list shows, in order, read in one pass: sixty text searches of a sixty-row list run past the 5 s
+  // limit when the whole suite shares the machine.
+  const titles = () => [...document.querySelectorAll(".jobs-list .job-title")].map((link) => link.textContent);
+
+  it("keeps loaded jobs across the 50th row when a refresh shifts page boundaries", async () => {
+    vi.useFakeTimers();
+    const old = reading;
     const added = { ...job, id: "new", title: "Newest job", status: "queued" as const };
     let finish!: (value: ReturnType<typeof page>) => void;
     vi.mocked(listJobs).mockResolvedValueOnce(page(old.slice(0, 50), "old-cursor"))
       .mockResolvedValueOnce(page(old.slice(50)))
       .mockResolvedValueOnce(page([added, ...old.slice(0, 49)], "new-cursor"))
       .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    vi.mocked(createJob).mockResolvedValue({ id: "new", existing: false });
-    renderJobs();
-    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
-    await screen.findByText("Job 60");
-    await openDialog(); fillDialog(); await submit();
-    await waitFor(() => expect(listJobs).toHaveBeenCalledWith("new-cursor"));
-    for (const item of old) expect(screen.getByText(item.title)).toBeInTheDocument();
+    await act(async () => { renderJobs(); });
+    await tick(1);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Load more" })); });
+    await tick(1);
+    expect(screen.getByText("Job 60")).toBeInTheDocument();
+    await tick(3000);
+    expect(listJobs).toHaveBeenCalledWith("new-cursor");
+    expect(titles()).toEqual(old.map((item) => item.title));
     await act(async () => finish(page([...old.slice(49), { ...added, title: "Outdated title" }])));
-    await screen.findByText("Newest job");
-    for (const item of [...old, added]) expect(screen.getAllByText(item.title)).toHaveLength(1);
+    await tick(100);
+    // Each job once, the newest on top, and the outdated copy from the second page dropped.
+    expect(titles()).toEqual([added, ...old].map((item) => item.title));
     expect(screen.queryByText("Outdated title")).not.toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(61);
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
   it("waits for a running refetch before loading more with the new cursor", async () => {
-    const old = Array.from({ length: 60 }, (_, i) => ({ ...job, id: `old-${i}`, title: `Job ${i + 1}` }));
+    vi.useFakeTimers();
+    const old = reading;
     const added = { ...job, id: "new", title: "Newest job" };
     let finish!: (value: ReturnType<typeof page>) => void;
     vi.mocked(listJobs).mockResolvedValueOnce(page(old.slice(0, 50), "old-cursor"))
       .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
       .mockResolvedValueOnce(page(old.slice(49)));
-    vi.mocked(createJob).mockResolvedValue({ id: "new", existing: false });
-    renderJobs(); await screen.findByText("Job 50");
-    await openDialog(); fillDialog(); await submit();
-    await waitFor(() => expect(listJobs).toHaveBeenCalledTimes(2));
-    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await act(async () => { renderJobs(); });
+    await tick(1);
+    expect(screen.getByText("Job 50")).toBeInTheDocument();
+    await tick(3000);
+    expect(listJobs).toHaveBeenCalledTimes(2);
+    // Pressed while the poll's refresh runs: the next page waits for it, then asks with the cursor it brought.
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Load more" })); });
     expect(listJobs).toHaveBeenCalledTimes(2);
     await act(async () => finish(page([added, ...old.slice(0, 49)], "new-cursor")));
-    await screen.findByText("Job 60");
+    // The refetch ends, then the next page loads: a few hops of the query's notifications (each a 0 ms timer).
+    await tick(100);
+    expect(screen.getByText("Job 60")).toBeInTheDocument();
     expect(listJobs).toHaveBeenLastCalledWith("new-cursor");
-    for (const item of [...old, added]) expect(screen.getAllByText(item.title)).toHaveLength(1);
+    expect(titles()).toEqual([added, ...old].map((item) => item.title));
     expect(screen.getAllByRole("listitem")).toHaveLength(61);
   });
   it("searches all displayed fields and hides Load more during search", async () => {
@@ -433,7 +451,7 @@ describe("jobs polling", () => {
     expect(listJobs).toHaveBeenCalledTimes(4);
   });
 
-  it("stops after two minutes and restarts its window after adding", async () => {
+  it("stops after two minutes", async () => {
     vi.useFakeTimers();
     vi.mocked(listJobs).mockResolvedValue(page([{ ...job, status: "processing" }]));
     await act(async () => { renderJobs(); });
@@ -443,15 +461,6 @@ describe("jobs polling", () => {
     const calls = vi.mocked(listJobs).mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
     expect(listJobs).toHaveBeenCalledTimes(calls);
-    fireEvent.click(screen.getByRole("button", { name: "Add a job by hand" }));
-    fillDialog();
-    vi.mocked(createJob).mockResolvedValue({ id: "new", existing: false });
-    await act(async () => { fireEvent.submit(screen.getByRole("button", { name: "Add this job" }).closest("form")!); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    expect(screen.queryByText("Still reading. Reload the page to check again.")).not.toBeInTheDocument();
-    const afterAdd = vi.mocked(listJobs).mock.calls.length;
-    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
-    expect(listJobs).toHaveBeenCalledTimes(afterAdd + 1);
   });
 });
 
@@ -522,49 +531,29 @@ describe("Add job dialog", () => {
     expect(screen.getByText("1,000 characters")).toBeInTheDocument();
   });
 
-  it("adds, disables submit while sending, refetches and clears the dialog", async () => {
+  it("adds, disables submit while sending, then opens the job's page", async () => {
     let finish!: (value: { id: string; existing: boolean }) => void;
     vi.mocked(createJob).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-    renderJobs(); const opener = await openDialog(); fillDialog(undefined, ` ${"x".repeat(200)} `);
+    const router = renderJobs(); await openDialog(); fillDialog(undefined, ` ${"x".repeat(200)} `);
     await submit();
     expect(createJob).toHaveBeenCalledWith("https://example.com/jobs/2", ` ${"x".repeat(200)} `);
     expect(screen.getByRole("button", { name: "Add this job" })).toBeDisabled();
-    vi.mocked(listJobs).mockResolvedValue(page([job, { ...job, id: "new", title: null, status: "queued" }]));
     await act(async () => finish({ id: "new", existing: false }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText("Reading the ad")).toBeInTheDocument();
-    expect(opener).toHaveFocus();
-    await userEvent.click(opener);
-    expect(screen.getByLabelText("Link to the job ad")).toHaveValue("");
-    expect(screen.getByLabelText("Paste the text of the job ad")).toHaveValue("");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/jobs/new"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("shows a newly added job when the initial list request is still pending", async () => {
-    let finishList!: (value: ReturnType<typeof page>) => void;
-    let finishAdd!: (value: { id: string; existing: boolean }) => void;
-    vi.mocked(listJobs).mockReturnValueOnce(new Promise((resolve) => { finishList = resolve; }))
-      .mockResolvedValue(page([{ ...job, id: "new", title: "New job", status: "queued" }, job]));
-    vi.mocked(createJob).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve; }));
-    renderJobs();
-    await openDialog(); fillDialog(); await submit();
-    expect(createJob).toHaveBeenCalledTimes(1);
-    expect(listJobs).toHaveBeenCalledTimes(1);
-    await act(async () => finishAdd({ id: "new", existing: false }));
-    await act(async () => finishList(page([job])));
-    expect(await screen.findByRole("link", { name: /New job/ })).toHaveAttribute("href", "/jobs/new");
-    expect(listJobs).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Reading the ad")).toBeInTheDocument();
+  it("opens the job's page once an ad that came from the extension is sent", async () => {
+    vi.mocked(createJob).mockResolvedValue({ id: "new", existing: false });
+    const router = renderJobs("/jobs?add=" + encodeURIComponent("https://example.com/job/1"));
+    expect(await screen.findByRole("dialog", { name: "Add a job by hand" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Link to the job ad")).toHaveValue("https://example.com/job/1");
+    fireEvent.change(screen.getByLabelText("Paste the text of the job ad"), { target: { value: "x".repeat(200) } });
+    await submit();
+    expect(createJob).toHaveBeenCalledWith("https://example.com/job/1", "x".repeat(200));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/jobs/new"));
   });
 
-  it("moves focus to the heading's button when a successful first add removes the empty state", async () => {
-    vi.mocked(listJobs).mockResolvedValueOnce(page([])).mockResolvedValue(page([job]));
-    vi.mocked(createJob).mockResolvedValue({ id: "one", existing: false });
-    renderJobs(); await screen.findByText("No jobs yet");
-    await userEvent.click(screen.getAllByRole("button", { name: "Add a job by hand" })[1]!);
-    fillDialog(); await submit();
-    await screen.findByRole("link", { name: /Engineer/ });
-    expect(screen.getByRole("button", { name: "Add a job by hand" })).toHaveFocus();
-  });
   it("keeps a duplicate open with a link to the existing job", async () => {
     vi.mocked(createJob).mockResolvedValue({ id: "one", existing: true });
     renderJobs(); await openDialog(); fillDialog(); await submit();
