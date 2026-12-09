@@ -263,12 +263,13 @@ export function TailorFlow() {
   if (run && phase.kind !== "deleted") {
     const shown = score ?? baseScore;
     const words = keywordsOf(shown);
+    const wordTotal = words.has.length + words.similar.length + words.missing.length;
     // Another language starts again, so it is offered only until the answers are sent. Adjust tailors again too, so it
     // is offered where nothing is in flight: on the questions and on the final page.
     const asking = phase.kind === "questions" && !phase.busy && !phase.resume;
     const settled = (phase.kind === "questions" && !phase.busy) || phase.kind === "done";
     return <Room jobName={jobName || undefined} onExit={() => void navigate(toJob)} base={baseScore?.total ?? null} now={score?.total ?? null}
-      keywords={words.has.length + words.missing.length > 0 ? { has: words.has.length, total: words.has.length + words.missing.length } : undefined}
+      keywords={wordTotal > 0 ? { has: words.has.length, total: wordTotal } : undefined}
       language={language && { value: language, onPick: asking ? (picked) => void start(picked) : undefined }}
       onAdjust={settled ? () => void openSteer(phase) : undefined}>
       {body}

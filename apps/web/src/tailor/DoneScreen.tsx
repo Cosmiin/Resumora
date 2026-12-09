@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { fallen, type JobExtraction, type MatchScore, type TailoredCv } from "@resumora/shared";
+import { fallen, labelState, type JobExtraction, type LabelState, type MatchScore, type TailoredCv } from "@resumora/shared";
 import { getTemplate } from "../cv/page/templates.ts";
 import { exportFile, unreviewedItems, type ExportFormat, type ExportResult } from "../export/export-files.ts";
 import { ExportNotes, LeftOutList, leftOutSummary } from "../export/ExportNotes.tsx";
@@ -19,12 +19,14 @@ type Props = {
   failed?: string[];
 };
 
-/** The job's must-haves in ad order, each with whether the tailored CV fully shows it. */
-export function mustHaves(final: MatchScore | null, job: JobExtraction | null): { text: string; met: boolean }[] {
-  const status = new Map((final?.labels ?? []).map((label) => [label.ref, label.status]));
+/** The job's must-haves in ad order, each with how the tailored CV shows it, as the score counts it: fully, in part, or not. */
+export function mustHaves(final: MatchScore | null, job: JobExtraction | null): { text: string; state: LabelState }[] {
+  const labels = new Map((final?.labels ?? []).map((label) => [label.ref, label]));
   return (job?.requirements ?? []).flatMap((requirement, i) =>
-    (requirement.kind === "must" ? [{ text: requirement.text, met: status.get(`r${i}`) === "met" }] : []));
+    (requirement.kind === "must" ? [{ text: requirement.text, state: labelState(labels.get(`r${i}`)) }] : []));
 }
+
+const dot = { met: "tailor-dot is-met", partial: "tailor-dot is-partly", missing: "tailor-dot" } as const satisfies Record<LabelState, string>;
 
 /**
  * The result: the match before and after, what moved it, where to go next, what the person learns from this tailoring
@@ -66,20 +68,27 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
   const page = `/jobs/${encodeURIComponent(jobId)}/cv${query}`;
   const to = (param: string) => `${page}${docId ? "&" : "?"}${param}`;
   const musts = mustHaves(final, job);
-  const open = musts.filter((must) => !must.met).length;
+  // The title counts the must-haves not shown at all (they cap the match), then the ones shown only in part.
+  const missing = musts.filter((must) => must.state === "missing").length;
+  const partly = musts.filter((must) => must.state === "partial").length;
   const now = keywordsOf(final);
   const before = keywordsOf(base);
-  const total = now.has.length + now.missing.length;
+  const total = now.has.length + now.similar.length + now.missing.length;
   // The ad's keywords as the score read them: a reworded text says which of them it gained.
   const words = (final?.labels ?? []).filter((label) => label.kind === "keyword").map((label) => label.ref.slice(2).trim()).filter(Boolean);
 
-  const mustsBefore = mustHaves(base, job).filter((must) => must.met).length;
+  const mustsBefore = mustHaves(base, job).filter((must) => must.state === "met").length;
   const diff = (final?.total ?? 0) - (base?.total ?? final?.total ?? 0);
+  const title = musts.length === 0 ? t("tailor.finish.titlePlain")
+    : missing > 0 ? t(missing === 1 ? "tailor.finish.titleOpenOne" : "tailor.finish.titleOpenMany", { n: missing })
+    : partly > 0 ? t(partly === 1 ? "tailor.finish.titlePartlyOne" : "tailor.finish.titlePartlyMany", { n: partly })
+    : t("tailor.finish.titleMet");
+  const lead = musts.length === 0 ? "tailor.finish.leadPlain"
+    : missing > 0 ? "tailor.finish.leadOpen" : partly > 0 ? "tailor.finish.leadPartly" : "tailor.finish.leadMet";
 
   return <section className="tailor-result">
-    <h1 className="ui-title">{musts.length === 0 ? t("tailor.finish.titlePlain")
-      : open === 0 ? t("tailor.finish.titleMet") : t(open === 1 ? "tailor.finish.titleOpenOne" : "tailor.finish.titleOpenMany", { n: open })}</h1>
-    <p className="ui-lead">{musts.length === 0 ? t("tailor.finish.leadPlain") : t(open === 0 ? "tailor.finish.leadMet" : "tailor.finish.leadOpen")}</p>
+    <h1 className="ui-title">{title}</h1>
+    <p className="ui-lead">{t(lead)}</p>
     {final && <div className="tailor-result-cards">
       <div className="ui-sheet tailor-result-card">
         <p className="ui-label">{t("tailor.result.match")}</p>
@@ -91,8 +100,10 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
       {base && (total > 0 || musts.length > 0) && <div className="ui-sheet tailor-result-card">
         <p className="ui-label">{t("tailor.result.moved")}</p>
         <ul>
-          {total > 0 && <li>{t("tailor.result.keywords", { a: before.has.length, b: now.has.length, total })}</li>}
-          {musts.length > 0 && <li>{t("tailor.result.musts", { a: mustsBefore, b: musts.length - open, total: musts.length })}</li>}
+          {total > 0 && <li>{now.similar.length > 0
+            ? t("tailor.result.keywordsSimilar", { a: before.has.length, b: now.has.length, total, s: now.similar.length })
+            : t("tailor.result.keywords", { a: before.has.length, b: now.has.length, total })}</li>}
+          {musts.length > 0 && <li>{t("tailor.result.musts", { a: mustsBefore, b: musts.length - missing - partly, total: musts.length })}</li>}
         </ul>
       </div>}
     </div>}
@@ -132,10 +143,12 @@ export function DoneScreen({ jobId, docId, base, final, job, onAnswers, failed =
         <h2 className="ui-heading" id="tailor-finish-musts">{t("tailor.finish.musts")}</h2>
         <ul className="tailor-musts" aria-labelledby="tailor-finish-musts">
           {musts.map((must, i) => <li key={i}>
-            <span className={must.met ? "tailor-dot is-met" : "tailor-dot"} aria-hidden="true" />
-            {must.met ? <span>{must.text} <span className="ui-small ui-muted">{t("tailor.finish.covered")}</span></span>
+            <span className={dot[must.state]} aria-hidden="true" />
+            {must.state === "met" ? <span>{must.text} <span className="ui-small ui-muted">{t("tailor.finish.covered")}</span></span>
               : <span className="ui-stack ui-stack--s">
-                <span><b>{must.text}</b> <span className="ui-pill ui-pill--bad">{t("tailor.finish.notCovered")}</span></span>
+                <span><b>{must.text}</b> {must.state === "partial"
+                  ? <span className="ui-pill">{t("tailor.finish.partly")}</span>
+                  : <span className="ui-pill ui-pill--bad">{t("tailor.finish.notCovered")}</span>}</span>
                 {onAnswers && <span><button type="button" className="ui-btn ui-btn--sm" onClick={onAnswers}>{t("tailor.finish.changeAnswer")}</button></span>}
               </span>}
           </li>)}

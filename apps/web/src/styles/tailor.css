@@ -27,6 +27,7 @@
 .tailor-musts li:last-child { border-bottom: 0; }
 .tailor-dot { width: 14px; height: 14px; border: var(--border-control) dashed var(--color-bad); border-radius: 50%; transform: translateY(2px); }
 .tailor-dot.is-met { background: var(--color-good); border: var(--border-control) solid var(--color-good); }
+.tailor-dot.is-partly { background: linear-gradient(90deg, var(--color-good) 50%, transparent 50%); border: var(--border-control) solid var(--color-good); }
 
 /* What the person learns: what the ad asks for, where each keyword stands, what would raise the match. */
 .tailor-learn { gap: var(--space-5); }
