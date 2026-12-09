@@ -106,6 +106,19 @@ describe("the similar check", () => {
     expect((await similar.similarVerdicts([trello])).get(trello)).toMatchObject({ verdict: "unrelated", by: "person" });
   });
 
+  it("lets two scorings at once meet the same new pairs: neither fails, each counts its own check, the first verdicts kept stand", async () => {
+    const similar = store();
+    const [one, two] = await Promise.all([
+      scoreMatch({ model: model(everyPair("same")).deps, similar }, input()),
+      scoreMatch({ model: model(everyPair("unrelated")).deps, similar }, input()),
+    ]);
+    expect(one.labels.map((label) => label.status)).toEqual(["met", "similar"]);
+    expect(two.labels.map((label) => label.status)).toEqual(["missing", "missing"]);
+    const kept = [...(await similar.similarVerdicts([trello, ifttt])).values()];
+    expect(kept.map(({ key, by }) => [key, by])).toEqual([[trello, "ai"], [ifttt, "ai"]]);
+    expect(new Set(kept.map(({ verdict }) => verdict)).size).toBe(1);
+  });
+
   it("makes no check when every pair has a verdict", async () => {
     const similar = store();
     await similar.saveSimilarVerdicts([verdictOn("Trello", "Asana", "similar", "ai"), verdictOn("IFTTT", "Zapier", "same", "person")]);
