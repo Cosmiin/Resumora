@@ -26,3 +26,11 @@ parallel run only; it already failed in Task 1, which touched no web code. Task 
 session: project thread · builder: claude
 commit: a918037d (base fa31a6c6) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
 open: none (the jobs-list flake failed once more in the full run; Task 5 rewrites it)
+
+## Task 5: After pasting an ad, its job page opens — done
+session: project thread · builder: claude
+commit: c2220de8 (base 09cdabfe) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: ruling: rewritten on the poll, the Load-more test showed a real bug (a refresh started by the 3-second poll does
+not re-render the list, so `query.isRefetching` was stale and the first Load more press was lost); `loadMore` now reads
+`queryClient.isFetching(...)`. The flake is gone: the two 60-row tests read the titles in one pass (1974 → 313 ms and
+1045 → 203 ms alone) and the full suite passed (1246 tests).
