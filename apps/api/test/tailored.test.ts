@@ -196,6 +196,7 @@ describe("PATCH /v1/tailored/:id/review (guided review)", () => {
       expect(cv.score).toMatchObject({ policy: "match/2", labels: [expect.objectContaining({ ref: "r0", status: "met" })] });
       expect(cv.score!.total).toBeGreaterThan(own.total!);
       expect(cv.version).toBe(version + 1);
+      expect(cv.scoreStale).toBe(false);
       expect(await read()).toMatchObject({ stale: false, tailored: { total: cv.score!.total } });
     });
 
@@ -205,6 +206,7 @@ describe("PATCH /v1/tailored/:id/review (guided review)", () => {
       expect(cv.content.experience[0]!.bullets[0]!.text).toBe("Moved payroll");
       expect(model.requests).toHaveLength(0);
       expect(cv.score).toMatchObject({ labels: own.labels, cvHash: own.cvHash });
+      expect(cv.scoreStale).toBe(false);
       expect(await read()).toMatchObject({ stale: false, tailored: { total: cv.score!.total } });
     });
 
@@ -216,6 +218,7 @@ describe("PATCH /v1/tailored/:id/review (guided review)", () => {
       expect(cv.review!.experience).toMatchObject({ [bullet]: { kept: true, reviewed: true } });
       expect(cv.version).toBe(version + 1);
       expect(cv.score).toEqual(own);
+      expect(cv.scoreStale).toBe(true);
       expect(docs.cvs.get(id)!.review).toMatchObject({ experience: { [bullet]: { kept: true, reviewed: true } } });
       expect(await read()).toMatchObject({ stale: true, tailored: { total: own.total } });
     });

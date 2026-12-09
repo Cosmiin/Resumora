@@ -71,6 +71,15 @@ export type RaiseStep = {
   points: number;
 };
 
+/** The score read the job's ad lines as they are now: its requirement labels name the job's requirements. */
+const readsAd = (score: MatchScore, job: JobExtraction) => score.requirementTexts !== undefined
+  && score.requirementTexts.length === job.requirements.length
+  && score.requirementTexts.every((text, index) => text === job.requirements[index]!.text);
+
+/** The total the score's own formula gives these labels on this job (a guess counts half). */
+const totalOf = (job: JobExtraction, labels: MatchLabel[], cvSeniority: MatchScore["cvSeniority"]) =>
+  computeMatchScore({ job, labels, cvSeniority: cvSeniority ?? null, keptInferred: new Set() }).total ?? 0;
+
 /**
  * What still holds the match down, the biggest gain first: every requirement and keyword the CV does not fully show,
  * with the points the total gains when that one alone is fully shown. The points come from the score's formula run
@@ -78,9 +87,8 @@ export type RaiseStep = {
  * the score read other ad lines than the job has now.
  */
 export function raiseSteps(score: MatchScore, job: JobExtraction): RaiseStep[] {
-  const sameAd = score.requirementTexts !== undefined && score.requirementTexts.length === job.requirements.length
-    && score.requirementTexts.every((text, index) => text === job.requirements[index]!.text);
-  const total = (labels: MatchLabel[]) => computeMatchScore({ job, labels, cvSeniority: score.cvSeniority ?? null, keptInferred: new Set() }).total ?? 0;
+  const sameAd = readsAd(score, job);
+  const total = (labels: MatchLabel[]) => totalOf(job, labels, score.cvSeniority);
   const now = total(score.labels);
   const steps = score.labels.flatMap((label): RaiseStep[] => {
     if (labelWorth(label) === 1) return [];
@@ -97,6 +105,33 @@ export function raiseSteps(score: MatchScore, job: JobExtraction): RaiseStep[] {
   });
   const rank = { must: 0, nice: 1, keyword: 2 };
   return steps.sort((a, b) => b.points - a.points || rank[a.need] - rank[b.need]);
+}
+
+/** A point the tailoring brought: the ad's thing, what it alone adds to the Base total, and the CV line that shows it. */
+export type Gain = { ref: string; text: string; points: number; quote: string | null };
+
+/**
+ * What brought the points (design 6.12): each requirement and keyword the tailored CV shows better than the Base CV
+ * did, with what the Base total gains when only that label is replaced by the tailored one, by the score's own formula
+ * (a must-have lifted from missing brings the cap's lift too). The biggest first. A gain worth no point alone (another
+ * must-have still holds the match at 69) is left out. Nothing when a score is missing or the two were worked out
+ * under different rules; requirements only while both scores read the job's ad lines.
+ */
+export function pointsGained(base: MatchScore | null, final: MatchScore | null, job: JobExtraction): Gain[] {
+  if (!base || !final || base.policy !== final.policy) return [];
+  const sameAd = readsAd(base, job) && readsAd(final, job);
+  const before = totalOf(job, base.labels, base.cvSeniority);
+  const gains = final.labels.flatMap((label): Gain[] => {
+    const key = label.kind === "keyword" ? keywordOf(label.ref).toLowerCase() : label.ref;
+    const old = base.labels.find((item) => item.kind === label.kind && (item.kind === "keyword" ? keywordOf(item.ref).toLowerCase() : item.ref) === key);
+    if (!old || labelWorth(label) <= labelWorth(old)) return [];
+    const requirement = label.kind === "requirement" ? job.requirements[Number(label.ref.slice(1))] : undefined;
+    if (label.kind === "requirement" && (!sameAd || !requirement)) return [];
+    const text = requirement?.text ?? keywordOf(label.ref);
+    const points = totalOf(job, base.labels.map((item) => (item === old ? label : item)), base.cvSeniority) - before;
+    return text && points > 0 ? [{ ref: label.ref, text, points, quote: label.evidence }] : [];
+  });
+  return gains.sort((a, b) => b.points - a.points);
 }
 
 /** The ad's keywords a new wording has, as whole words (`hasTerm`), that the person's own wording did not. */

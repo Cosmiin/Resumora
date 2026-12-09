@@ -267,6 +267,11 @@ export const TailoredCvSchema = z.object({
   instruction: z.string().nullable(),
   review: z.record(z.string(), z.unknown()).nullable(),
   score: MatchScoreSchema.nullable(),
+  /**
+   * Only on a review decision's answer: false when the copy's score was worked out again after the decision, true when
+   * that failed and the score is older than the text (design 6.12).
+   */
+  scoreStale: z.boolean().optional(),
   coverLetter: CoverLetterSchema.nullable(),
   version: z.number().int().min(1),
   createdAt: z.iso.datetime({ offset: true }),

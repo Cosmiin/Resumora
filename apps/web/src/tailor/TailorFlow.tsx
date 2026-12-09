@@ -249,7 +249,8 @@ export function TailorFlow() {
   } else if (phase.kind === "working") body = <Working done={phase.done} total={phase.total} />;
   else if (phase.kind === "done") {
     body = <DoneScreen jobId={jobId} docId={run?.tailoredCvId ?? null} base={baseScore} final={score ?? baseScore} job={job} failed={phase.failed}
-      onAnswers={gaps.length > 0 ? () => void reopen(gaps, phase) : undefined} onScore={setScore} />;
+      onAnswers={gaps.length > 0 ? () => void reopen(gaps, phase) : undefined} onScore={setScore}
+      onScores={(scores) => { if (scores.base) setBaseScore(scores.base); if (scores.tailored) setScore(scores.tailored); }} />;
   } else if (phase.kind === "deleted") {
     body = <section className="ui-stack tailor-narrow" role="alert"><h1 className="ui-title">{t("tailor.error.deleted")}</h1>
       <p><Link className="ui-btn" to="/jobs">{t("tailor.error.toJobs")}</Link></p></section>;

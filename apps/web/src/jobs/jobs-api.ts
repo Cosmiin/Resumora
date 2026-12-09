@@ -47,6 +47,15 @@ export function recheckScore(cvId: string): Promise<JobScore> {
   return apiFetch(`/v1/tailored/${encodeURIComponent(cvId)}/score`, { method: "POST", schema: JobScoreSchema });
 }
 
+/**
+ * The person's "Not similar" on a pair the score counted as alike (design 6.4): from then on the two count as
+ * unrelated, at every job. Answers with the job's scores as the pair counts now (for the copy `cvId`), with no AI call.
+ */
+export function rejectSimilar(jobId: string, pair: { cvTerm: string; jobTerm: string }, cvId?: string): Promise<JobScore> {
+  const query = cvId ? `?cv=${encodeURIComponent(cvId)}` : "";
+  return apiFetch(`/v1/jobs/${encodeURIComponent(jobId)}/similar${query}`, { method: "POST", json: pair, schema: JobScoreSchema });
+}
+
 export function patchJob(
   id: string, version: number, extracted: JobExtraction,
   changes: Pick<JobPatch, "applicationStatus"> = {},
