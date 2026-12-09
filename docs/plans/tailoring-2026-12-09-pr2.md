@@ -54,7 +54,8 @@ Failure modes the spec implies that no single task's main tests exercise, each p
 
 - `cvHash` gets its own nullable column `match_scores.cv_hash` (rollback-safe), not a key in the `parts` JSON.
 - A language requirement that names a language the CV lacks is missing even when another language it names is met
-  (the design's "every language it names must be on the CV").
+  (the design's "every language it names must be on the CV"), unless it offers them with "or" ("English or German":
+  one is enough); each language is asked the level named next to it ("fluent English, basic German").
 - fluent and proficient read as C1 on both sides (an ad asking "fluent" and a CV saying "Fluent"); native, mother
   tongue and bilingual read as C2.
 - A role with a start date, no end date and no "current" mark counts until today.
@@ -203,28 +204,35 @@ Rules:
 - One table of language names (folded): each row a language under its names in English, Romanian, French, German,
   Spanish and Italian; at least every language of `COMMON_LANGUAGES` in `score.ts` plus the rows of `evidence.ts`.
 - `languageVerdict`: the named languages are the table rows found in the requirement with `hasTerm`, plus any CV
-  language whose own name stands there and is in no row. None named → `null` (the model decides). A named language
-  with no CV entry under any of its names → `missing`, evidence null. No level asked → `met`. Else per language the
-  CV level is `max(levelsIn(level))` against `min(levelsIn(requirement, true))`: at or above → fine; below or no
-  readable level → `partial`. All fine → `met`. Evidence: each named language's CV entry as `name | level` (just
+  language whose own name stands there and is in no row, in the requirement's order. None named → `null` (the model
+  decides). Per language: no CV entry under any of its names → `missing`; no level asked of it → `met`; else the
+  CV's best level (`max(levelsIn(level))` over its entries) against the lowest level asked of it: at or above →
+  `met`, below or no readable level → `partial`. The levels asked of a language are those in its own clause (the
+  requirement split at `,` `;` `/`, line breaks, "and", "și", "or", "sau": "fluent English, basic German"), or every
+  level of the requirement when its clause names none. The requirement's status is the lowest language status, or
+  the highest when "or", "sau" or "ori" stands between the first and the last language named ("English or German":
+  one is enough). Evidence: null when missing; else each named language's best CV entry as `name | level` (just
   `name` when the level is empty), joined with ` | `.
 - `workYears`: months covered by any role with a start date, overlaps counted once; a missing month is January for a
   start and December for an end; a current role, or one with no end date, ends at `today`; null when no role has a
   start date.
 - `seniorityOf`: `unknown` when `workYears` is null; under 1 year → `intern` when every dated role's title has intern,
-  trainee, stagiar or practicant (whole words, folded), else `junior`; under 3 → `junior`; under 6 → `mid`; from 6 →
-  `lead` when a role ending within the five years before `today` has lead, head, director, manager, chief, principal,
-  șef or coordonator in its title, else `senior`.
+  trainee, stagiar or practicant (whole words, folded; also internship, stagiară, practicantă), else `junior`; under
+  3 → `junior`; under 6 → `mid`; from 6 → `lead` when a role ending within the five years before `today` has lead,
+  head, director, manager, chief, principal, șef or coordonator in its title (also leader, directoare, șefă,
+  coordonatoare), else `senior`.
 
 Acceptance tests:
 - `languageVerdict`: "Fluent English" with Engleză C1 → met, evidence "Engleză | C1"; with English and no level →
   partial, noLevel ["English"]; "Fluent English and German" with English C2 only → missing; "English at B1 level or
   above" with Engleză Intermediar → met; "Limba engleză nivel avansat" with Engleză B2 → partial; "English" with
   English B1 → met; "Native Romanian" with Română C1 → partial, with Română "Limbă maternă" → met; "Excellent
-  communication skills" → null; "Lucru într-un mediu internațional, engleză" with English B1 → met (no level asked).
+  communication skills" → null; "Lucru într-un mediu internațional, engleză" with English B1 → met (no level asked);
+  "Fluent English, basic German" with English B1 and German A2 → partial, with English C1 → met; "Limba engleză sau
+  germană" with Engleză B2 only → met; a language the table lacks ("Swahili") is read by the CV's own name.
 - `levelsIn("Fluent")` → [4]; `levelsIn("upper-intermediate")` → [3]; `levelsIn("un mediu dinamic", true)` → [].
-- `seniorityOf` with today 2026-12-09: 2015-01–2018-12 and 2017-06–current, titles "Developer" → senior (years about
-  11.9, overlap once); the current title "Team Lead" → lead; "Manager" 2005–2010 then "Engineer" 2011–current →
+- `seniorityOf` with today 2026-12-09: 2015-01–2018-12 and 2017-06–current, titles "Developer" → senior (12 years: the
+  months of both roles, the overlap once, first and last month included); the current title "Team Lead" → lead; "Manager" 2005–2010 then "Engineer" 2011–current →
   senior; one role 2026-03–current "Stagiar contabil" → intern, "Analyst" → junior; a role "2020"–"2021" counts 24
   months; no dated role → unknown; a role without a start date is left out of the years.
 

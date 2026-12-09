@@ -30,3 +30,5 @@ export * from "./tools-note.ts";
 export * from "./cv-rules.ts";
 export * from "./terms.ts";
 export * from "./recruiter-view.ts";
+export * from "./languages.ts";
+export * from "./seniority.ts";
