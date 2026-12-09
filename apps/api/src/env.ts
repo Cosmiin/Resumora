@@ -12,10 +12,15 @@ export type Env = {
   OPENAI_API_KEY: string;
   OPENAI_MODEL: string;
   OPENAI_MODEL_STRONG?: string;
-  /** Claude, tried after the two above. Without a key and a model it is skipped. */
+  /** Claude, tried after the two above unless AI_PROVIDER_ORDER says otherwise. Without a key and a model it is skipped. */
   ANTHROPIC_API_KEY?: string;
   ANTHROPIC_MODEL?: string;
   ANTHROPIC_MODEL_STRONG?: string;
+  /**
+   * The order the AI providers are tried in: comma-separated names (openrouter, openai, anthropic). The providers it
+   * leaves out follow in the usual order: OpenRouter, OpenAI, Claude. Set in wrangler.jsonc.
+   */
+  AI_PROVIDER_ORDER?: string;
   /** Queue of imports to process (Cloudflare Queues; simulated locally by wrangler dev). */
   IMPORTS: Queue<{ importId: string; userId: string }>;
   JOBS: Queue<JobMessage>;
