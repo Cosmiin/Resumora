@@ -34,3 +34,13 @@ open: ruling: rewritten on the poll, the Load-more test showed a real bug (a ref
 not re-render the list, so `query.isRefetching` was stale and the first Load more press was lost); `loadMore` now reads
 `queryClient.isFetching(...)`. The flake is gone: the two 60-row tests read the titles in one pass (1974 → 313 ms and
 1045 → 203 ms alone) and the full suite passed (1246 tests).
+
+## End of part — whole-branch review: pass
+review: 1 whole-branch (Opus, high, base ed3b93af, brief = the five task briefs with their rulings): no findings ·
+fix rounds: 0
+local look: a temporary page with made-up scores showed the job page's blocks and the final page in Romanian and
+English. The half-green chips, the half dots, "Partly covered" and the counts read as planned, and no text was left
+untranslated. The page was deleted before committing.
+cost: weekly usage 2% at the end (the weekly window restarted on 9 Dec at 10:00 UTC, before the part began) · review
+agents: 6 (5 Sonnet, 1 Opus) · guard denials: 0 · Claude context: 50% of the window at the end, after one summary
+open: none
