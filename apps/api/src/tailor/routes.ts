@@ -54,7 +54,7 @@ export function tailorRoutes(deps: {
       try {
         const extracted = (await deps.jobsFor(c).get(id))?.extracted;
         if (!extracted) return null;
-        const score = await scoreMatch({ model: deps.modelFor(c) }, { userId: c.get("user").id, view: recruiterView(base, { job: extracted }), job: extracted });
+        const score = await scoreMatch({ model: deps.modelFor(c), similar: tailor }, { userId: c.get("user").id, view: recruiterView(base, { job: extracted }), job: extracted });
         await tailor.saveScore(id, "base", null, score);
         return score;
       } catch (cause) {

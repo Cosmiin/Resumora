@@ -7,6 +7,7 @@ import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import { ApiError } from "../errors.ts";
 import { asOnCv, cvQuote } from "./evidence.ts";
 import { scoreSystemPrompt, scoreUserMessage, type AskedKeyword, type AskedRequirement } from "./score-prompts.ts";
+import { TERM_MAX, withVerdicts, type SimilarStore } from "./similar.ts";
 import { stripHeader } from "./strip-header.ts";
 
 /**
@@ -89,8 +90,8 @@ async function ask(
 /**
  * The model's label as the score keeps it (design 6.4), or missing. Its quote must stand in one visible text, and is
  * kept in the CV's own letters. Only code meets a keyword, so the model's met for one is partial. A similar label must
- * name the CV's thing inside its quote and the ad's thing inside the ad's line, and the ad's thing must be on no text
- * of the CV (else it is no other thing).
+ * name the CV's thing inside its quote and the ad's thing inside the ad's line, each in at most TERM_MAX letters, and
+ * the ad's thing must be on no text of the CV (else it is no other thing).
  */
 function fromModel(
   label: ModelLabel | undefined, asked: { ref: string; kind: MatchLabel["kind"]; adText: string }, cv: CvContent, texts: string[],
@@ -102,7 +103,8 @@ function fromModel(
   if (label.status !== "similar") return { ...missing, status: asked.kind === "keyword" && label.status === "met" ? "partial" : label.status, evidence };
   const cvTerm = label.cvTerm?.trim();
   const jobTerm = label.jobTerm?.trim();
-  if (!cvTerm || !jobTerm || !hasTerm(evidence, cvTerm) || !hasTerm(asked.adText, jobTerm) || texts.some((text) => hasTerm(text, jobTerm))) return missing;
+  if (!cvTerm || !jobTerm || cvTerm.length > TERM_MAX || jobTerm.length > TERM_MAX) return missing;
+  if (!hasTerm(evidence, cvTerm) || !hasTerm(asked.adText, jobTerm) || texts.some((text) => hasTerm(text, jobTerm))) return missing;
   return { ...missing, status: "similar", evidence, cvTerm, jobTerm };
 }
 
@@ -126,13 +128,14 @@ function earlier(label: MatchLabel, previous: readonly MatchLabel[], texts: read
 }
 
 export async function scoreMatch(
-  deps: { model: ModelDeps },
+  /** similar: the person's kept pair verdicts; the pairs of the similar labels with none yet are checked once (`withVerdicts`). */
+  deps: { model: ModelDeps; similar: SimilarStore },
   /**
    * view: the CV as a recruiter gets it for this job (`recruiterView`). Code decides what it can (`splitByCode`), and
    * the level comes from the roles' dates as of `today` (default now) unless `seniority` gives it: the model labels
    * only the rest, and every quote must stand in one of the view's visible texts. previous: labels of earlier scores
    * of the same career (the Base CV's, the copy's own); one still quoted on this view stands against a weaker label
-   * of the model's. The score is match/2 and keeps the hash of the view.
+   * of the model's. Every pair a label names counts as its verdict says. The score is match/2 and keeps the hash of the view.
    */
   input: { userId: string; view: CvContent; job: JobExtraction; previous?: MatchLabel[]; seniority?: Seniority | null; today?: Date },
 ): Promise<MatchScore> {
@@ -141,13 +144,13 @@ export async function scoreMatch(
   try {
     const { decided, requirements, keywords, refs } = splitByCode(cv, input.job);
     const answered = await ask(deps, input.userId, cv, requirements, keywords, decided);
-    const labels = refs.map((ref) => {
+    const labels = await withVerdicts(deps, { userId: input.userId, job: input.job, labels: refs.map((ref) => {
       const code = decided.get(ref);
       if (code) return code;
       const keyword = ref.startsWith("k:");
       const adText = keyword ? ref.slice(2) : input.job.requirements[Number(ref.slice(1))]!.text;
       return earlier(fromModel(answered.get(ref), { ref, kind: keyword ? "keyword" : "requirement", adText }, cv, texts), input.previous ?? [], texts);
-    });
+    }) });
     const cvSeniority = input.seniority ?? seniorityOf(cv.experience, input.today ?? new Date());
     return computeMatchScore({ job: input.job, labels, cvSeniority, keptInferred: new Set(), cvHash: cvHash(input.view) });
   } catch {

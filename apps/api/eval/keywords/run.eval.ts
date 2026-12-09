@@ -6,12 +6,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { MatchLabelSchema, recruiterView, visibleTexts, type MatchLabel, type MatchScore } from "@resumora/shared";
+import { recruiterView, visibleTexts, type MatchLabel, type MatchScore } from "@resumora/shared";
 import type { AiCallLog, ModelDeps } from "../../src/ai/call-model.ts";
 import { processJob } from "../../src/jobs/process.ts";
 import { jobKeywordsPrompt } from "../../src/jobs/prompts.ts";
 import type { JobWork } from "../../src/jobs/repo.ts";
-import { scoreMatch } from "../../src/tailor/score.ts";
+import { memoryTailorDocs, memoryTailorRepo } from "../../src/tailor/memory-repo.ts";
+import { ScoreLabelsSchema, scoreMatch } from "../../src/tailor/score.ts";
+import { scoreSystemPrompt } from "../../src/tailor/score-prompts.ts";
 import { loadPairs, type Pair } from "../tailor/run.ts";
 import { evalProviders, PRICES } from "../providers.ts";
 
@@ -33,7 +35,6 @@ const PLAN: [caseId: string, pairId: string][] = [
 ];
 
 const ExpectedSchema = z.object({ title: z.string(), must: z.number(), nice: z.number() });
-const ScoreReplySchema = z.object({ labels: z.array(MatchLabelSchema) });
 
 type Reply = { system: string; text: string };
 type Row = {
@@ -130,7 +131,8 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   const scoreReplies: Reply[] = [];
   let score: MatchScore;
   try {
-    score = await scoreMatch({ model: model(scoreReplies) }, { userId: "eval", view: recruiterView(pair.cv, { job }), job });
+    // A store of its own: each case's similar pairs are checked as a new person's would be.
+    score = await scoreMatch({ model: model(scoreReplies), similar: memoryTailorRepo("eval", new Map(), memoryTailorDocs()) }, { userId: "eval", view: recruiterView(pair.cv, { job }), job });
   } catch (cause) {
     row.problems.push(`score failed: ${(cause as Error).message}`);
     return row;
@@ -138,8 +140,9 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   row.total = score.total;
   row.band = score.band;
   row.parts = score.parts;
-  const reply = scoreReplies.at(-1);
-  const modelLabels = reply ? ScoreReplySchema.parse(JSON.parse(reply.text)).labels : [];
+  // The score call's own reply: the similar check, when there is one, answers after it.
+  const reply = scoreReplies.filter((one) => one.system.startsWith(scoreSystemPrompt.slice(0, 60))).at(-1);
+  const modelLabels = reply ? ScoreLabelsSchema.parse(JSON.parse(reply.text)).labels : [];
   const keywordLabels = score.labels.filter((label) => label.kind === "keyword");
   row.keywordLabels = keywordLabels.map((label) => ({ term: label.ref.slice(2), status: label.status, evidence: label.evidence }));
   const supplied = (job.keywords ?? []).map((term) => `k:${term}`.toLowerCase());

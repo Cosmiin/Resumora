@@ -36,7 +36,7 @@ export async function handleJobMessage(
         if (!(await scores.getScore(work.id))) {
           const cv = await deps.baseCv(work.userId);
           if (cv) {
-            const score = await scoreMatch({ model: deps.model }, {
+            const score = await scoreMatch({ model: deps.model, similar: scores }, {
               userId: work.userId, view: recruiterView(cv, { job: result.extracted }), job: result.extracted,
             });
             await scores.saveScore(work.id, score);

@@ -104,7 +104,7 @@ export function jobRoutes(deps: {
     if (job.status !== "ready" || !job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
     const tailor = deps.tailorRepoFor(c);
     if (!(await tailor.getScore(id, "base"))) {
-      const base = await scoreMatch({ model: deps.modelFor(c) }, {
+      const base = await scoreMatch({ model: deps.modelFor(c), similar: tailor }, {
         userId: c.get("user").id, view: recruiterView((await deps.cvFor(c).get()).content, { job: job.extracted }), job: job.extracted,
       });
       await tailor.saveScore(id, "base", null, base);

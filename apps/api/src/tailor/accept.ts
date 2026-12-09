@@ -127,7 +127,7 @@ export async function scoreTailored(
   const { cv, job } = input;
   const base = input.base === undefined ? await deps.tailor.getScore(cv.jobId, "base") : input.base;
   const own = cv.score ?? await deps.tailor.getScore(cv.jobId, "tailored", cv.id);
-  return scoreMatch({ model: deps.model }, {
+  return scoreMatch({ model: deps.model, similar: deps.tailor }, {
     userId: input.userId, view: recruiterView(cv.content, { job, review: cv.review, baseSnapshot: cv.baseSnapshot }), job,
     previous: [...comparable(own, job), ...comparable(base, job)], seniority: base?.cvSeniority ?? own?.cvSeniority,
   });
