@@ -127,23 +127,29 @@ Scope:
 Interfaces (produced; used by Tasks 5–11):
 - `type ViewInput = { job?: Pick<JobExtraction, "keywords" | "requirements"> | null; review?: Record<string, unknown> | null; baseSnapshot?: CvContent | null }`.
 - `recruiterView(cv: CvContent, input?: ViewInput): CvContent`: a new object; `cv` is never changed.
-- `visibleTexts(view: CvContent): string[]`: the view's text values in document order, without ids, dates, booleans,
-  `layout`, `schemaVersion`, `locale`, `enrichedAt`, the photo and the private header fields (`fullName`,
-  `firstName`, `lastName`, `email`, `phone`, `location`, `website`, `linkedin`, as in `strip-header.ts`).
+- `visibleTexts(view: CvContent): string[]`: the non-empty texts a CV page shows, in a fixed order (the titles, then
+  each section in `SECTION_KEYS` order, so moving a section changes nothing): never ids, dates, `layout`,
+  `schemaVersion`, `locale`, `enrichedAt`, the photo, the private header fields (`fullName`, `firstName`, `lastName`,
+  `email`, `phone`, `location`, `website`, `linkedin`, as in `strip-header.ts`), notes, facts, unclear skills, or a
+  role's or volunteering role's description.
 - `cvHash(view: CvContent): string`: 16 lower-case hex characters, a stable hash (pure JS, at least 53 bits, e.g.
   cyrb53 twice with two seeds) of `visibleTexts(view)` and every experience role's `[startDate, endDate, current]`,
   so a date change (which moves the level) changes it too.
 
 Rules (design 6.1), in this order:
 1. For a tailored copy (`review` and `baseSnapshot` given): every review entry that is `kept && inferred && !reviewed`
-   (the same test as `unreviewedItems` in `apps/web/src/export/export-files.ts`) does not count:
-   - a key ending in `#<n>` (a summary guess): cut out of the summary with `applyGuesses` (`keep: false`);
-   - `summary`: the Base summary; `headline`: the Base titles;
+   (the same test as `unreviewedItems` in `apps/web/src/export/export-files.ts`) is undone the way the guided review's
+   Remove undoes it (`apps/api/src/tailor/review-item.ts`), but only while the CV still holds the text the tailoring
+   wrote (the entry's `text`): a text the person changed since is theirs, and counts.
+   - `summary#<n>` (a summary guess): cut out of the summary with `applyGuesses` (`keep: false`), unless `summary`
+     itself is undone;
+   - `summary`: the Base summary; `headline` (the first title is the entry's text): the Base titles;
    - `new-skill:<name>`: that skill leaves the technical and professional lists (compared with `foldTerm`) unless the
      Base CV has it;
-   - a line id found in any line list of `baseSnapshot` (roles, projects, volunteering, achievements, awards, courses,
-     publications, interests): the line takes back its Base text; a line id the Base CV does not have: the line goes;
-   - a role, project or volunteering id: its title takes back the Base title.
+   - any other key is an item id among the roles, projects and volunteering roles and their lines, the technical and
+     professional skills, awards, languages, and the lines of awards, courses, publications and interests: the field
+     holding the entry's text takes the Base item's value; a line the Base CV does not have goes (this covers the
+     `new-bullet:<roleId>:<n>` lines).
 2. Role, project and volunteering items lose `notes`, `facts` and `skipped`; `unclearSkills` empties; roles and
    volunteering roles lose their description (projects keep theirs).
 3. Every section listed in `layout.hidden` empties (`summary` → empty summary; `skills` → the three skill lists;
@@ -158,7 +164,8 @@ Acceptance tests (`recruiter-view.test.ts`):
 - Tailored copy: line `b1` reworded with an unconfirmed entry → the Base text; the same entry with `reviewed: true` →
   the new text; an unconfirmed `new-bullet:r1:0` is gone; an unconfirmed summary guess is cut; an unconfirmed
   `new-skill:Kubernetes` is gone and a confirmed one stays; an unconfirmed entry for a skill the Base CV already has
-  leaves it.
+  leaves it; an unconfirmed headline gives the Base titles; a line the person edited after an unconfirmed change keeps
+  the person's text.
 - Without `review`/`baseSnapshot` nothing of step 1 runs.
 - The input CV deep-equals its clone taken before the call.
 - `cvHash`: same view twice → same value; a line changed → another value; only a note changed (view from the CV

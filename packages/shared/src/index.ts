@@ -29,3 +29,4 @@ export { CRITERIA, STRONG_SHARE, criteriaOf, fellRoles, improvements, strengths,
 export * from "./tools-note.ts";
 export * from "./cv-rules.ts";
 export * from "./terms.ts";
+export * from "./recruiter-view.ts";
