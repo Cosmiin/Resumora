@@ -28,3 +28,4 @@ export { keywordInsights, keywordsGained, placeOf, raiseSteps, type KeywordInsig
 export { CRITERIA, STRONG_SHARE, criteriaOf, fellRoles, improvements, strengths, tipOf, type Criteria, type Criterion, type Improvement, type Tip } from "./cv-strength.ts";
 export * from "./tools-note.ts";
 export * from "./cv-rules.ts";
+export * from "./terms.ts";

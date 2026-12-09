@@ -5,6 +5,7 @@ import { scoredItems, type CvContent } from "./cv.ts";
 import type { JobExtraction } from "./jobs.ts";
 import { computeMatchScore, labelWorth } from "./match-score.ts";
 import type { MatchLabel, MatchScore } from "./tailor.ts";
+import { hasTerm } from "./terms.ts";
 
 /** Where on the CV something is shown. */
 export type Place = { kind: "role"; roleId: string } | { kind: "skills" } | { kind: "summary" } | { kind: "other" };
@@ -94,10 +95,7 @@ export function raiseSteps(score: MatchScore, job: JobExtraction): RaiseStep[] {
   return steps.sort((a, b) => b.points - a.points || rank[a.need] - rank[b.need]);
 }
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const names = (text: string, word: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(word)}([^\\p{L}\\p{N}]|$)`, "iu").test(text);
-
-/** The ad's keywords a new wording has, as whole words, that the person's own wording did not. */
+/** The ad's keywords a new wording has, as whole words (`hasTerm`), that the person's own wording did not. */
 export function keywordsGained(before: string, after: string, keywords: readonly string[]): string[] {
-  return keywords.filter((word) => word.trim() && names(after, word.trim()) && !names(before, word.trim()));
+  return keywords.filter((word) => word.trim() && hasTerm(after, word) && !hasTerm(before, word));
 }

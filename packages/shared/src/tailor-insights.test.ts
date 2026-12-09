@@ -96,4 +96,8 @@ describe("keywordsGained", () => {
   it("matches whole words only", () => {
     expect(keywordsGained("", "Wrote JavaScript tests", ["Java", "JavaScript"])).toEqual(["JavaScript"]);
   });
+
+  it("counts a term written with a hyphen as the ad's words", () => {
+    expect(keywordsGained("Used Excel", "Used Power-BI and Excel", ["Power BI"])).toEqual(["Power BI"]);
+  });
 });
