@@ -1,12 +1,15 @@
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { emptyCv, type JobExtraction, type MatchLabel, type MatchScore, type TailoredCv } from "@resumora/shared";
+import { computeMatchScore, emptyCv, pointsGained, type JobExtraction, type JobScore, type MatchLabel, type MatchScore, type TailoredCv } from "@resumora/shared";
 
 vi.mock("./tailored-api.ts", () => ({ getTailored: vi.fn(), reviewItem: vi.fn() }));
+vi.mock("../jobs/jobs-api.ts", () => ({ recheckScore: vi.fn(), rejectSimilar: vi.fn() }));
 vi.mock("../export/export-files.ts", async (original) => ({ ...(await original<typeof import("../export/export-files.ts")>()), exportFile: vi.fn() }));
 import { exportFile } from "../export/export-files.ts";
+import { recheckScore, rejectSimilar } from "../jobs/jobs-api.ts";
 import { getTailored, reviewItem } from "./tailored-api.ts";
 import { DoneScreen } from "./DoneScreen.tsx";
 
@@ -38,7 +41,11 @@ function renderDone(over: { final?: MatchScore; base?: MatchScore; job?: JobExtr
   return router;
 }
 
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(getTailored).mockResolvedValue(doc({})); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getTailored).mockResolvedValue(doc({}));
+  vi.mocked(recheckScore).mockReturnValue(new Promise(() => {}));
+});
 
 describe("the finish screen says what was left out to fit", () => {
   const role = (ids: string[]) => ({ id: "r1", company: "Emedi", title: "Analyst", location: "", startDate: "2021-03", endDate: "", current: true, description: "", notes: [],
@@ -130,7 +137,7 @@ describe("the finish screen", () => {
     expect(screen.getByText("Keywords from the ad: 1 of 4 → 2 of 4, plus 1 similar")).toBeInTheDocument();
     const rows = within(await screen.findByRole("list", { name: "Where your CV shows each keyword" })).getAllByRole("listitem").map((item) => item.textContent);
     expect(rows).toEqual(["SQL on your CV", "dbt on your CV added by tailoring", "Excel partly: in your skills", "Tableau not on your CV"]);
-    const steps = within(screen.getByRole("list", { name: "Raise your match" })).getAllByRole("listitem").map((item) => item.textContent ?? "");
+    const steps = within(screen.getByRole("region", { name: "Keywords" })).getAllByRole("listitem").map((item) => item.textContent ?? "");
     expect(steps).toHaveLength(2);
     expect(steps[0]).toContain("Tableau");
     expect(steps[0]).toContain("Not on your CV.");
@@ -265,5 +272,150 @@ describe("a match that ended lower is explained", () => {
   it("says nothing when the match held or rose, even with one weaker label inside it", () => {
     renderDone({ base: before, final: { ...lower, total: 75 } });
     expect(screen.queryByText(/Why the match is lower/)).toBeNull();
+  });
+});
+
+describe("what brought the points, the similar pairs, and a match checked again (design 6.12)", () => {
+  const ad = { title: "Ops Analyst", company: "Beta", seniority: "unknown", keywords: ["Power BI", "SQL", "Asana", "Excel", "Jira"], requirements: [
+    { text: "Payroll accuracy", kind: "must", category: "skill" },
+    { text: "English at C1 level", kind: "must", category: "language" },
+    { text: "Bachelor's degree in economics", kind: "nice", category: "education" },
+    { text: "ACCA certificate", kind: "nice", category: "certification" },
+  ] } as unknown as JobExtraction;
+  const tag = (ref: string, status: MatchLabel["status"], evidence: string | null = "x", over: Partial<MatchLabel> = {}): MatchLabel =>
+    ({ ref, kind: ref.startsWith("k:") ? "keyword" : "requirement", status, evidence, inferred: false, by: "ai", ...over });
+  const on = (labels: MatchLabel[]) => computeMatchScore({ job: ad, labels, cvSeniority: null, keptInferred: new Set() });
+  const asks = [tag("r0", "met", "Checked payroll for 400 people"), tag("r1", "met", "English (C1)"), tag("r2", "met"), tag("r3", "met")];
+  const words = (status: Partial<Record<string, MatchLabel>>) => ["Power BI", "SQL", "Asana", "Excel", "Jira"].map((word) => status[word] ?? tag(`k:${word}`, "met"));
+
+  /** The final page as TailorFlow holds it: the scores the page passes up come back down as its props. */
+  function Live({ base, final, onAnswers }: { base: MatchScore; final: MatchScore; onAnswers?(): void }) {
+    const [scores, setScores] = useState({ base, final });
+    return <DoneScreen jobId="one" docId="cv1" base={scores.base} final={scores.final} job={ad} onAnswers={onAnswers}
+      onScore={(next) => setScores((now) => ({ ...now, final: next }))}
+      onScores={(next) => setScores((now) => ({ base: next.base ?? now.base, final: next.tailored ?? now.final }))} />;
+  }
+  function renderLive(props: { base: MatchScore; final: MatchScore; onAnswers?(): void }) {
+    const router = createMemoryRouter([
+      { path: "/jobs/:id/tailor", element: <Live {...props} /> },
+      { path: "/jobs/:id/cv", element: <p>CV page</p> },
+    ], { initialEntries: ["/jobs/one/tailor"] });
+    render(<RouterProvider router={router} />);
+  }
+  const big = () => document.querySelector(".tailor-bigscore")!;
+
+  it("shows each point gained with the line that brings it, three at first and the rest under Show all", async () => {
+    const user = userEvent.setup();
+    const missing = (word: string) => tag(`k:${word}`, "missing", null);
+    const base = on([...asks, ...words({ "Power BI": missing("Power BI"), SQL: missing("SQL"), Asana: missing("Asana"), Excel: missing("Excel") })]);
+    const final = on([...asks, ...words({ "Power BI": tag("k:Power BI", "met", "Led the Power BI rollout"), SQL: tag("k:SQL", "met", "SQL reports for payroll"),
+      Asana: tag("k:Asana", "met", "Planned sprints in Asana"), Excel: tag("k:Excel", "met", "Excel models") })]);
+    renderLive({ base, final });
+    const gains = pointsGained(base, final, ad);
+    expect(gains).toHaveLength(4);
+    const list = screen.getByRole("list", { name: "What brought the points" });
+    const rows = () => within(list).getAllByRole("listitem").map((item) => item.textContent ?? "");
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0]).toContain(`+${gains[0]!.points}`);
+    expect(rows()[0]).toContain("Power BI");
+    expect(rows()[0]).toContain("Led the Power BI rollout");
+    await user.click(screen.getByRole("button", { name: "Show all (4)" }));
+    expect(rows()).toHaveLength(4);
+    expect(rows()[3]).toContain("Excel models");
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+
+  it("lists each similar pair once with Not similar: a press keeps the person's word and shows the match as it counts now", async () => {
+    const user = userEvent.setup();
+    const asana = tag("k:Asana", "similar", "Planned sprints in Trello", { cvTerm: "Trello", jobTerm: "Asana" });
+    const sql = tag("k:SQL", "met", "MySQL reports", { cvTerm: "MySQL", jobTerm: "SQL" });
+    const base = on([...asks, ...words({ Asana: asana, "Power BI": tag("k:Power BI", "missing", null) })]);
+    // Asana is named by a requirement's label too; Jira's pair was turned down before, so it counts for nothing.
+    const final = on([...asks.slice(0, 3), { ...asana, ref: "r3", kind: "requirement" },
+      ...words({ Asana: asana, SQL: sql, Jira: tag("k:Jira", "missing", null, { cvTerm: "Trello", jobTerm: "Jira" }) })]);
+    const unrelated = (score: MatchScore) => on(score.labels.map((item) => (item.jobTerm === "Asana" ? { ...item, status: "missing" as const } : item)));
+    const answer: JobScore = { base: unrelated(base), tailored: unrelated(final), tailoredCvId: "cv1", stale: false, hasTailoredCv: true };
+    expect(answer.tailored!.total).toBeLessThan(final.total!);
+    vi.mocked(rejectSimilar).mockResolvedValue(answer);
+    renderLive({ base, final });
+    const pairs = () => within(screen.getByRole("list", { name: "Similar things" }));
+    expect(pairs().getAllByRole("listitem")).toHaveLength(2);
+    expect(pairs().getByText("SQL ↔ MySQL")).toBeInTheDocument();
+    const row = pairs().getByText("Asana ↔ Trello").closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Not similar" }));
+    expect(rejectSimilar).toHaveBeenCalledWith("one", { cvTerm: "Trello", jobTerm: "Asana" }, "cv1");
+    await waitFor(() => expect(big().querySelector("b")).toHaveTextContent(String(answer.tailored!.total)));
+    expect(pairs().queryByText("Asana ↔ Trello")).toBeNull();
+  });
+
+  it("says so when Not similar can't be saved, and leaves the match as it was", async () => {
+    const user = userEvent.setup();
+    const final = on([...asks, ...words({ Asana: tag("k:Asana", "similar", "Trello boards", { cvTerm: "Trello", jobTerm: "Asana" }) })]);
+    vi.mocked(rejectSimilar).mockRejectedValue(new Error("offline"));
+    renderLive({ base: final, final });
+    await user.click(screen.getByRole("button", { name: "Not similar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That didn't save. Try again.");
+    expect(big()).toHaveTextContent(String(final.total));
+    expect(screen.getByRole("button", { name: "Not similar" })).toBeEnabled();
+  });
+
+  it("groups what is still missing by where it is fixed: languages, studies and certificates link to that part of the CV", async () => {
+    const user = userEvent.setup();
+    const onAnswers = vi.fn();
+    const final = on([tag("r0", "partial", "Checked payroll"), tag("r1", "missing", null), tag("r2", "missing", null), tag("r3", "missing", null),
+      ...words({ Jira: tag("k:Jira", "missing", null) })]);
+    renderLive({ base: final, final, onAnswers });
+    const group = async (name: string) => within(await screen.findByRole("region", { name }));
+    const languages = await group("Languages");
+    expect(languages.getByText("English at C1 level")).toBeInTheDocument();
+    expect(languages.getByRole("link", { name: "Open Languages in your CV" })).toHaveAttribute("href", "/jobs/one/cv?cv=cv1&section=languages");
+    const studies = await group("Studies and certificates");
+    expect(studies.getByRole("link", { name: "Open Education in your CV" })).toHaveAttribute("href", "/jobs/one/cv?cv=cv1&section=education");
+    expect(studies.getByRole("link", { name: "Open Certifications in your CV" })).toHaveAttribute("href", "/jobs/one/cv?cv=cv1&section=certifications");
+    const skills = await group("Skills and experience");
+    expect(skills.getByText("Payroll accuracy")).toBeInTheDocument();
+    expect(skills.queryByRole("link")).toBeNull();
+    await user.click(skills.getByRole("button", { name: "Change my answers" }));
+    expect(onAnswers).toHaveBeenCalledTimes(1);
+    expect((await group("Keywords")).getByText("Jira")).toBeInTheDocument();
+  });
+
+  it("a decision on the page that comes back with a fresh score shows it, and no longer calls the match old", async () => {
+    const user = userEvent.setup();
+    const final = on([...asks, ...words({ Excel: tag("k:Excel", "missing", null) })]);
+    const fresher = on([...asks, ...words({ Excel: tag("k:Excel", "missing", null), Asana: tag("k:Asana", "missing", null) })]);
+    const added = { "new-skill:Asana": { kept: true, inferred: false, reviewed: false, text: "Asana" } };
+    vi.mocked(getTailored).mockResolvedValue(doc({ skills: added }, { content: { ...own, technicalSkills: [...own.technicalSkills, { id: "n1", name: "Asana" }] } }));
+    vi.mocked(reviewItem).mockResolvedValue({ ...doc({ skills: { "new-skill:Asana": { ...added["new-skill:Asana"], kept: false, reviewed: true } } }, { version: 3 }),
+      score: fresher, scoreStale: false });
+    renderLive({ base: final, final });
+    const skills = within(await screen.findByRole("group", { name: "Skills" }));
+    await user.click(skills.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(big().querySelector("b")).toHaveTextContent(String(fresher.total)));
+    expect(big().querySelector("s")).toHaveTextContent(String(final.total));
+    expect(screen.queryByText(/The match above is from before your changes here/)).toBeNull();
+  });
+
+  it("shows only the new number, and says it was recalculated, when the base match was read under the old rule", () => {
+    const final = on([...asks, ...words({})]);
+    renderLive({ base: score(62, []), final });
+    expect(big().querySelector("s")).toBeNull();
+    expect(big()).toHaveTextContent(String(final.total));
+    expect(screen.getByText("Recalculated with the new rule")).toBeInTheDocument();
+    expect(screen.queryByText(/points? (better|lower) than your base CV/)).toBeNull();
+    expect(screen.queryByText("What moved it")).toBeNull();
+  });
+
+  it("checks a tailored match read under the old rule again, once, then compares the two and says it was recalculated", async () => {
+    const base = on([...asks, ...words({ "Power BI": tag("k:Power BI", "missing", null) })]);
+    const checked = on([...asks, ...words({ "Power BI": tag("k:Power BI", "met", "Led the Power BI rollout") })]);
+    vi.mocked(recheckScore).mockResolvedValue({ base, tailored: checked, tailoredCvId: "cv1", stale: false, hasTailoredCv: true });
+    renderLive({ base, final: score(70, []) });
+    expect(big().querySelector("s")).toBeNull();
+    expect(big()).toHaveTextContent("70");
+    await waitFor(() => expect(big().querySelector("b")).toHaveTextContent(String(checked.total)));
+    expect(big().querySelector("s")).toHaveTextContent(String(base.total));
+    expect(screen.getByText("Recalculated with the new rule")).toBeInTheDocument();
+    expect(recheckScore).toHaveBeenCalledTimes(1);
   });
 });

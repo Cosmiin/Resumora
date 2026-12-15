@@ -1,0 +1,32 @@
+{
+  "keywords": {
+    "en-backend-mid-match": ["TypeScript", "Node.js", "PostgreSQL", "query optimization", "APIs", "payment webhooks"],
+    "ro-contabil-match": ["contabilitatea furnizorilor", "reconciliere bancară", "SAGA", "Excel"],
+    "en-teacher-product-analyst-switch": ["SQL", "joins", "aggregation", "user behavior", "event instrumentation", "controlled experiments"],
+    "en-engineering-manager-long-career": ["hiring", "coaching", "performance feedback", "backend engineering", "production operations", "subscription software"],
+    "en-support-weak-cv": ["customer support", "escalations", "coaching", "helpdesk software", "support reporting"],
+    "en-chef-data-engineer-mismatch": ["data pipelines", "Python", "SQL", "data modeling", "cloud data warehouse", "workflow orchestration", "Git", "automated tests"]
+  },
+  "similar": [
+    { "cvTerm": "MySQL", "jobTerm": "PostgreSQL", "adLine": "Practical PostgreSQL query optimization experience.", "label": "similar" },
+    { "cvTerm": "Postgres", "jobTerm": "PostgreSQL", "adLine": "Practical PostgreSQL query optimization experience.", "label": "same" },
+    { "cvTerm": "kitchen inventory", "jobTerm": "PostgreSQL", "adLine": "Practical PostgreSQL query optimization experience.", "label": "unrelated" },
+    { "cvTerm": "Deno", "jobTerm": "Node.js", "adLine": "Commercial backend development experience using TypeScript and Node.js.", "label": "similar" },
+    { "cvTerm": "NodeJS", "jobTerm": "Node.js", "adLine": "Commercial backend development experience using TypeScript and Node.js.", "label": "same" },
+    { "cvTerm": "JavaScript", "jobTerm": "TypeScript", "adLine": "Commercial backend development experience using TypeScript and Node.js.", "label": "similar" },
+    { "cvTerm": "email newsletters", "jobTerm": "payment webhooks", "adLine": "Experience processing payment webhooks.", "label": "unrelated" },
+    { "cvTerm": "WinMentor", "jobTerm": "SAGA", "adLine": "Cunoștințe de SAGA și Excel.", "label": "similar" },
+    { "cvTerm": "Google Sheets", "jobTerm": "Excel", "adLine": "Cunoștințe de SAGA și Excel.", "label": "similar" },
+    { "cvTerm": "Microsoft Excel", "jobTerm": "Excel", "adLine": "Cunoștințe de SAGA și Excel.", "label": "same" },
+    { "cvTerm": "Kubernetes", "jobTerm": "SAGA", "adLine": "Cunoștințe de SAGA și Excel.", "label": "unrelated" },
+    { "cvTerm": "bank reconciliation", "jobTerm": "reconciliere bancară", "adLine": "Experiență practică în contabilitatea furnizorilor și reconciliere bancară.", "label": "same" },
+    { "cvTerm": "accounts payable", "jobTerm": "contabilitatea furnizorilor", "adLine": "Experiență practică în contabilitatea furnizorilor și reconciliere bancară.", "label": "same" },
+    { "cvTerm": "Structured Query Language", "jobTerm": "SQL", "adLine": "Foundational SQL skills, including joins and aggregation.", "label": "same" },
+    { "cvTerm": "lesson planning", "jobTerm": "controlled experiments", "adLine": "Commercial experience with event instrumentation and controlled experiments.", "label": "unrelated" },
+    { "cvTerm": "feedback de performanță", "jobTerm": "performance feedback", "adLine": "Evidence of hiring, coaching, and giving performance feedback.", "label": "same" },
+    { "cvTerm": "Python", "jobTerm": "helpdesk software", "adLine": "Experience using helpdesk software and support reporting.", "label": "unrelated" },
+    { "cvTerm": "Subversion", "jobTerm": "Git", "adLine": "Experience using Git and automated tests for data transformations.", "label": "similar" },
+    { "cvTerm": "menu costing", "jobTerm": "Python", "adLine": "Commercial experience developing data pipelines in Python.", "label": "unrelated" },
+    { "cvTerm": "HACCP", "jobTerm": "workflow orchestration", "adLine": "Experience with a cloud data warehouse and workflow orchestration.", "label": "unrelated" }
+  ]
+}

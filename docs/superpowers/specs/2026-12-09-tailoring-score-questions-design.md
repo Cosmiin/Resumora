@@ -186,7 +186,9 @@ One `tailor_score` call gets the view, the requirements code did not decide, and
 each it returns `met | partial | similar | missing` with a verbatim quote. `similar` also names `cvTerm` (on the CV,
 inside the quote) and `jobTerm` (the ad's thing). Code checks that `cvTerm` is inside the quote, that `jobTerm` is in
 the requirement's text (or is the keyword), and that `jobTerm` is not on the CV (else code would have found it); a
-failed check makes the label missing. A keyword the AI calls met is read as partial (only code meets a keyword).
+failed check makes the label missing. Only code meets a keyword; one code did not find counts only as a similar pair
+(decision G, after the 9 Dec trial: a keyword partial on a loose line flipped between runs), so the AI's met or partial
+for a keyword is read as missing, and the prompt asks only similar or missing for keywords.
 
 Every similar label then goes through the second check, before the score is saved and shown:
 

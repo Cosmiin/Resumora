@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import type { Job, JobListPage, MatchScore } from "@resumora/shared";
+import type { Job, JobListPage, JobScore, MatchScore } from "@resumora/shared";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { AppShell } from "../layout/AppShell.tsx";
 import { ApiClientError } from "../lib/api.ts";
@@ -54,17 +54,38 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   // An unfinished tailoring run this browser remembers (the flow forgets it when the run is done).
   const openRun = useQuery({ queryKey: ["job-tailor-run", userId, id], gcTime: 0, queryFn: () => fetchOpenRun(id) });
   const [scoring, setScoring] = useState<"idle" | "busy" | "failed">("idle");
-  /** Try again: a ready job with no Score 1 (saved before scoring, or scoring failed once) gets one computed now. */
-  async function retryScore() {
-    if (!score.isSuccess || score.data.base) { void score.refetch(); return; }
+  // A Score 1 read under the old rule and worked out again here says so once the new one is in.
+  const [recalculated, setRecalculated] = useState(false);
+  /**
+   * Score 1 worked out now: for a ready job with none (saved before scoring, or scoring failed once), or with a stale one
+   * (design 6.11). The answer is about the copy saved last, so only its Score 1 is taken; the old one stays until then.
+   */
+  async function rescore() {
+    const key = scoreKey;
+    const old = score.data?.base ?? null;
     setScoring("busy");
     try {
-      queryClient.setQueryData(scoreKey, await scoreJob(id));
+      const next = await scoreJob(id);
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      queryClient.setQueryData<JobScore>(key, (data) => (data ? { ...data, base: next.base, baseStale: false } : next));
+      setRecalculated(old?.policy === "match/1");
       setScoring("idle");
     } catch {
       setScoring("failed");
     }
   }
+  /** Try again: a missing or stale Score 1 is worked out; anything else is loaded again. */
+  function retryScore() {
+    if (score.isSuccess && (!score.data.base || score.data.baseStale)) void rescore();
+    else void score.refetch();
+  }
+  // A stale Score 1 is worked out again once, as the page opens; meanwhile the old total stays, marked as updating.
+  const rescored = useRef(false);
+  useEffect(() => {
+    if (!score.data?.baseStale || rescored.current) return;
+    rescored.current = true;
+    void rescore();
+  }, [score.data?.baseStale]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const timer = setTimeout(() => setPollStopped(true), Math.max(0, pollUntil - Date.now()));
     return () => clearTimeout(timer);
@@ -120,6 +141,9 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   const jobPath = `/jobs/${encodeURIComponent(id)}`;
   const run = openRun.data;
   const tailored = score.data?.tailored;
+  const base = score.data?.base ?? null;
+  // A before → after only within one rule: a Base worked out again here may be match/2 while the copy is still match/1.
+  const sameRule = !base || !tailored || base.policy === tailored.policy;
   const runStep = run ? t("job.tailor.step", { n: run.sections.indexOf(run.currentSection!) + 1, total: run.sections.length,
     section: t(`tailor.section.${run.currentSection!}`) }) : null;
   // The one main action of the page: continue a run, open the tailored CV, or start tailoring.
@@ -134,7 +158,7 @@ function JobView({ id, userId }: { id: string; userId: string }) {
         <Link className="ui-btn ui-btn--primary" to={`${jobPath}/cv`}>{t("job.tailor.open")}</Link>
         <Link className="ui-btn" to={`${jobPath}/cv?retailor=1`}>{t("job.tailor.again")}</Link>
       </div>
-      {tailored.total !== null && <p className="ui-small ui-muted">{t("job.tailor.lift", { base: score.data?.base?.total ?? "–", latest: tailored.total })}</p>}
+      {tailored.total !== null && sameRule && <p className="ui-small ui-muted">{t("job.tailor.lift", { base: base?.total ?? "–", latest: tailored.total })}</p>}
     </div>
   ) : (
     <div className="job-tailor">
@@ -155,7 +179,6 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   const salaryText = salary && (salary.min !== null || salary.max !== null)
     ? [salary.min, salary.max].filter((value) => value !== null).map((value) => value.toLocaleString("en")).join("–")
       + (salary.currency ? ` ${salary.currency}` : "") + (salary.period ? ` / ${t(`job.period.${salary.period}`)}` : "") : null;
-  const base = score.data?.base ?? null;
   const musts = extracted ? mustCount(extracted.requirements, base) : null;
   // A job is tailored once a tailoring run is done; only then the page turns into the tailored CV's page.
   const isTailored = score.data?.hasTailoredCv === true;
@@ -258,7 +281,19 @@ function JobView({ id, userId }: { id: string; userId: string }) {
         ) : <>
         {/* The answer first: the match, what the coach says about it, and the page's one main action. */}
         <section className="job-band" aria-label={t("job.band.label")}>
-          {base && <MatchNumber score={base} />}
+          {base && (
+            <div className="job-score-latest" aria-busy={scoring === "busy"}>
+              <MatchNumber score={base} />
+              {scoring === "busy" && <p className="ui-small ui-muted" role="status">{t("job.score.updating")}</p>}
+              {scoring === "failed" && (
+                <div className="job-score-stale">
+                  <p role="alert" className="ui-small">{t("job.score.computeError")}</p>
+                  <button type="button" className="ui-btn ui-btn--sm" onClick={retryScore}>{t("jobs.retry")}</button>
+                </div>
+              )}
+              {recalculated && scoring === "idle" && <p className="ui-small ui-muted">{t("job.score.recalculated")}</p>}
+            </div>
+          )}
           {((musts && musts.total > 0 && !tailored && !run) || (base && base.total !== null)) && (
             <div className="job-band-say">
               {musts && musts.total > 0 && !tailored && !run && (

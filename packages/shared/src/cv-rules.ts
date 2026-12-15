@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Bullet, CvContent, Experience } from "./cv.ts";
 import type { JobExtraction } from "./jobs.ts";
 import type { MatchLabel } from "./tailor.ts";
+import { hasTerm } from "./terms.ts";
 
 /**
  * The hard rules of a CV that goes out (owner, 2 Dec 2026): a role shows one to four lines, a Romanian CV uses the
@@ -84,15 +85,6 @@ export function fixDiacritics(cv: CvContent, language: string = cv.locale): CvCo
 
 /** Lower case, without accents: "Raportare financiară" and "raportare financiara" are the same words. */
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
-const wordChar = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
-/** True when `term` stands in `text` as a whole word or phrase: "java" is not in "javascript". Both folded. */
-function hasTerm(text: string, term: string): boolean {
-  if (!term) return false;
-  for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + 1)) {
-    if (!wordChar(text[at - 1]) && !wordChar(text[at + term.length])) return true;
-  }
-  return false;
-}
 /** Words every ad uses, which say nothing about one line's fit (English and Romanian, folded). */
 const GENERIC = new Set(("experience experienta years year knowledge cunostinte skills skill abilitati ability strong good excellent foarte bune work working"
   + " lucru with pentru care este including minimum minim least nivel level using capacitate capacitatea have must will that this your from into"
@@ -116,7 +108,7 @@ export type RelevanceInput = {
  * the role (earlier first, the tie-break).
  */
 export function relevance(cv: Pick<CvContent, "experience" | "volunteering" | "projects">, input: RelevanceInput = {}): Map<string, number> {
-  const keywords = (input.job?.keywords ?? []).map(fold).filter(Boolean);
+  const keywords = (input.job?.keywords ?? []).filter((term) => term.trim());
   const requirements = (input.job?.requirements ?? []).map((requirement) => ({ must: requirement.kind === "must", words: significant(requirement.text) }));
   const evidence = (input.score?.labels ?? []).flatMap((label) => {
     if (label.status === "missing" || !label.evidence) return [];
@@ -131,7 +123,7 @@ export function relevance(cv: Pick<CvContent, "experience" | "volunteering" | "p
       const words = new Set(text.match(/[\p{L}\p{N}]{4,}/gu) ?? []);
       let value = 0;
       for (const { part, weight } of evidence) if (bullet.text.includes(part)) value += weight;
-      keywords.forEach((term, at) => { if (hasTerm(text, term)) value += 10 * (1 - at / (2 * keywords.length)); });
+      keywords.forEach((term, at) => { if (hasTerm(bullet.text, term)) value += 10 * (1 - at / (2 * keywords.length)); });
       for (const requirement of requirements) {
         const shared = requirement.words.filter((word) => words.has(word)).length;
         const share = requirement.words.length ? shared / requirement.words.length : 0;

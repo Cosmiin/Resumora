@@ -1,5 +1,6 @@
 import type { CvContent, MatchScore, Steering, TailorRun, TailoredCv } from "@resumora/shared";
 import { sameCv, TAILORING_KINDS, type JobSummary, type ScoreTarget, type TailorRepo, type ToneExamples } from "./repo.ts";
+import type { SimilarVerdict } from "./similar.ts";
 import { withColumns } from "./steering.ts";
 
 export type MemoryTailorDocs = {
@@ -11,9 +12,11 @@ export type MemoryTailorDocs = {
   toneExamples: Map<string, ToneExamples>;
   /** tailored_cvs.score_stale: the ids of the copies edited by hand since their score. */
   scoreStale: Set<string>;
+  /** similar_pairs, by user and pair key. */
+  similar: Map<string, SimilarVerdict>;
 };
 export const memoryTailorDocs = (): MemoryTailorDocs =>
-  ({ cvs: new Map(), runs: new Map(), steering: new Map(), toneExamples: new Map(), scoreStale: new Set() });
+  ({ cvs: new Map(), runs: new Map(), steering: new Map(), toneExamples: new Map(), scoreStale: new Set(), similar: new Map() });
 
 export type MemoryTailorStore = Map<string, {
   userId: string;
@@ -175,21 +178,36 @@ export function memoryTailorRepo(userId: string, store: MemoryTailorStore = new 
         && (tailoredCvId === undefined || row.tailoredCvId === tailoredCvId));
       return row ? structuredClone(row.score) : null;
     },
+    async similarVerdicts(keys) {
+      return new Map(keys.flatMap((key): [string, SimilarVerdict][] => {
+        const found = docs.similar.get(JSON.stringify([userId, key]));
+        return found ? [[key, structuredClone(found)]] : [];
+      }));
+    },
+    async saveSimilarVerdicts(rows) {
+      for (const row of rows) {
+        const at = JSON.stringify([userId, row.key]);
+        if (row.by === "ai" && docs.similar.has(at)) continue;
+        docs.similar.set(at, structuredClone(row));
+      }
+    },
   };
 }
 
-/** In-memory equivalent of the queue's current-CV and base-score access. */
-export function memoryTailorAdmin(baseCvs: Map<string, CvContent>, store: MemoryTailorStore = new Map()) {
+/** In-memory equivalent of the queue's current-CV, base-score and similar-pair access. */
+export function memoryTailorAdmin(baseCvs: Map<string, CvContent>, store: MemoryTailorStore = new Map(), docs = memoryTailorDocs()) {
   return {
     async baseCv(userId: string): Promise<CvContent | null> {
       const cv = baseCvs.get(userId);
       return cv ? structuredClone(cv) : null;
     },
     tailorRepo(userId: string) {
-      const repo = memoryTailorRepo(userId, store);
+      const repo = memoryTailorRepo(userId, store, docs);
       return {
         getScore: (jobId: string) => repo.getScore(jobId, "base"),
         saveScore: (jobId: string, score: MatchScore) => repo.saveScore(jobId, "base", null, score),
+        similarVerdicts: (keys: string[]) => repo.similarVerdicts(keys),
+        saveSimilarVerdicts: (rows: SimilarVerdict[]) => repo.saveSimilarVerdicts(rows),
       };
     },
   };

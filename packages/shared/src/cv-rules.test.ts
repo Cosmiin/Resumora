@@ -48,6 +48,13 @@ describe("relevance", () => {
     expect(rank.get("a-b3")!).toBeGreaterThan(rank.get("a-b2")!);
   });
 
+  it("counts a keyword written with a hyphen or together as the ad's words", () => {
+    const cv = cvWith([role("a", ["Wrote the weekly notes", "Built Power-BI reports for sales", "Kept PowerBI dashboards current"])]);
+    const rank = relevance(cv, { job: job({ keywords: ["Power BI"] }) });
+    expect(rank.get("a-b2")!).toBeGreaterThan(rank.get("a-b1")! + 5);
+    expect(rank.get("a-b3")!).toBeGreaterThan(rank.get("a-b1")! + 5);
+  });
+
   it("puts a line the score quoted as evidence for a must-have first", () => {
     const cv = cvWith([role("a", ["Led the weekly planning", "Handled supplier contracts end to end", "Wrote reports"])]);
     const labels: MatchLabel[] = [{ ref: "r0", kind: "requirement", status: "met", evidence: "supplier contracts", inferred: false }];

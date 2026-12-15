@@ -236,4 +236,6 @@ export const jobsRo: Record<keyof typeof jobsEn, string> = {
   "job.coach.none": "CV-ul tău nu arată încă cerințele obligatorii. La adaptare te întrebăm despre fiecare, rol cu rol.",
   "job.more.title": "Despre acest job",
   "job.score.checking": "Comparăm anunțul cu CV-ul tău…",
+  "job.score.updating": "Se actualizează…",
+  "job.score.recalculated": "Recalculat cu regula nouă",
 };

@@ -4,6 +4,7 @@ import type { ModelDeps } from "../src/ai/call-model.ts";
 import worker, { dispatchBatch } from "../src/index.ts";
 import type { Env } from "../src/env.ts";
 import type { ImportMessage } from "../src/imports/repo.ts";
+import { roleWith } from "../src/enrich/fake-model.ts";
 import { handleJobMessage } from "../src/jobs/consumer.ts";
 import type { JobAdmin, JobMessage } from "../src/jobs/repo.ts";
 
@@ -57,19 +58,14 @@ async function scoringSetup() {
   const cv = emptyCv();
   cv.basics.summary = "Built TypeScript tools.";
   deps.baseCvs.set(work.userId, cv);
-  const answer = {
-    labels: [
-      { ref: "r0", kind: "requirement", status: "met", evidence: cv.basics.summary, inferred: true },
-      { ref: "k:TypeScript", kind: "keyword", status: "met", evidence: cv.basics.summary, inferred: true },
-    ],
-    cvSeniority: "unknown",
-  };
+  // The model's guess comes as a partial label (match/2): half the requirement's points.
+  const answer = { labels: [{ ref: "r0", kind: "requirement", status: "partial", evidence: cv.basics.summary }] };
   deps.fetch.mockImplementation(async (_url, init) => {
     const task = taskOf(init);
     const value = task === "job_extract" ? job : task === "job_keywords" ? { keywords: [] } : answer;
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) } }] }));
   });
-  return { ...deps, admin: jobs.admin, jobs };
+  return { ...deps, admin: jobs.admin, jobs, job };
 }
 
 describe("job consumer", () => {
@@ -86,12 +82,34 @@ describe("job consumer", () => {
     expect(msg.retry).not.toHaveBeenCalled();
   });
 
+  it("scores the Base CV as a recruiter gets it: no note, fact, unclear skill, role description or hidden course, four lines of a role", async () => {
+    const deps = await scoringSetup();
+    const lines = ["Planned the release calendar", "Wrote the onboarding guide", "Ran the weekly demo", "Kept the backlog tidy",
+      "Organised the team offsite", "Answered support tickets"];
+    const cv = deps.baseCvs.get(work.userId)!;
+    cv.experience = [roleWith(lines, {
+      description: "Owned the roadmap for the payments team",
+      notes: [{ id: "n1", question: "Have you used Jira?", answer: "Yes, for sprint boards.", via: ["type"], askedAt: "2026-12-01T10:00:00.000Z" }],
+      facts: { items: ["Led the Jira migration"], fromNotes: "n1", updatedAt: "2026-12-01T10:00:00.000Z" },
+    })];
+    cv.unclearSkills = [{ id: "u1", name: "Synergy wrangling" }];
+    cv.courses = [{ id: "c1", name: "Advanced Kubernetes course", provider: "Cloud School", date: "2024", hidden: true }];
+    await handleJobMessage(deps, jobMessage());
+    const [, init] = deps.fetch.mock.calls.find(([, call]) => taskOf(call) === "tailor_score")!;
+    const sent = (JSON.parse(String(init!.body)).messages as { role: string; content: string }[]).find((message) => message.role === "user")!.content;
+    for (const text of ["Have you used Jira?", "Yes, for sprint boards.", "Led the Jira migration", "Synergy wrangling", "Owned the roadmap", "Advanced Kubernetes course"]) {
+      expect(sent).not.toContain(text);
+    }
+    expect((JSON.parse(sent) as { cv: CvContent }).cv.experience[0]!.bullets.map((line) => line.text)).toEqual(lines.slice(0, 4));
+  });
+
   it("leaves the job ready and logs without private text when scoring fails", async () => {
     const deps = await scoringSetup();
     deps.fetch.mockImplementation(async (_url, init) => {
       const task = taskOf(init);
       if (task === "tailor_score") throw new Error(work.rawText);
-      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(task === "job_keywords" ? { keywords: [] } : extracted) } }] }));
+      // A job with a requirement to ask about: one that leaves the model nothing to label is scored without a call.
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(task === "job_keywords" ? { keywords: [] } : deps.job) } }] }));
     });
     const msg = jobMessage(3);
     await handleJobMessage(deps, msg);
@@ -248,7 +266,7 @@ describe("queue dispatch", () => {
     await worker.queue(batch("resumora-jobs", msg), env);
     expect(row.status).toBe("ready");
     expect(writes).toEqual([expect.objectContaining({
-      user_id: work.userId, job_id: work.id, target: "base", tailored_cv_id: null, policy: "match/1", total: null,
+      user_id: work.userId, job_id: work.id, target: "base", tailored_cv_id: null, policy: "match/2", total: null,
     })]);
     expect(cvReads).toHaveLength(1);
     expect(cvReads[0]!.searchParams.get("user_id")).toBe(`eq.${work.userId}`);
@@ -256,12 +274,12 @@ describe("queue dispatch", () => {
     expect(Object.fromEntries(scoreReads[0]!.searchParams)).toMatchObject({
       user_id: `eq.${work.userId}`, job_id: `eq.${work.id}`, target: "eq.base", tailored_cv_id: "is.null",
     });
-    // The reading, the keywords and the score.
-    expect(modelCalls).toBe(3);
+    // The reading and the keywords. The job asks for nothing code cannot decide, so the score makes no call.
+    expect(modelCalls).toBe(2);
     expect(msg.ack).toHaveBeenCalledOnce();
     await worker.queue(batch("resumora-jobs", msg), env);
     expect(writes).toHaveLength(1);
-    expect(modelCalls).toBe(3);
+    expect(modelCalls).toBe(2);
   });
 
   function handlers() {

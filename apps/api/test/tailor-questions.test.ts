@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyCv, type CvContent, type JobExtraction, type MatchScore, type TailorQuestion as Question } from "@resumora/shared";
+import { cvHash, emptyCv, recruiterView, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
 import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import type { CvRepo } from "../src/cv/repo.ts";
@@ -90,6 +90,15 @@ const addKeywordGap = (word: string) => memoryTailorRepo("user-a", scores).saveS
   { ...score, labels: [...score.labels, { ref: `k:${word}`, kind: "keyword", status: "missing", evidence: null, inferred: false }] });
 const jobNotes = async () => (await cv.get()).content.experience.flatMap((role) =>
   role.notes.filter((note) => note.jobId === jobId).map((note) => ({ roleId: role.id, ...note })));
+/**
+ * The Base score with `labels`, read on `content` under today's rule (match/2, with that view's hash), as the job page
+ * leaves it: the gap questions take it as it is. One under the old rule, or read on another Base CV, is worked out again first.
+ */
+const fresh = (labels: MatchLabel[] = score.labels, content: CvContent = base): MatchScore => ({
+  ...score, policy: "match/2", labels, requirementTexts: job.requirements.map(({ text }) => text), cvHash: cvHash(recruiterView(content, { job })),
+});
+const saveFreshBase = (labels?: MatchLabel[], content?: CvContent) =>
+  memoryTailorRepo("user-a", scores).saveScore(jobId, "base", null, fresh(labels, content));
 
 describe("job questions", () => {
   it("sends saved and current-run answers with their role's period in Skills questions", async () => {
@@ -616,6 +625,7 @@ describe("gap questions: every gap asked once, with the roles it may fit", () =>
     return (await res.json() as { questions: Question[] }).questions;
   };
   const reply = (...rows: Row[]) => { replies = [rows as unknown as ModelQuestion[]]; };
+  beforeEach(async () => { await saveFreshBase(); });
 
   it("asks every open gap once, with the roles whose own lines hint at it", async () => {
     const runId = await startRun();
@@ -654,13 +664,14 @@ describe("gap questions: every gap asked once, with the roles it may fit", () =>
   });
 
   it("asks a CV with one role too, and nothing when the CV shows everything", async () => {
-    await cv.save({ ...base, experience: [newest] }, 1);
+    const oneRole = { ...base, experience: [newest] };
+    await cv.save(oneRole, 1);
+    await saveFreshBase(score.labels, oneRole);
     const runId = await startRun();
     reply(row("Kubernetes"));
     expect((await gaps(runId)).map((q) => q.skill)).toEqual(["Kubernetes"]);
 
-    await memoryTailorRepo("user-a", scores).saveScore(jobId, "base", null,
-      { ...score, labels: score.labels.map((label) => ({ ...label, status: "met" as const, inferred: false, evidence: "Led 3 people" })) });
+    await saveFreshBase(score.labels.map((label) => ({ ...label, status: "met" as const, inferred: false, evidence: "Led 3 people" })), oneRole);
     const other = await startRun();
     await memoryTailorRepo("user-a", scores, docs).updateRun(other, { questions: [] });
     const calls = model.requests.length;
@@ -695,6 +706,27 @@ describe("gap questions: every gap asked once, with the roles it may fit", () =>
     const all = await call(`/v1/tailor-runs/${runId}/answers`, { answers: many.map((q) => ({ questionId: q.id, value: "No", via: "option", use: "none" })) });
     expect(all.status).toBe(200);
   });
+
+  it("works a stale Base score out again before reading its gaps, so the questions follow the new labels", async () => {
+    // Read under the old rule: Kubernetes missing, the lead line only partly shown.
+    await memoryTailorRepo("user-a", scores).saveScore(jobId, "base", null, score);
+    const runId = await startRun();
+    // Today's rule reads the lead line as met: only Kubernetes is left open.
+    const answers: unknown[] = [
+      { labels: [{ ref: "r0", kind: "requirement", status: "missing", evidence: null }, { ref: "r1", kind: "requirement", status: "met", evidence: "Led 3 people" }] },
+      { questions: [row("Kubernetes")] },
+    ];
+    model = fakeModel(() => answers.shift());
+    const asked = await gaps(runId);
+    expect(model.logged.map((call) => call.task)).toEqual(["tailor_score", "tailor_questions"]);
+    const sent = JSON.parse((model.requests[1]!.messages as { content: string }[])[1]!.content);
+    expect(sent.gaps.map((gap: { ref: string }) => gap.ref)).toEqual(["r0"]);
+    expect(asked.map((q) => q.skill)).toEqual(["Kubernetes"]);
+    expect(await memoryTailorRepo("user-a", scores).getScore(jobId, "base")).toMatchObject({
+      policy: "match/2", cvHash: cvHash(recruiterView(base, { job })),
+      labels: [expect.objectContaining({ ref: "r0", status: "missing" }), expect.objectContaining({ ref: "r1", status: "met" })],
+    });
+  });
 });
 
 describe("the gap questions prompt", () => {
@@ -706,6 +738,7 @@ describe("the gap questions prompt", () => {
 });
 
 describe("gap questions say why they are asked", () => {
+  beforeEach(async () => { await saveFreshBase(); });
   it("each comes back with what the ad needs it for, also when it was stored before; the ad's sentence when the ad has one", async () => {
     const runId = await startRun();
     replies = [[{ text: "Did you use Kubernetes?", skill: "Kubernetes", reason: "Gap", gap: "r0", roleIds: [], hint: null }] as unknown as ModelQuestion[]];

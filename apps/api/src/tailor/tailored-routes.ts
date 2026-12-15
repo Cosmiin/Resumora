@@ -95,13 +95,26 @@ export function tailoredRoutes(deps: {
     return c.json({ template });
   });
 
-  // The guided review's decision on one AI guess (GuideA).
+  /**
+   * The guided review's decision on one AI guess (GuideA). The copy is scored again at once (design 6.12): a guess the
+   * person keeps counts from then on. A failed score keeps the decision, and the copy reads as edited since its score.
+   * The answer says which (`scoreStale`), so the page knows whether the score it carries is fresh.
+   */
   app.patch("/tailored/:id/review", async (c) => {
     const tailoredId = id(c);
     const body = ReviewItemBodySchema.parse(await c.req.json().catch(() => ({})));
-    const cv = await reviewItem(deps.tailorFor(c), tailoredId, body);
+    const tailor = deps.tailorFor(c);
+    const cv = await reviewItem(tailor, tailoredId, body);
     if (!cv) throw notFound();
-    return c.json(cv);
+    try {
+      const job = await deps.jobsFor(c).get(cv.jobId);
+      if (!job?.extracted) return c.json({ ...cv, scoreStale: true });
+      const score = await scoreTailored({ model: deps.modelFor(c), tailor }, { userId: c.get("user").id, cv, job: job.extracted });
+      await tailor.saveScore(cv.jobId, "tailored", cv.id, score);
+      return c.json({ ...cv, score, scoreStale: false });
+    } catch {
+      return c.json({ ...cv, scoreStale: true });
+    }
   });
 
   app.post("/tailored/:id/retailor", async (c) => {

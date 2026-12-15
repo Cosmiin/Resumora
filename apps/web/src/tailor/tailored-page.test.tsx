@@ -73,6 +73,23 @@ const editView = async () => {
 };
 
 describe("TailoredCvPage", () => {
+  it("opens at the part the final page links to (?section=), shown even while empty, and only once", async () => {
+    const scrolled: (string | null)[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function record(this: Element) { scrolled.push(this.getAttribute("data-section")); };
+    try {
+      renderPage("/jobs/job-1/cv?cv=tc-1&section=languages");
+      await editView();
+      await waitFor(() => expect(scrolled).toContain("languages"));
+      // The CV has no languages yet: the part is shown so one can be added.
+      expect(document.querySelector('[data-section="languages"]')).not.toBeNull();
+      await userEvent.type(screen.getByRole("textbox", { name: "Summary" }), " More");
+      expect(scrolled.filter((key) => key === "languages")).toHaveLength(1);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("opens on the Cover letter tab with ?tab=letter", async () => {
     renderPage("/jobs/job-1/cv?cv=tc-1&tab=letter");
     expect(await screen.findByRole("tab", { name: "Cover letter" })).toHaveAttribute("aria-selected", "true");

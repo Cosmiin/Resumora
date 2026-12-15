@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   MatchScoreSchema, SteeringSchema, TailoredCvSchema, TailorLanguageSchema, TailorRunSchema, ToneSchema, type MatchScore, type TailorRun,
 } from "@resumora/shared";
@@ -7,6 +7,7 @@ import { storedCv } from "../cv/supabase-repo.ts";
 import { ApiError } from "../errors.ts";
 import type { AuthUser, Env, SupabaseEnv } from "../env.ts";
 import { sameCv, TAILORING_KINDS, type JobSummary, type TailorRepo } from "./repo.ts";
+import type { SimilarVerdict } from "./similar.ts";
 import { withColumns } from "./steering.ts";
 
 const ToneExamplesSchema = z.object({ bullet: z.string(), examples: z.record(ToneSchema, z.string()) });
@@ -20,11 +21,7 @@ export function supabaseTailorRepo(env: SupabaseEnv, user: AuthUser): TailorRepo
   return {
     async saveScore(jobId, target, tailoredCvId, score) {
       const { error } = await db.from("match_scores").insert({
-        user_id: user.id, job_id: jobId, target, tailored_cv_id: tailoredCvId,
-        policy: score.policy, labels: score.labels,
-        // Keep score metadata (the cap, the ad's lines, the level read) with the existing JSON parts, without adding columns.
-        parts: { ...score.parts, capped: score.capped, cappedBy: score.cappedBy, requirementTexts: score.requirementTexts, cvSeniority: score.cvSeniority },
-        total: score.total, band: score.band,
+        user_id: user.id, job_id: jobId, target, tailored_cv_id: tailoredCvId, ...scoreRow(score),
       });
       if (error) throw new Error(`match_scores insert failed: ${error.message}`);
       if (target !== "tailored" || !tailoredCvId) return;
@@ -85,14 +82,12 @@ export function supabaseTailorRepo(env: SupabaseEnv, user: AuthUser): TailorRepo
       return out;
     },
     async getScore(jobId, target, tailoredCvId) {
-      let query = db.from("match_scores").select("policy, labels, parts, total, band")
+      let query = db.from("match_scores").select(SCORE_COLUMNS)
         .eq("job_id", jobId).eq("target", target);
       if (tailoredCvId !== undefined) query = query.eq("tailored_cv_id", tailoredCvId);
       const { data, error } = await query.order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (error) throw new Error(`match_scores select failed: ${error.message}`);
-      if (!data) return null;
-      const { capped, cappedBy, requirementTexts, cvSeniority, ...parts } = data.parts;
-      return MatchScoreSchema.parse({ ...data, parts, capped, cappedBy, requirementTexts, cvSeniority });
+      return data ? scoreOf(data) : null;
     },
     async findTailoredCvId(jobId, language) {
       const { data, error } = await db.from("tailored_cvs").select("id").eq("job_id", jobId).eq("language", language).maybeSingle();
@@ -258,7 +253,69 @@ export function supabaseTailorRepo(env: SupabaseEnv, user: AuthUser): TailorRepo
       const { error } = await db.from("jobs").update({ tone_examples: examples }).eq("id", jobId);
       if (error) throw new Error(`jobs update failed: ${error.message}`);
     },
+    similarVerdicts: (keys) => similarVerdictsIn(db, keys),
+    saveSimilarVerdicts: (rows) => saveSimilarIn(db, user.id, rows),
   };
+}
+
+const SCORE_COLUMNS = "policy, labels, parts, total, band, cv_hash";
+
+/**
+ * A score as a match_scores row. The metadata (the cap, the ad's lines, the level read) goes with the JSON `parts`; the
+ * CV hash has its own column, so the API of before, after a rollback, still reads `parts`.
+ */
+const scoreRow = (score: MatchScore) => ({
+  policy: score.policy, labels: score.labels, total: score.total, band: score.band, cv_hash: score.cvHash ?? null,
+  parts: { ...score.parts, capped: score.capped, cappedBy: score.cappedBy, requirementTexts: score.requirementTexts, cvSeniority: score.cvSeniority },
+});
+
+/** A match_scores row as a score; a row without a hash (match/1) gives a score without one. */
+function scoreOf(row: { policy: unknown; labels: unknown; parts: Record<string, unknown>; total: unknown; band: unknown; cv_hash?: unknown }): MatchScore {
+  const { capped, cappedBy, requirementTexts, cvSeniority, ...parts } = row.parts;
+  return MatchScoreSchema.parse({
+    policy: row.policy, labels: row.labels, total: row.total, band: row.band, parts, capped, cappedBy, requirementTexts, cvSeniority,
+    ...(typeof row.cv_hash === "string" ? { cvHash: row.cv_hash } : {}),
+  });
+}
+
+const SIMILAR_COLUMNS = "pair_key, cv_term, job_term, verdict, decided_by";
+const SimilarRowSchema = z.object({
+  pair_key: z.string(), cv_term: z.string(), job_term: z.string(),
+  verdict: z.enum(["same", "similar", "unrelated"]), decided_by: z.enum(["ai", "person"]),
+});
+
+/** PostgREST's `in` list with every value double-quoted (a backslash before `"` and `\`): a comma or a bracket stays inside its term. */
+const quotedList = (values: readonly string[]) => `(${values.map((value) => `"${value.replace(/["\\]/g, "\\$&")}"`).join(",")})`;
+
+/** The verdicts on these pairs: the person's own rows (row-level security), or `userId`'s with the queue's service key. */
+async function similarVerdictsIn(db: SupabaseClient, keys: readonly string[], userId?: string): Promise<Map<string, SimilarVerdict>> {
+  if (keys.length === 0) return new Map();
+  let query = db.from("similar_pairs").select(SIMILAR_COLUMNS).filter("pair_key", "in", quotedList([...new Set(keys)]));
+  if (userId !== undefined) query = query.eq("user_id", userId);
+  const { data, error } = await query;
+  if (error) throw new Error(`similar_pairs select failed: ${error.message}`);
+  return new Map(data.map((row): [string, SimilarVerdict] => {
+    const { pair_key: key, cv_term: cvTerm, job_term: jobTerm, verdict, decided_by: by } = SimilarRowSchema.parse(row);
+    return [key, { key, cvTerm, jobTerm, verdict, by }];
+  }));
+}
+
+/**
+ * Saves verdicts as `userId`'s, one request per kind: a person's rows replace their pair's row; AI rows are added only
+ * where the pair has none (the upsert ignores the clash). A pair named twice in one call keeps the person's last word,
+ * or the AI's first: Postgres refuses to update one row twice in one statement.
+ */
+async function saveSimilarIn(db: SupabaseClient, userId: string, rows: readonly SimilarVerdict[]): Promise<void> {
+  const at = new Date().toISOString();
+  for (const by of ["person", "ai"] as const) {
+    const unique = new Map<string, SimilarVerdict>();
+    for (const row of rows) if (row.by === by && (by === "person" || !unique.has(row.key))) unique.set(row.key, row);
+    if (unique.size === 0) continue;
+    const { error } = await db.from("similar_pairs").upsert([...unique.values()].map((row) => ({
+      user_id: userId, pair_key: row.key, cv_term: row.cvTerm, job_term: row.jobTerm, verdict: row.verdict, decided_by: row.by, updated_at: at,
+    })), { onConflict: "user_id,pair_key", ignoreDuplicates: by === "ai" });
+    if (error) throw new Error(`similar_pairs upsert failed: ${error.message}`);
+  }
 }
 
 const TAILORED_COLUMNS = "id, user_id, job_id, language, translated_from, content, base_snapshot, base_snapshot_at, template, tone, instruction, review, score, cover_letter, version, created_at, updated_at";
@@ -287,23 +344,20 @@ export function supabaseTailorAdmin(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_SE
     tailorRepo(userId: string) {
       return {
         async getScore(jobId: string) {
-          const { data, error } = await db.from("match_scores").select("policy, labels, parts, total, band")
+          const { data, error } = await db.from("match_scores").select(SCORE_COLUMNS)
             .eq("user_id", userId).eq("job_id", jobId).eq("target", "base").is("tailored_cv_id", null)
             .order("created_at", { ascending: false }).limit(1).maybeSingle();
           if (error) throw new Error(`match_scores select failed: ${error.message}`);
-          if (!data) return null;
-          const { capped, cappedBy, requirementTexts, cvSeniority, ...parts } = data.parts;
-          return MatchScoreSchema.parse({ ...data, parts, capped, cappedBy, requirementTexts, cvSeniority });
+          return data ? scoreOf(data) : null;
         },
         async saveScore(jobId: string, score: MatchScore) {
           const { error } = await db.from("match_scores").insert({
-            user_id: userId, job_id: jobId, target: "base", tailored_cv_id: null,
-            policy: score.policy, labels: score.labels,
-            parts: { ...score.parts, capped: score.capped, cappedBy: score.cappedBy, requirementTexts: score.requirementTexts, cvSeniority: score.cvSeniority },
-            total: score.total, band: score.band,
+            user_id: userId, job_id: jobId, target: "base", tailored_cv_id: null, ...scoreRow(score),
           });
           if (error) throw new Error(`match_scores insert failed: ${error.message}`);
         },
+        similarVerdicts: (keys: string[]) => similarVerdictsIn(db, keys, userId),
+        saveSimilarVerdicts: (rows: SimilarVerdict[]) => saveSimilarIn(db, userId, rows),
       };
     },
   };

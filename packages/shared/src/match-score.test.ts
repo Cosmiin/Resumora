@@ -24,7 +24,7 @@ describe("computeMatchScore", () => {
   it("scores all met inputs at 100 with the policy weights", () => {
     const score = computeMatchScore(input);
     expect(score).toEqual({
-      policy: "match/1", total: 100, band: "excellent", capped: false, cappedBy: [], labels, cvSeniority: "senior",
+      policy: "match/2", total: 100, band: "excellent", capped: false, cappedBy: [], labels, cvSeniority: "senior",
       requirementTexts: job.requirements.map((requirement) => requirement.text),
       parts: {
         requirements: { points: 1, max: 50 }, keywords: { points: 1, max: 30 },
@@ -92,7 +92,7 @@ describe("computeMatchScore", () => {
       ...input, job: { ...job, requirements: [], seniority: "unknown" }, labels: [], cvSeniority: null,
     });
     expect(score).toEqual({
-      policy: "match/1", total: null, band: null, capped: false, cappedBy: [], requirementTexts: [], labels: [],
+      policy: "match/2", total: null, band: null, capped: false, cappedBy: [], requirementTexts: [], labels: [],
       parts: { requirements: null, keywords: null, seniority: null, langEdu: null },
     });
   });
@@ -194,6 +194,15 @@ describe("the level the score read", () => {
   });
 });
 
+describe("the CV the score read", () => {
+  it("is kept as its hash when given, and the score parses with it", () => {
+    const score = computeMatchScore({ ...input, cvHash: "0123456789abcdef" });
+    expect(score).toMatchObject({ policy: "match/2", cvHash: "0123456789abcdef" });
+    expect(MatchScoreSchema.parse(score).cvHash).toBe("0123456789abcdef");
+    expect("cvHash" in computeMatchScore(input)).toBe(false);
+  });
+});
+
 describe("fallen", () => {
   const withLabel = (ref: string, change: Partial<MatchLabel>) =>
     computeMatchScore({ ...input, labels: labels.map((label) => (label.ref === ref ? { ...label, ...change } : label)) });
@@ -205,6 +214,12 @@ describe("fallen", () => {
     expect(fallen(withLabel("r0", { status: "missing", evidence: null }), withLabel("r1", { status: "partial" }))).toEqual([]);
     expect(fallen(null, before)).toEqual([]);
     expect(fallen(before, null)).toEqual([]);
+  });
+
+  it("compares nothing across policies: a match/1 score and a lower match/2 one name nothing", () => {
+    const now = withLabel("r0", { status: "missing", evidence: null });
+    expect(fallen(before, now)).not.toEqual([]);
+    expect(fallen({ ...before, policy: "match/1" }, now)).toEqual([]);
   });
 
   it("names the requirement that counts for less, in the ad's words", () => {

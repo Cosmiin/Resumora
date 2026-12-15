@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
 import type { JobExtraction, JobScore } from "@resumora/shared";
@@ -81,10 +81,18 @@ export function TailoredJobView({ jobPath, requirements, score, onScore, runStep
       setCheck({ cv: cvId, state: "failed" });
     }
   }
+  // A score read under the old rule is checked again once for each copy shown here (design 6.11); the number on the
+  // page stays, marked as updating, until the new one is in. A failed check says so, with Try again.
+  const rechecked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!cvId || tailored?.policy !== "match/1" || rechecked.current.has(cvId)) return;
+    rechecked.current.add(cvId);
+    void recheck();
+  }, [cvId, tailored?.policy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <>
     <section className="job-band job-band--tailored" aria-label={t("job.band.label")}>
-      <div className="job-score-latest">
+      <div className="job-score-latest" aria-busy={checking === "busy"}>
         {tailored && tailored.total !== null ? <MatchNumber score={tailored} /> : (
           <div className="job-score">
             <p className="ui-label ui-muted">{t("job.match.label")}</p>
@@ -92,7 +100,8 @@ export function TailoredJobView({ jobPath, requirements, score, onScore, runStep
           </div>
         )}
         <p className="ui-small ui-muted">{t("job.tailored.latest")}</p>
-        {score.stale && cvId && (
+        {checking === "busy" && !score.stale && <p className="ui-small ui-muted" role="status">{t("job.score.updating")}</p>}
+        {(score.stale || checking === "failed") && cvId && (
           <div className="job-score-stale">
             {checking === "failed" ? <p role="alert" className="ui-small">{t("job.tailored.recheckError")}</p>
               : <p className="ui-small">{t(tailored ? "job.tailored.edited" : "job.tailored.noScore")}</p>}

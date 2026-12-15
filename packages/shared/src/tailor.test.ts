@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyCv } from "./cv.ts";
 import {
-  AnswerSchema, CoverLetterSchema, FlagSchema, MatchLabelSchema, MatchScoreSchema,
+  AnswerSchema, CoverLetterSchema, FlagSchema, JobScoreSchema, MatchLabelSchema, MatchScoreSchema,
   ProposalSchema, TailorQuestionSchema as QuestionSchema, TAILOR_SECTIONS, TailoredCvSchema, TailorLanguageSchema,
   SteeringSchema, TailorRunSchema, TailorSectionSchema, ToneSchema,
 } from "./index.ts";
@@ -81,6 +81,23 @@ describe("tailoring schemas", () => {
     expect(MatchScoreSchema.safeParse({ ...score, policy: "match/2", labels: [similar] }).success).toBe(true);
     expect(MatchLabelSchema.safeParse({ ...label, status: "close" }).success).toBe(false);
     for (const kind of ["level", "holds"]) expect(QuestionSchema.safeParse({ ...question, kind }).success).toBe(true);
+  });
+
+  it("keeps what match/2 stores: how a label was decided, its pair of terms, the CV hash, the Base score's freshness", () => {
+    const decided = { ...label, status: "similar", by: "ai", cvTerm: "Make.com", jobTerm: "Kissflow" };
+    expect(MatchLabelSchema.parse(decided)).toEqual(decided);
+    for (const by of ["text", "rule", "ai", "carried"]) expect(MatchLabelSchema.safeParse({ ...label, by }).success).toBe(true);
+    expect(MatchLabelSchema.safeParse({ ...label, by: "model" }).success).toBe(false);
+    const hashed = { ...score, policy: "match/2", cvHash: "0123456789abcdef" };
+    expect(MatchScoreSchema.parse(hashed)).toEqual(hashed);
+    const before = { base: score, tailored: null, tailoredCvId: null, stale: false, hasTailoredCv: false };
+    expect(JobScoreSchema.parse({ ...before, baseStale: true })).toEqual({ ...before, baseStale: true });
+
+    // A match/1 score stored before has none of them and reads as it did.
+    expect(MatchScoreSchema.parse(score)).toEqual(score);
+    expect(MatchScoreSchema.parse(score)).not.toHaveProperty("cvHash");
+    expect(MatchLabelSchema.parse(label)).not.toHaveProperty("by");
+    expect(JobScoreSchema.parse(before)).not.toHaveProperty("baseStale");
   });
 
   it("accepts skipped answers and questions without a role", () => {

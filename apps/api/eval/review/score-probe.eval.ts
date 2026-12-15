@@ -1,22 +1,22 @@
 // What the score model answers, label by label, before the code checks it: EVAL_PROBE=<id>,<id> npm run eval:review -w @resumora/api
-// For each picked pair it asks for the labels the way scoreMatch does and writes, for every label, the model's own
-// status and quote next to whether the quote is on the CV word for word (a quote that is not counts as "missing").
+// For each picked pair it lists what code decided, asks the model for the rest the way scoreMatch does, and writes, for
+// every label, the model's own status and quote next to whether the quote is on the CV (a quote that is not counts as
+// "missing").
 // Runs only when EVAL_PROBE is set. Result: node_modules/.cache/eval/score-probe.md
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { z } from "zod";
-import { JobExtractionSchema, MatchLabelSchema } from "@resumora/shared";
+import { recruiterView, visibleTexts, type MatchLabel } from "@resumora/shared";
 import { callModel, type AiCallLog } from "../../src/ai/call-model.ts";
 import { evalProviders } from "../providers.ts";
+import { cvQuote } from "../../src/tailor/evidence.ts";
 import { scoreSystemPrompt, scoreUserMessage } from "../../src/tailor/score-prompts.ts";
-import { scoredTexts } from "../../src/tailor/score.ts";
+import { ScoreLabelsSchema, splitByCode } from "../../src/tailor/score.ts";
 import { stripHeader } from "../../src/tailor/strip-header.ts";
 import { reviewPairs } from "./pairs.ts";
 
 const env = (key: string) => process.env[key] ?? "";
 const providers = evalProviders();
-const Schema = z.object({ labels: z.array(MatchLabelSchema), cvSeniority: JobExtractionSchema.shape.seniority });
 
 it.skipIf(!env("EVAL_PROBE"))("writes the score model's own labels next to the quote check", async () => {
   const all = reviewPairs();
@@ -25,21 +25,31 @@ it.skipIf(!env("EVAL_PROBE"))("writes the score model's own labels next to the q
   const out: string[] = [];
   for (const pair of picked) {
     const calls: AiCallLog[] = [];
-    const cv = stripHeader(pair!.cv).cv;
-    const texts = scoredTexts(pair!.cv);
-    out.push(`# ${pair!.id}`, "");
+    // As scoreMatch reads it: the CV a recruiter gets for this job.
+    const view = recruiterView(pair!.cv, { job: pair!.job });
+    const cv = stripHeader(view).cv;
+    const texts = visibleTexts(view);
+    const what = (label: Pick<MatchLabel, "kind" | "ref">) =>
+      label.kind === "requirement" ? pair!.job.requirements[Number(label.ref.slice(1))]?.text ?? "(no such requirement)" : label.ref.slice(2);
+    const { decided, requirements, keywords } = splitByCode(cv, pair!.job);
+    out.push(`# ${pair!.id}`, "", "Decided by code:");
+    for (const label of decided.values()) out.push(`- ${label.ref} ${label.status} (${label.by}): ${what(label)}`, `  quote: ${label.evidence ?? "—"}`);
+    out.push("");
+    if (requirements.length === 0 && keywords.length === 0) {
+      out.push("Nothing left for the model: no call.", "");
+      continue;
+    }
     try {
       const reply = await callModel({ providers, fetch, logCall: async (entry) => void calls.push(entry) }, {
-        userId: "eval-user", task: "tailor_score", tier: "cheap", schema: Schema, system: scoreSystemPrompt,
-        user: scoreUserMessage(cv, pair!.job), maxOutputTokens: 12000,
+        userId: "eval-user", task: "tailor_score", tier: "cheap", schema: ScoreLabelsSchema, system: scoreSystemPrompt,
+        user: scoreUserMessage(cv, requirements, keywords), maxOutputTokens: 12000,
       });
-      out.push(`Level read from the CV: ${reply.cvSeniority} · calls: ${calls.map((call) => `${call.provider}:${call.model} ${call.status}${call.error ? ` (${call.error})` : ""}`).join(", ")}`, "");
+      out.push(`Asked the model: ${requirements.length} requirements, ${keywords.length} keywords · calls: ${calls.map((call) => `${call.provider}:${call.model} ${call.status}${call.error ? ` (${call.error})` : ""}`).join(", ")}`, "");
       for (const label of reply.labels) {
-        const what = label.kind === "requirement" ? pair!.job.requirements[Number(label.ref.slice(1))]?.text ?? "(no such requirement)" : label.ref.slice(2);
         const parts = (label.evidence ?? "").split(" | ").map((part) => part.trim()).filter(Boolean);
-        const off = parts.filter((part) => !texts.some((text) => text.includes(part)));
+        const off = parts.filter((part) => cvQuote(part, texts) === null);
         const check = label.status === "missing" ? "" : parts.length === 0 ? " · NO QUOTE" : off.length ? ` · NOT ON THE CV: ${off.map((part) => `"${part}"`).join(", ")}` : " · quote ok";
-        out.push(`- ${label.ref} ${label.status}${label.inferred ? " (guess)" : ""}: ${what}`, `  quote: ${label.evidence ?? "—"}${check}`);
+        out.push(`- ${label.ref} ${label.status}${label.status === "similar" ? ` (${label.cvTerm ?? "?"} for ${label.jobTerm ?? "?"})` : ""}: ${what(label)}`, `  quote: ${label.evidence ?? "—"}${check}`);
       }
     } catch (cause) {
       out.push(`The call failed: ${(cause as Error).message}`, `calls: ${calls.map((call) => `${call.provider}:${call.model} ${call.status}${call.error ? ` (${call.error})` : ""}`).join(", ")}`);

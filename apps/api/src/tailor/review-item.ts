@@ -3,7 +3,7 @@ import { sameSkill } from "../skill-name.ts";
 import { applyGuesses, CvContentSchema, isLightTailorSection, MAX_TEXT, scoredItems, type CvContent, type LightTailorSection, type SectionKey, type TailoredCv, type TailorSection } from "@resumora/shared";
 import { ApiError } from "../errors.ts";
 import { withHeadline, type ItemReview } from "./accept.ts";
-import { sameCv, type TailorRepo } from "./repo.ts";
+import type { TailorRepo } from "./repo.ts";
 import { lightList, NEW_BULLET } from "./section-pass.ts";
 
 export const ReviewItemBodySchema = z.object({
@@ -123,8 +123,8 @@ export async function reviewItem(tailor: TailorRepo, id: string, body: ReviewIte
   // Same limits as the editor's save (an edited phrase can make the summary too long).
   const parsed = CvContentSchema.safeParse(content);
   if (!parsed.success) throw new ApiError(400, "invalid_content", "This text is too long for the CV.");
-  // A decision that changes the wording (Remove, Edit) leaves the score older than the text; Keep changes none.
-  const reworded = !sameCv(doc.content, parsed.data);
-  if (await tailor.saveTailoredCv(doc.id, doc.version, { content: parsed.data, review, score: doc.score, ...(reworded ? { scoreStale: true as const } : {}) }) === "conflict") throw conflict();
+  // Any decision can change what a recruiter reads (a guess the person keeps counts from then on), so the copy reads as
+  // edited since its score until the score is worked out again: the review route does that at once (design 6.12).
+  if (await tailor.saveTailoredCv(doc.id, doc.version, { content: parsed.data, review, score: doc.score, scoreStale: true }) === "conflict") throw conflict();
   return tailor.readTailoredCv(doc.id);
 }

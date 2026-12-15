@@ -33,7 +33,7 @@ const makeRun = (over: Partial<TailorRun> = {}): TailorRun => ({
 });
 const done = (over: Partial<TailorRun> = {}) => makeRun({ status: "done", currentSection: null, currentRoleId: null, ...over });
 const zendeskLabel = (status: MatchLabel["status"]): MatchLabel => ({ ref: "k:Zendesk", kind: "keyword", status, evidence: status === "missing" ? null : "Zendesk", inferred: false });
-const score = (total: number, labels: MatchLabel[] = []): MatchScore => ({ policy: "match/1", total, band: "fair", capped: false, labels,
+const score = (total: number, labels: MatchLabel[] = []): MatchScore => ({ policy: "match/2", total, band: "fair", capped: false, labels,
   parts: { requirements: null, keywords: null, seniority: null, langEdu: null } });
 const gap = (id: string, skill: string, over: Partial<TailorQuestion> = {}): TailorQuestion => ({
   id, section: "experience", roleId: null, text: `Did you use ${skill}?`, kind: "skill", options: [], reason: `The ad asks for ${skill}.`, gap: `k:${skill}`, skill, scope: "all", ...over,

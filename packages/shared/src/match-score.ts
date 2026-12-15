@@ -9,6 +9,8 @@ type MatchInput = {
   labels: MatchLabel[];
   cvSeniority: Seniority | null;
   keptInferred: Set<string>;
+  /** The hash of the CV text the labels were read from (`cvHash` of the recruiter view), kept on the score. */
+  cvHash?: string;
 };
 
 export function bandOf(total: number): Band {
@@ -105,9 +107,9 @@ export function computeMatchScore(input: MatchInput): MatchScore {
   const capped = cappedBy.length > 0;
   const total = weight === 0 ? null : Math.min(Math.round(sum), capped ? 69 : 100);
   return {
-    policy: "match/1", total, band: total === null ? null : bandOf(total),
+    policy: "match/2", total, band: total === null ? null : bandOf(total),
     parts, capped, cappedBy, requirementTexts: input.job.requirements.map((requirement) => requirement.text),
-    ...(input.cvSeniority ? { cvSeniority: input.cvSeniority } : {}), labels: input.labels,
+    ...(input.cvSeniority ? { cvSeniority: input.cvSeniority } : {}), ...(input.cvHash ? { cvHash: input.cvHash } : {}), labels: input.labels,
   };
 }
 
@@ -130,10 +132,10 @@ const keywordOf = (ref: string) => ref.slice(2).trim().toLowerCase();
  * The requirements and keywords that count for less in `now` than they did in `before`. Empty unless the total is
  * lower: a weaker label inside a total that held is not a loss the person has to hear about.
  * Requirements are compared only while both scores read the same ad lines. A keyword `before` never weighed and
- * `now` does not fully show pulls the total down as well, so it is named too.
+ * `now` does not fully show pulls the total down as well, so it is named too. Scores of two policies are not compared.
  */
 export function fallen(before: MatchScore | null, now: MatchScore | null): Fallen[] {
-  if (!before || !now || before.total === null || now.total === null || now.total >= before.total) return [];
+  if (!before || !now || before.policy !== now.policy || before.total === null || now.total === null || now.total >= before.total) return [];
   const texts = now.requirementTexts ?? [];
   const sameAd = before.requirementTexts !== undefined && before.requirementTexts.length === texts.length
     && before.requirementTexts.every((text, index) => text === texts[index]);

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { ZodError } from "zod";
-import { emptyCv, type CvContent } from "@resumora/shared";
+import { emptyCv, type CvContent, type MatchScore } from "@resumora/shared";
 import { supabaseCvRepo } from "../src/cv/supabase-repo.ts";
 import { supabaseImportAdmin, supabaseImportRepo } from "../src/imports/supabase-repo.ts";
 import { supabaseJobAdmin, supabaseJobRepo } from "../src/jobs/supabase-repo.ts";
+import { supabaseTailorAdmin, supabaseTailorRepo } from "../src/tailor/supabase-repo.ts";
 import { ApiError } from "../src/errors.ts";
 import { CV_LINES, makePdf } from "./fixtures.ts";
 
@@ -119,6 +120,60 @@ describe("supabaseJobAdmin claims", () => {
     ]);
     expect(results.filter((result) => result === null)).toHaveLength(1);
     expect(row.attempts).toBe(2);
+  });
+});
+
+// The hash of the CV a score read lives in its own column: the API of before, after a rollback, still parses `parts`.
+describe("match scores keep the CV hash in the cv_hash column", () => {
+  const score: MatchScore = {
+    policy: "match/2", total: 61, band: "fair", capped: false, labels: [], cvSeniority: "mid", cvHash: "0123456789abcdef",
+    parts: { requirements: { points: 30, max: 50 }, keywords: { points: 21, max: 30 }, seniority: { points: 10, max: 10 }, langEdu: null },
+  };
+  const row = (cvHash: string | null) => ({
+    policy: score.policy, labels: score.labels, total: score.total, band: score.band, cv_hash: cvHash,
+    parts: { ...score.parts, capped: false, cvSeniority: "mid" },
+  });
+  const personStore = () => {
+    const repo = supabaseTailorRepo({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-key" }, { id: "a", token: "user-token" });
+    return { save: (value: MatchScore) => repo.saveScore("job", "base", null, value), read: () => repo.getScore("job", "base") };
+  };
+  const queueStore = () => {
+    const repo = supabaseTailorAdmin({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "queue-key" }).tailorRepo("a");
+    return { save: (value: MatchScore) => repo.saveScore("job", value), read: () => repo.getScore("job") };
+  };
+  const stub = (stored: unknown) => {
+    const sent: Record<string, unknown>[] = [];
+    const selects: (string | null)[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        sent.push(JSON.parse(String(init.body)));
+        return new Response(null, { status: 201 });
+      }
+      selects.push(new URL(url).searchParams.get("select"));
+      return Response.json(stored);
+    }));
+    return { sent, selects };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([["the person's store", personStore], ["the queue's store", queueStore]])("%s writes the hash to cv_hash, not into parts", async (_name, store) => {
+    const { sent } = stub(null);
+    await store().save(score);
+    expect(sent[0]).toMatchObject({ cv_hash: "0123456789abcdef" });
+    expect(sent[0]!.parts).not.toHaveProperty("cvHash");
+  });
+
+  it.each([["the person's store", personStore], ["the queue's store", queueStore]])("%s reads cv_hash back as cvHash", async (_name, store) => {
+    const { selects } = stub(row("0123456789abcdef"));
+    expect(await store().read()).toEqual(score);
+    expect(selects[0]).toContain("cv_hash");
+  });
+
+  it.each([["the person's store", personStore], ["the queue's store", queueStore]])("%s reads a row without a hash as a score without one", async (_name, store) => {
+    stub(row(null));
+    const read = await store().read();
+    expect(read).not.toHaveProperty("cvHash");
+    expect(read?.total).toBe(61);
   });
 });
 

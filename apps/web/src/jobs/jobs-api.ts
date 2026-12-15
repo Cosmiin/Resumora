@@ -37,7 +37,7 @@ export function getJobScore(id: string, cvId?: string): Promise<JobScore> {
   return apiFetch(`/v1/jobs/${encodeURIComponent(id)}/score${query}`, { schema: JobScoreSchema });
 }
 
-/** Computes Score 1 when the job has none yet (never rescores). */
+/** Score 1 as it stands: computed when the job has none or a stale one (design 6.11); a fresh one comes back as it is. */
 export function scoreJob(id: string): Promise<JobScore> {
   return apiFetch(`/v1/jobs/${encodeURIComponent(id)}/score`, { method: "POST", schema: JobScoreSchema });
 }
@@ -45,6 +45,15 @@ export function scoreJob(id: string): Promise<JobScore> {
 /** Re-check: scores the tailored CV as it stands now and answers with the job's scores for that copy. */
 export function recheckScore(cvId: string): Promise<JobScore> {
   return apiFetch(`/v1/tailored/${encodeURIComponent(cvId)}/score`, { method: "POST", schema: JobScoreSchema });
+}
+
+/**
+ * The person's "Not similar" on a pair the score counted as alike (design 6.4): from then on the two count as
+ * unrelated, at every job. Answers with the job's scores as the pair counts now (for the copy `cvId`), with no AI call.
+ */
+export function rejectSimilar(jobId: string, pair: { cvTerm: string; jobTerm: string }, cvId?: string): Promise<JobScore> {
+  const query = cvId ? `?cv=${encodeURIComponent(cvId)}` : "";
+  return apiFetch(`/v1/jobs/${encodeURIComponent(jobId)}/similar${query}`, { method: "POST", json: pair, schema: JobScoreSchema });
 }
 
 export function patchJob(

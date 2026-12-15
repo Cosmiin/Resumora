@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { emptyCv, gradedItems, type CvContent, type CvResponse, type SaveResponse, type SectionKey } from "@resumora/shared";
+import { emptyCv, gradedItems, SECTION_KEYS, type CvContent, type CvResponse, type SaveResponse, type SectionKey } from "@resumora/shared";
 import type { TemplateId } from "./page/templates.ts";
 import { t } from "../i18n/t.ts";
 import type { MessageKey } from "../i18n/en.ts";
@@ -118,6 +118,19 @@ export function Editor({ initial, source = baseSource, mode = "base", tailored }
   useEffect(() => {
     if (params.has("enrich")) setParams((p) => { p.delete("enrich"); return p; }, { replace: true });
   }, [params, setParams]);
+  // "?section=languages" (the final page's "Open Languages in your CV"): the page opens at that part once, shown even
+  // while empty so it can be filled in; the parameter is then removed.
+  const [jumpTo] = useState(() => SECTION_KEYS.find((key) => key === params.get("section")) ?? null);
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!jumpTo || jumped.current) return;
+    onOpen(jumpTo);
+    const part = pageRef.current?.querySelector(`[data-section="${jumpTo}"]`);
+    if (!part) return;
+    jumped.current = true;
+    part.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    setParams((p) => { p.delete("section"); return p; }, { replace: true });
+  });
   const closePath = useCallback(() => {
     setPathOpen(false);
     requestAnimationFrame(() => {
