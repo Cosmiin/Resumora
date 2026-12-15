@@ -259,3 +259,50 @@ keyword counts as partial (now: only a similar pair counts). The prompt's exampl
 (ArchiCAD for Revit, already in the prompt), so the trial does not test the prompt's own example. The test that drops
 unknown and repeated keyword labels now keeps similar pairs: with partials gone it would have passed whatever the code did.
 fix round 1: the full suite failed on the prompt registry (version not raised); raised, re-reviewed, all suites green.
+
+## Decision G and trial 2 on Claude (15 Dec) — steadiness fails on 2 of 7 pairs, not published
+decision: Cosmin picked option 1 on the decision page (15 Dec, 15:59 UTC): a keyword counts only written on the CV or as a
+similar pair the second check confirms; requirements keep the four statuses. Task G (4a7e06a4) stays.
+run: `npm run eval:score`, Claude only, the same 7 pairs, at df09dd04: exit 1 after 6 min, 100 calls, $1.08, no failed call.
+passed: the similar check agrees with the hand labels 20/20 in each of 5 runs; the new score quotes nothing outside the
+recruiter view (today's: 43 lines).
+totals, new vs today: backend 97 vs 100, contabil 88 vs 100, teacher 62 vs 78, EM 80 vs 91, support 32,38,32,38,32 vs 38
+x5, chef 6 x5 vs 11,11,11,6,11, real 41,41,42,41,41 vs 51 x5. Spread bar fails on support (6 vs 0) and real (1 vs 0).
+diagnosis: 14 more calls ($0.1), support x4 and real x3, with every label and the model's own answer recorded. Support
+(38,38,38,32): only the must "Experience handling escalations and coaching colleagues" moved, partial on "Helped customers
+with problems." in 3 runs and missing in 1 (6.25 points); the similar pair and the other labels stood. Real (41 x3): no
+label moved; Kissflow is now paired with a tool (Make.com or Airtable), as the decision meant.
+likely cause: with the keyword line of task G in the prompt ("use only similar or missing for them") the model grew
+stricter on requirements as well. Support fell in 4 of 9 runs after task G, against 1 of 11 before it (cause of that one
+not seen). On the real pair the nice-to-have "startup or high-growth environment" moved the same way (1.25 points).
+
+## Task G, fix 2: the keyword limit stays on keywords — done
+session: project thread · builder: claude
+commit: 981e3a1a (base df09dd04) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none
+rulings: one sentence added to the keyword line of the score prompt (version 4 to 5, hash 4769a0626731): the limit is
+for keywords only, a requirement keeps the four statuses, and one the CV suggests without saying it stays partial (the
+approved rule: what the AI only guesses is partial). No code path changed. The sentence was tried first on the two moving
+pairs (24 calls, $0.2): support 38 x8, real 42 x4, no label moved. It was then taken out and written again test-first.
+
+## Trial 3 on Claude (15 Dec) — every bar holds
+run: `npm run eval:score`, Claude only, the same 7 pairs, at 981e3a1a: exit 0 after 5 min, 90 calls, $1.06, no failed call.
+totals, new vs today (5 runs each): backend 94 x5 vs 100 x5, contabil 88 x5 vs 100 x5, teacher 62 x5 vs 75,78,78,75,78,
+EM 80 x5 vs 91 x5, support 38 x5 vs 38 x5, chef 6 x5 vs 6,11,6,11,11, real 42 x5 vs 51,51,51,52,51. The new spread is 0
+on all 7 pairs; today's is 3, 5 and 1 on teacher, chef and real.
+similar check: 20/20 agree with the hand labels in each of 5 runs. Quotes outside the recruiter view: new 0; today's 42
+lines (2 on EM, 40 on real: 8 hidden answers per run).
+backend, 97 in trial 2 and 94 now: the keyword "query optimization" (the CV says "rewriting PostgreSQL queries and adding
+indexes") is no longer offered as a similar pair, in all 5 runs; every requirement stays met. Worked out from the parts,
+not from a label listing: the job has no language or education requirement, so the weights are over 90, and all
+requirements met with 5 of 6 keywords give 94.4.
+hand reading, real pair (42; the labels of the 4 runs of the fix try, the same prompt): requirements 10.5 of 20 weighted
+points. Met: workflow and data processing systems (the skills line), operational workflows, remote work. Partial: the
+high-volume operational team (no global regions), data analysis (no BI tool), projects with little supervision,
+communication (Stakeholder Management), Fluent English by the rule (the CV's English has no level), startup or high growth
+(a loose line on lead generation: the weakest label, a nice-to-have worth 1.25 points). Missing: both AI requirements
+(the CV names no AI). Keywords 4 of 20: standard operating procedures, automation and data analysis are written on the
+CV; process maps (with Business Process Modeling) and Kissflow (with Softr or Make.com) are similar pairs the check
+confirms; the job title and the team name still count as missing keywords (part 3 takes them out of the list).
+spend on 15 Dec: 228 real calls, about $2.44 (trial 2 and its diagnosis 114, the fix try 24, trial 3 90), announced as
+about 100 and then about 125 calls. With 9 Dec: 337 calls, about $3.66 for this part.
