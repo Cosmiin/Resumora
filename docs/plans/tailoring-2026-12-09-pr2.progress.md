@@ -306,3 +306,15 @@ CV; process maps (with Business Process Modeling) and Kissflow (with Softr or Ma
 confirms; the job title and the team name still count as missing keywords (part 3 takes them out of the list).
 spend on 15 Dec: 228 real calls, about $2.44 (trial 2 and its diagnosis 114, the fix try 24, trial 3 90), announced as
 about 100 and then about 125 calls. With 9 Dec: 337 calls, about $3.66 for this part.
+
+## Published — part 2 is live (15 Dec 2026, 16:33 UTC)
+merge: PR 135 into main, abf8400a (16:32 UTC), after both checks passed on c844fda9.
+order: the database first (`npx supabase db push`: one migration, `20261210090000_match_v2.sql`; a dry run before showed
+only that one, and one after shows the remote up to date), then the API (`resumora-api`, version 426b988f, 100%), then
+the site (`index-_xmbGqht.js`, built at c844fda9 before the merge; main's tree is the same).
+confirmed live: the site serves `index-_xmbGqht.js` (same size as the build), the Worker's `/health` answers ok, and,
+signed in through Cosmin's Chrome, his 7 Dec job went from 51 to 42 with "Recalculated with the new rule"; a reload gave
+the stored 42 with no new calculation (the CV hash read back from the database).
+cost: weekly usage 20% of all models at the end (7% at the end of the build, 9 Dec) · review agents: 17 (15 Sonnet, 2
+Opus) · guard denials: 0 · real AI: 337 calls, about $3.66 over three trial runs, plus one live rescore of his job.
+open: part 3 (questions, the answer bank, the keyword rules, background drafts), with its own plan and trial.
