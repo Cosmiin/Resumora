@@ -52,7 +52,7 @@ export const PROMPT_FILES: PromptFile[] = [
   { path: "prompts/language.ts", version: 2, hash: "29c65aa7ceaa" },
   { path: "tailor/question-prompts.ts", version: 1, hash: "65d0a1f22597" },
   { path: "tailor/tone-examples.ts", version: 1, hash: "c69718cc1881" },
-  { path: "tailor/score-prompts.ts", version: 4, hash: "d9a63497282f" },
+  { path: "tailor/score-prompts.ts", version: 5, hash: "4769a0626731" },
   { path: "tailor/similar-prompts.ts", version: 1, hash: "f205ebc68dfc" },
   { path: "tailor/translate-prompts.ts", version: 2, hash: "47f211b78ca8" },
   { path: "tailor/section-prompts.ts", version: 2, hash: "b239641258ee" },

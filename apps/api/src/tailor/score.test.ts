@@ -56,6 +56,9 @@ describe("scoreMatch", () => {
     expect(system).toContain("use only similar or missing for them");
     expect(system).toContain("of the same kind as the keyword");
     expect(system).not.toContain("use partial, similar or missing");
+    // The keyword limit must not spill onto requirements: with it alone, a requirement the CV only suggests flipped between partial and missing.
+    expect(system).toContain("That limit is for keywords only");
+    expect(system).toContain("keep partial for one the CV suggests without saying it");
     expect(system).toContain("Never quote the job ad");
     expect(system).not.toContain("inferred");
     expect(system).not.toContain("cvSeniority");
