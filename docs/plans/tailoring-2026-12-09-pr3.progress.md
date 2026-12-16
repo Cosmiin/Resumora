@@ -245,3 +245,30 @@ Rulings, also written into the plan's Task 9 section:
   made-up data (not committed). On a phone the answer runs under the row's name and "Change" (a rule added to
   `tailor.css` after that look).
 - No change to auth, RLS or a migration, and no new package.
+
+## Task 10: The job page prepares the questions; the flow waits for a preparation that is running — done
+session: project thread · builder: claude
+commit: aa05f1c9 (base 64238f1a) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: for the whole-branch review to weigh: the app's language is no part of the key, so after a change of language
+on an open job page the rows are built live when the tailoring starts; a change of the application status raises the
+job's version and asks again (the server builds nothing again while the rows still stand).
+Rulings, also written into the plan's Task 10 section:
+- `lower-match.test.tsx` is touched, outside the first scope: it stands in for the whole tailoring API by a list of
+  names, the flow now reads `preparedQuestions`, and a stand-in that does not name it fails every test of that file.
+  One name is added to its list.
+- `preparedQuestions` names the newest request made for the job: another key takes the place of the one before, and
+  a failed request is forgotten only while it is still the job's newest.
+- "No open run" is known only once the page has looked the remembered run up: until then nothing is prepared, and a
+  remembered run that is gone or done counts as none.
+- A run that asks no questions (it redoes only sections without roles) waits for no preparation.
+- After an edit the page keeps showing the Base score it had (as today); the request goes out under the new version
+  at once, and the server works the score out again before it prepares.
+- Beside the tests (21 new: 5 in the new `tailor-api.test.ts`, 10 in `job-page.test.tsx`, 6 in
+  `three-screens.test.tsx`): 30 deliberate mistakes were put into `tailor-api.ts`, `JobPage.tsx` and
+  `TailorFlow.tsx` one at a time (a script outside the repository), and the tests catch every one. One slipped
+  through the first run: a page that leaves the request's failure untaken. The test tool's spy takes the failure of
+  every promise it returns, so in `job-page.test.tsx` the request made ahead is now a plain function, and the test
+  of a failing request checks that no failure is left untaken.
+- Not looked at in the browser: nothing on the page shows the request (the task's own rule), so there is nothing to
+  see before the signed-in check on the live site, where the questions screen has to open without a wait.
+- No change to auth, RLS or a migration, and no new package.
