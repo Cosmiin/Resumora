@@ -512,3 +512,45 @@ describe("section pass", () => {
     });
   });
 });
+
+describe("what the writers are told of the answers to the rows asked before tailoring", () => {
+  const row = (id: string, over: Partial<TailorQuestion>): TailorQuestion =>
+    ({ id, section: "experience", roleId: null, text: id, kind: "skill", options: [], reason: id, scope: "all", ...over });
+  const rows = [
+    row("tool", { text: "Did you use Trello?", skill: "Trello", gap: "k:Trello", gaps: ["k:Trello"] }),
+    row("level", { kind: "level", text: "German", skill: "German", language: "German", gap: "r1", gaps: ["r1"] }),
+    row("held", { kind: "holds", text: "PMP", skill: "PMP", gap: "r2", gaps: ["r2"] }),
+  ];
+  const used = (questionId: string) => ({ questionId, value: "Yes", via: "option", use: "used", roleIds: [role.id] });
+  /** The message one step's writer got, for a run with these answers: the CV's one role, or the Skills step. */
+  async function told(section: "experience" | "skills", answers: Array<Record<string, unknown>>) {
+    const start = await (await post(`/v1/jobs/${jobId}/tailor`, { tone: "formal" })).json() as { run: { id: string } };
+    await memoryTailorRepo("user-a", new Map(), docs).updateRun(start.run.id, { questions: rows, answers: answers as never, currentSection: section });
+    replies = [proposals()];
+    expect((await post(`/v1/tailor-runs/${start.run.id}/sections/${section}/run`, await roleOf(start.run.id))).status).toBe(200);
+    return JSON.parse((model.requests.at(-1) as { messages: { content: string }[] }).messages[1]!.content) as { answers: unknown; confirmed?: unknown };
+  }
+  const answered = [used("tool"), { questionId: "level", value: "C1", via: "option" }, { questionId: "held", value: "Yes", via: "option" }];
+
+  it("names a tool the person used to the writers; a language's level and a certificate are in no writer's message", async () => {
+    // The role ticked: the tool is named to its writer as confirmed for that role.
+    const toRole = await told("experience", answered);
+    expect(toRole).toMatchObject({ answers: [], confirmed: [{ gap: "Trello", question: "Did you use Trello?" }] });
+    // Another step reads the answer itself.
+    const toSkills = await told("skills", answered);
+    expect(toSkills.answers).toEqual([{ question: "Did you use Trello?", answer: "Yes, in the roles ticked" }]);
+    expect(model.requests).toHaveLength(2);
+    expect(JSON.stringify(model.requests)).not.toContain("German");
+    expect(JSON.stringify(model.requests)).not.toContain("PMP");
+  });
+
+  it("a tab opened before those rows existed sends them a yes with roles: that reaches no writer either", async () => {
+    const toRole = await told("experience", [used("level"), used("held")]);
+    expect(toRole.answers).toEqual([]);
+    expect(toRole).not.toHaveProperty("confirmed");
+    expect((await told("skills", [used("level"), used("held")])).answers).toEqual([]);
+    expect(model.requests).toHaveLength(2);
+    expect(JSON.stringify(model.requests)).not.toContain("German");
+    expect(JSON.stringify(model.requests)).not.toContain("PMP");
+  });
+});

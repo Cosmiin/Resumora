@@ -613,6 +613,32 @@ Acceptance tests:
   another language keeps the Base CV's role ids in its answers and gets the skill under the ad's name (review focus 5).
 - `tailor-section.test.ts`: a level answer and a holds answer are in no writer's message; a use answer still is.
 
+Rulings made while building (16 Dec):
+- `finishRun` settles the copy first and applies the answers to the settled copy; the Rules said "before `settle`".
+  `recruiterView` keeps a role's four lines by the job alone, `settle` by the job and the lines the score quotes, so
+  on a copy not yet settled a line the view still shows could be cut afterwards and the tool would stand nowhere.
+  Nothing the answers add needs settling afterwards (next ruling), so the copy is settled once and saved when either
+  changed it.
+- An added skill is written in the copy's letters: on a Romanian copy (its language, else its content's locale, as
+  `settle` reads it) its name is `romanianDiacritics(skill)`, and the list, the review's key and its text carry that
+  one spelling, because the final page finds a new skill by its exact name. The keyword's other forms are still
+  looked up under the ad's own spelling. A language's name comes from the code's table, and a certificate's name is
+  left as written (`fixDiacritics` leaves certificates alone).
+- What the review holds about the skill is found by `sameSkill` (letter case, accents, spaces and hyphens aside). An
+  entry that is kept or reviewed means the skill was added or decided on before: nothing is added, and only a kept
+  guess nobody confirmed becomes a fact. So a skill the person deleted in the editor stays away too; the Rules'
+  wording ("exists and is not kept") would have put it back.
+- A proposal the checks refused and the person never decided on (`kept: false`, `reviewed: false`; the final page
+  does not list it) does not stand in the way: the skill is added and that entry gives way to one under the name on
+  the copy. The Rules' wording would have left such a yes without a trace.
+- An unsorted skill of the same name (`unclearSkills`) does not stand in the way: a recruiter does not get it.
+- The levels and certificates are put on first and the tools and skills are looked for afterwards, so the order of
+  the answers decides nothing: a certificate just added shows its own name, and a yes to using it adds no skill.
+- A label that is neither a keyword's nor `r` and digits names no requirement.
+- Limits kept: a language, certificate or skill added into a section the person hid stays hidden; a certificate or a
+  language taken off the copy by hand comes back when the copy is tailored again with the same answer (nothing
+  records that removal: "Not changed" in the calls above).
+
 Out of scope: listing an added language or certificate under "What changed".
 
 ## Task 8: Question drafts: prepared from the job page, copied into the run while they match
