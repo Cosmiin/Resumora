@@ -211,3 +211,37 @@ now is asked under its bare term, not a worded question. Rulings, also written i
   under a language's key came from reading the code again before that run: each got its tests first.
 - No change to auth, RLS or a migration: the route reads and writes through the person's own stores
   (`question_drafts` is owner-only since Task 3).
+
+## Task 9: The questions screen: one list, level and certificate rows, "We already know" — done
+session: project thread · builder: claude
+commit: 85f14e07 (base 6e591e14) · reviews: 2 (agents) · fix rounds: 1 · guard denials: 0
+open: for the whole-branch review to weigh: a tool's or skill's row that was known before the wording has its bare
+term as its text, so "Change" opens it under that term alone (for example "Jira"), with the roles to tick; the
+screen's lead still says "Tick the roles…" when the list also holds a language or a certificate.
+Rulings, also written into the plan's Task 9 section:
+- A stored answer is read by its row's kind: a tick only on a row with roles to tick, by its roles and whatever its
+  `value` says; a level only when it is one of the row's options; a certificate only from "Yes"; `use: "none"` and
+  the older "similar" as "No". Anything else is no answer, shown as none and not sent again (review focus 1, the
+  web's side).
+- A skip the run holds for a row is the run's own answer: the row opens with nothing picked, also when an answer is
+  known for it.
+- A known row with nothing to send (the run's skip, or a kept yes none of whose roles the CV has) is shown open
+  inside the folded list and stays open while it is answered. A yes none of whose roles is on the CV is sent as a
+  skip; the screen sent "Yes" with no roles before, which the server ignored.
+- The enrichment's mark shows while the answer on the line is the one the enrichment gave.
+- A level, or a certificate's yes or no, picked a second time leaves the row untouched.
+- "Change" moves the keyboard to the row it opened; opening the list moves nothing. The Rules do not name this.
+- The line under "We already know (n)" shows while the list is folded too; the roles of a known yes are named by
+  title and company, joined by "; ".
+- Something new after a lower match is a tick, or an answer picked without `use` (a level, a held certificate).
+- Review 1 found one defect (medium), fixed in round 1 with its test first: a known row shown open because it had
+  nothing to send turned into a line at the first pick, so a second role could not be ticked and the keyboard fell
+  to the page. The rows shown open are now remembered (`open`), apart from the row the keyboard moves to (`changed`).
+- Beside the tests (54 in the task's three files, 22 of them new): 82 deliberate mistakes were put into
+  `GapQuestions.tsx` and `TailorFlow.tsx` one at a time (a script outside the repository), and the tests catch every
+  one. Two slipped through the first run (how an earlier "similar" and the run's own no are read) and the reviewer's
+  defect was a third kind no mistake covered: each got its assertion, and the list its entry.
+- Looked at in the browser in Romanian and English, at desktop and phone width, through a temporary page with
+  made-up data (not committed). On a phone the answer runs under the row's name and "Change" (a rule added to
+  `tailor.css` after that look).
+- No change to auth, RLS or a migration, and no new package.
