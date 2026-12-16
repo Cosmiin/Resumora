@@ -77,7 +77,7 @@ const LANGUAGES: { name: string; names: string[]; shown: string[] }[] = [
   ["Spanish", "spanish spaniola espagnol spanisch espanol spagnolo", "Spanish Spaniolă Espagnol Spanisch Español Spagnolo"],
   ["Italian", "italian italiana italien italienisch italiano", "Italian Italiană Italien Italienisch Italiano Italiano"],
   ["Portuguese", "portuguese portugheza portugais portugiesisch portugues portoghese", "Portuguese Portugheză Portugais Portugiesisch Portugués Portoghese"],
-  ["Dutch", "dutch olandeza neerlandeza neerlandais niederlandisch neerlandes olandese", "Dutch Neerlandeză Néerlandais Niederländisch Neerlandés Olandese"],
+  ["Dutch", "dutch olandeza neerlandeza neerlandais niederlandisch neerlandes olandese", "Dutch Olandeză Néerlandais Niederländisch Neerlandés Olandese"],
   ["Polish", "polish poloneza polonais polnisch polaco polacco", "Polish Poloneză Polonais Polnisch Polaco Polacco"],
   ["Russian", "russian rusa russe russisch ruso russo", "Russian Rusă Russe Russisch Ruso Russo"],
   ["Ukrainian", "ukrainian ucraineana ukrainien ukrainisch ucraniano ucraino", "Ukrainian Ucraineană Ukrainien Ukrainisch Ucraniano Ucraino"],

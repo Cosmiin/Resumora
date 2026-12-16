@@ -105,6 +105,7 @@ describe("languageName", () => {
     expect(languageName("German", "de")).toBe("Deutsch");
     expect(languageName("Spanish", "es")).toBe("Español");
     expect(languageName("Serbian", "ro")).toBe("Sârbă");
+    expect(languageName("Dutch", "ro")).toBe("Olandeză");
     expect(languageName("Turkish", "de")).toBe("Türkisch");
   });
 
