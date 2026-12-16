@@ -185,3 +185,29 @@ page finds a new skill by its exact name, so a skill a writer proposed in cedill
   `write-step.ts` and `section-pass.ts` one at a time (a script outside the repository), and the tests caught every
   one; the mistake "a settled copy without answers is not saved" is caught by `tailor-fit.test.ts`. Four of the
   rulings above came from reading the code again after the first such run: each got its tests first.
+
+## Task 8: Question drafts: prepared from the job page, copied into the run while they match — done
+session: project thread · builder: claude
+commit: b9f4fe44 (base 58e3df08) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: for the whole-branch review to weigh: two runs of one job that both use the job's draft share its question
+ids (every reader reads an id inside one run); a keyword's row that was known when the draft was written and is new
+now is asked under its bare term, not a worded question. Rulings, also written into the plan's Task 8 section:
+- "First round only" is read as: a draft serves a run that has asked about no gap yet, and never the supplement.
+  A run that carries a question about a gap gets its rows built live, with those gaps left out, as before.
+- `refreshKnown` reads a tool's or skill's kept answer under the row's key first and, when nothing is kept under it,
+  by the row's name (`keptUse`), whose key the row then takes; the Rules said "from its `bankKey`" only. A row
+  whose key is another name's is read under that key, also when another answer is kept under the row's own name.
+- The enrichment is read under the row's `skill` and the other forms the job keeps for it, after the kept answers.
+- A row's suggested roles are checked again on the CV as it is: a role stays only while one of its own lines holds
+  the hint, and the hint goes with the last of them. The draft's hash covers what a recruiter reads, not the roles'
+  ids or a role's lines past the four shown. The Rules do not name this.
+- "Has a tailored CV in any language" is `listTailoredCvs`: nothing is prepared once a tailoring has started. A
+  draft saved just before stays, and that run's first questions use it.
+- `knownLevel` and `knownHolds` (new, in `question-rows.ts`) hold the two rules `rowCandidates` and `buildRows`
+  had inline, so a draft reads a kept level or certificate by the same rule as a live build.
+- Beside the tests (134 in the task's two files, 20 of them new): 70 deliberate mistakes were put into
+  `question-rows.ts`, `questions.ts` and `routes.ts` one at a time (a script outside the repository), and the tests
+  caught every one. The check of the suggested roles, the order between a row's key and its name, and a bare "yes"
+  under a language's key came from reading the code again before that run: each got its tests first.
+- No change to auth, RLS or a migration: the route reads and writes through the person's own stores
+  (`question_drafts` is owner-only since Task 3).
