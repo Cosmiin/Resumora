@@ -156,3 +156,32 @@ whether that holds. Rulings, also written into the plan's Task 6 section:
 - Beside the tests (135 in the task's five files): 69 deliberate mistakes were put into `questions.ts`,
   `question-prompts.ts` and `question-rows.ts` one at a time (a script outside the repository), and the tests
   caught every one. Twelve tests were added or sharpened on the way, and five spots of `buildRows` were simplified.
+
+## Task 7: Answers written into the job's copy at the finish; level and holds answers kept from the writers — done
+session: project thread · builder: claude
+commit: a4398644 (base 2c818509) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: three limits kept, for the whole-branch review to weigh: a language, certificate or skill added into a section
+the person hid stays hidden; a certificate or a language taken off the copy by hand comes back when the copy is
+tailored again with the same answer (nothing records that removal); the answers are put on after the two-page fit
+(the plan's own call). Seen in passing and not changed (not in this task's files, not checked by a test): the final
+page finds a new skill by its exact name, so a skill a writer proposed in cedilla letters on a Romanian copy, which
+`settle` then rewrites, may not be listed there. Rulings, also written into the plan's Task 7 section:
+- `finishRun` settles the copy first and applies the answers to the settled copy; the Rules said "before `settle`".
+  `recruiterView` keeps a role's four lines by the job alone, `settle` by the job and the lines the score quotes, so
+  on a copy not yet settled a tool could be read off a line that is cut afterwards, and stand nowhere. The copy is
+  settled once and saved when either step changed it.
+- An added skill is written in the copy's letters (a Romanian copy: comma below), and the list, the review's key and
+  its text carry that one spelling, because the final page finds a new skill by its exact name.
+- An entry of the review that is kept or reviewed means the skill was added or decided on before: nothing is added,
+  and only a kept guess nobody confirmed becomes a fact. So a skill deleted in the editor stays away too.
+- A proposal the checks refused and the person never decided on does not stand in the way of a yes: the skill is
+  added and that entry gives way to one under the name on the copy. The Rules' wording would have left such a yes
+  without a trace on the CV.
+- An unsorted skill of the same name does not stand in the way. A label that is neither a keyword's nor `r` and
+  digits names no requirement.
+- The levels and certificates are put on first and the tools and skills are looked for afterwards, so the order of
+  the answers decides nothing: a certificate just added shows its own name, and a yes to using it adds no skill.
+- Beside the tests (95 in the task's three files): 62 deliberate mistakes were put into `apply-answers.ts`,
+  `write-step.ts` and `section-pass.ts` one at a time (a script outside the repository), and the tests caught every
+  one; the mistake "a settled copy without answers is not saved" is caught by `tailor-fit.test.ts`. Four of the
+  rulings above came from reading the code again after the first such run: each got its tests first.
