@@ -459,3 +459,11 @@ checks: the trials' own tests, 31 of 31 (4 new, 2 changed); 30 deliberate mistak
 tables and the keyword count were made in turn, and a test fails for each; typecheck, lint and `npm test` pass
 (707; 1507 and 4 skipped; 229; 1306). `run.eval.ts` is the paid trial's own file: its two changed lines are held by
 the type check and were read. No change to the app's code, to auth, RLS or a migration.
+
+## After tasks 12 to 14 — second whole-branch review: pass
+reviewer: one agent (Opus, high), base fa39a959, head 3fcaaae8, brief: the plan. No findings.
+It read the whole diff against the plan: the migration and both stores, the answer bank, the rows (the line asked
+through its keywords and the title rule included), the wording and the runs, the copy at the finish, the keywords
+and the stale check, and the web screens. It did not run the tests itself; they ran here before each commit.
+This was the part's second and last whole-branch review. Tasks 12 to 14 change files of tasks 2, 4, 5 and 11.
+next: the second trial on Claude (announced to Cosmin with the first run's result: about 200 calls, under 2 dollars).
