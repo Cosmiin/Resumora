@@ -306,3 +306,33 @@ Rulings, also written into the plan's Task 11 section:
   row with the line about leading a support team, and the row is named by the keyword. The grader's "skill named"
   answer is the measure that shows whether such a row's question and name still fit.
 - No change to auth, RLS or a migration, and no new package. Nothing of the app's own code is touched.
+
+## Task 11, follow-up: the local pair in the app's language, and a run of one pair alone — done
+session: project thread · builder: claude
+commits: bd8b90c7, 1aabf251 (base f45ca6ad) · reviews: 2 (agents) · fix rounds: 0 · guard denials: 0
+open: none
+Why: the app writes the questions in the language the person uses it in (English unless Romanian is picked on the
+site), and the trial asked every pair in its CV's language. Cosmin's CV is in English and his 7 Dec questions came
+back in English, so the full run reads his pair as he would see it. The one Romanian pair has three rows, so a
+Romanian speaker with an English CV, a common case, was barely measured.
+- `EVAL_REAL_LANGUAGE` names the language the local pair is asked in (`askedIn`); a value that is no language of
+  the app stops the run before any call.
+- `EVAL_PAIR` runs one pair alone (`chosen`); a name no pair has stops the run. Such a run writes
+  `questions-trial-one.md`, so the full run's report stays.
+Checks: the trial's tests 22 of 22; 8 more deliberate mistakes, all caught (103 in all); typecheck, lint and
+`npm test` pass (707; 1489 and 4 skipped; 229; 1306). Each of the two changes was reviewed on its own: no findings.
+
+## End of part — whole-branch review: pass
+review: 1 whole-branch (Opus, high, base fa39a959, brief = the plan): no findings. It read the whole source diff
+(the migration, the API, shared, the web files) against the eleven task sections and their rulings, and ran the
+typecheck and `npm test` itself. The two follow-ups to Task 11 came after it; they touch only the trial's own files
+and the plan, so each was reviewed on its own (Sonnet, high) and no second whole-branch review was run.
+database: the migration has not changed since Task 3 (commit a0169374), where `npm run db:test` passed on the local
+stack: 19 files and 340 tests, the new file's 53 included. Not run again.
+local look: the questions screen in Romanian and English, at desktop and phone width, on the stand-in preview
+(Task 9). Task 10 shows nothing new on the page.
+cost: weekly usage 17% of all models and 33% on Fable at the end; the weekly window restarted on 16 Dec at
+10:00 UTC, during the part, so there is no start to compare with · review agents: 15 (14 Sonnet, 1 Opus) · guard
+denials: 0 · Claude context: 50% of the window at the end, after summaries
+open: the real-AI trials, on Claude only, after the push, with the calls and the cost told to Cosmin first:
+`npm run eval:questions` (the full run, then his pair alone in Romanian) and `npm run eval:keywords`.
