@@ -151,6 +151,13 @@ export function askedIn(pairs: readonly { id: string }[], real: string | undefin
   return real && language && last ? { [last.id]: LANGUAGES.parse(language.trim().toLowerCase()) } : {};
 }
 
+/** The pairs a run takes: every one, or the one `only` names by its id (a short second look at one pair). */
+export function chosen<Pair extends { id: string }>(pairs: readonly Pair[], only: string | undefined): Pair[] {
+  const kept = pairs.filter(({ id }) => !only || id === only);
+  if (kept.length === 0) throw new Error(`no pair is named ${only}`);
+  return kept;
+}
+
 const rowOf = (question: Question): Row => ({
   gaps: question.gaps ?? (question.gap ? [question.gap] : []), text: question.text, skill: question.skill ?? "", kind: question.kind as Row["kind"], asked: !question.known,
   ...(question.known && question.from === "bank" && question.bankKey ? { knownBy: question.bankKey } : {}),

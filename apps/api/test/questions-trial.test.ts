@@ -22,7 +22,7 @@ import { rowsSystemPrompt } from "../src/tailor/question-prompts.ts";
 import { askToday, todayGapPrompt } from "../eval/questions-trial/control.ts";
 import { gradeQuestions, graderSystemPrompt } from "../eval/questions-trial/grader.ts";
 import {
-  askedIn, loadKnown, lost, picks, problems, report, runTrial, shaped, shares, steady, within, type PairResult, type Row, type TrialResult,
+  askedIn, chosen, loadKnown, lost, picks, problems, report, runTrial, shaped, shares, steady, within, type PairResult, type Row, type TrialResult,
 } from "../eval/questions-trial/run.ts";
 import { loadTrial } from "../eval/score-trial/run.ts";
 
@@ -377,6 +377,14 @@ describe("the questions trial (plan Task 11)", () => {
     expect(result.pairs[1]!.runs[0]!.fresh![0]!.gaps).toEqual(["r2", "k:user behavior"]);
     // The stand-in words every row in English: none starts as a Romanian question has to.
     expect(shares(result.pairs[0]!.runs[0]!.fresh!, "ro").shape).toEqual({ pass: 0, total: 3 });
+  });
+
+  it("takes every pair, or the one pair a run names", () => {
+    const pairs = [{ id: "one" }, { id: "two" }];
+    expect(chosen(pairs, undefined)).toEqual(pairs);
+    expect(chosen(pairs, "two")).toEqual([{ id: "two" }]);
+    // A name no pair has is a mistake in the run's setup, not a run of nothing.
+    expect(() => chosen(pairs, "three")).toThrow("three");
   });
 
   it("asks the local pair in the language its person uses the app in, when one is named", async () => {

@@ -888,8 +888,11 @@ Acceptance tests (`questions-trial.test.ts`, a stand-in model):
 
 Rulings made while building (16 Dec):
 - The questions are asked in the CV's language (`cv.locale`), in both wordings. The app itself writes them in the
-  language the person uses it in, so `EVAL_REAL_LANGUAGE` names that language for the local pair (Cosmin's CV is in
-  English and he uses the app in Romanian): that pair is then asked, and held to the start, in that language.
+  language the person uses it in (English unless the person picks Romanian on the site), so `EVAL_REAL_LANGUAGE`
+  names that language for the local pair: the pair is then asked, and held to the start, in that language.
+  `EVAL_PAIR` runs one pair alone. Cosmin's CV is in English and his 7 Dec questions came back in English, so the
+  full run reads his pair in English, as he would see it; a second, short run of his pair alone asks it in Romanian,
+  the case of a Romanian speaker with an English CV, which the one Romanian pair (three rows) barely measures.
 - The start asked for: "Did you" or "Have you" in English, "Ai" in Romanian (a whole word, letter case aside). A
   language neither prompt gives a start for is held to the 12 words alone.
 - What is counted: the tick-the-roles questions a person is asked. A row that comes filled in, a language's level and

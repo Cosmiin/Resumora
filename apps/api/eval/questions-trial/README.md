@@ -42,6 +42,7 @@ $env:EVAL_PROVIDER = "anthropic"
 $env:EVAL_DEV_VARS = "<a checkout's apps/api/.dev.vars>"
 $env:EVAL_REAL = "<a local JSON file: { id, cv, job }>"
 $env:EVAL_REAL_LANGUAGE = "<the language that person uses the app in, when it is not the CV's: ro, en, ...>"
+$env:EVAL_PAIR = "<one pair's id, for a short run of that pair alone>"
 npm run eval:questions
 ```
 
@@ -49,6 +50,10 @@ From `apps/api`. The keys are read as in the other trials and never printed. `EV
 Base CV and a job of theirs, read once from the database into a local file that is never committed. The report is
 `node_modules/.cache/eval/questions-trial.md` (outside git, since its questions can be about that CV); the screen
 gets it without the list of questions. The run fails when a bar fails.
+
+`EVAL_REAL_LANGUAGE` and `EVAL_PAIR` are optional too. Together they give a second look at the local pair in
+another language (5 wording calls of each kind, up to 10 grader calls, one score); the bars then hold for that pair
+alone, and the report is `questions-trial-one.md`, so the full run's report stays.
 
 ## In `npm test`
 
