@@ -336,3 +336,79 @@ cost: weekly usage 17% of all models and 33% on Fable at the end; the weekly win
 denials: 0 · Claude context: 50% of the window at the end, after summaries
 open: the real-AI trials, on Claude only, after the push, with the calls and the cost told to Cosmin first:
 `npm run eval:questions` (the full run, then his pair alone in Romanian) and `npm run eval:keywords`.
+
+## Trial on Claude, first run (16 Dec) — the bars do not hold, not published
+run: at da3cf001, Claude only. Every call ran on `anthropic:claude-sonnet-5-5`, the grader's too: no stronger model
+is set locally, so the grader is the writer's own model. Three runs, each with exit 1:
+- `npm run eval:questions`, 7 pairs x 5 runs (the six fixture pairs and `real-2026-12-07`, the Base CV and the 7 Dec
+  job in the scratchpad, never committed): 7 min, 140 calls, $1.11, no failed call.
+- the local pair alone, asked in Romanian (`EVAL_REAL_LANGUAGE=ro EVAL_PAIR=real-2026-12-07`): 2.5 min, 22 calls, $0.36.
+- `npm run eval:keywords`, ten ads: under 2 min, 45 calls, $0.30, no failed call.
+held: shape 169/169 (today 154/159: today's prompt wrote English for the Romanian pair, 0/5, and for the local pair
+asked in Romanian, 0/59); no run lost a requirement's row; kept answers taken rightly 55, missed 0; the new keyword
+lists hold no title and no company name in any of the ten ads (today's: one in each).
+failed:
+- the graded share over all questions: new 103/169 (61%), today 107/159 (67%); the local pair in Romanian 63/95
+  (66%) against 44/59 (75%).
+- a kept answer taken for something it is not about, in every run of two pairs. Support: "Escalation handling"
+  filled the row of the line itself (r1) in 5 runs of 5, "Helpdesk tools" that of r2 in 2. Chef: "Snowflake" for
+  "cloud data warehouse" 5 of 5, "Apache Airflow" for "workflow orchestration" 5 of 5, "GitHub" for "Git" 3 of 5.
+- keywords: two ads with 7 keywords where the trial expects 8 to 20 (`07-romanian`, `12-logistics`). Both lists read
+  right by hand: today's longer ones add the title, a language's level and places.
+- the local pair in Romanian, run 2: the six names of the rows without a keyword came in Romanian for an English ad.
+reading (a script outside the repository, on the full run's report): on the labels both wordings asked about, new
+58/93 (62%), today 55/93 (59%); the questions only the new wording asked 45/76, only today's 52/66. Rows that stand
+for a requirement: new 7/65, today 18/44; rows of a keyword alone: new 96/104, today 89/115. Where the new wording
+failed: one thing 51, any job 17, skill named 60 (of 169); today's: 34, 1 and 51 (of 159).
+causes, each with the task that answers it:
+1. A line that names several keywords got its own row beside each keyword's: three questions for one line, the
+   line's own asks two things, and a kept answer about one of them filled the whole line in. 14 of the 26 lines of
+   the six pairs name two keywords or more. Task 12.
+2. `answeredBy` took one product for its whole kind; the model never sees what the kept answer says. Task 13.
+3. Two things in one question, a name that does not say what the question asks, a level or a size copied from the
+   line. Task 13.
+4. Names written in the questions' language in one Romanian run of five. Task 13.
+5. The graded bar mixed the choice of the rows with their wording: code now words every must-have's line, the hard
+   ones today's prompt leaves out included. The verdict compares the wordings on the labels both asked about; that
+   bar is set before the second run. Task 14.
+6. The keywords trial's lower bound of 8 fails a short ad with 7 real terms. Task 14 (the trial's bound; the
+   prompt keeps "8 to 20").
+7. The local job, read before Task 2, has the role's name of its title among its keywords, and a row asked about
+   it. Task 12.
+not answered by a task: a line whose own subject is a kind of employer or team is asked by design (Cosmin's pick
+B), and fails the grader's "any job" answer whatever its wording; the grader is the writer's own model, and five
+runs are noisy by about one run.
+spend: 207 calls, $1.77 (announced: about 220 calls, 3 to 7 dollars, 45 minutes; measured: 12 minutes).
+
+## Task 12: Rows: a line that names several keywords is asked through them; the job's title is never asked about — done
+session: project thread · builder: claude
+commit: 6fefb848 (base 45db6964) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none
+rulings:
+- `apps/api/test/questions-trial.test.ts` was outside the brief's files as first written. Its stand-in runs name the
+  support pair's rows, which this task changes (5 rows instead of 7, none a line's own); the plan's scope now lists it.
+- The plan's title rule (the keyword equals the title, letter case aside) did not catch the case it was written for:
+  the stored title of the 7 Dec job goes on after the role's name with a bracket and a region. The rule now also
+  takes, for a keyword of two words or more, what the title starts with up to its first bracket, comma, bar or
+  spaced dash. One word before such a mark stays a keyword ("Python (Django) Developer", "Sales - Account
+  Executive"): it can as well be a tool or a field, and a keyword wrongly left out would lose its question on every
+  job to come, while a title wrongly kept is one odd question on a job read before this change.
+- The plan had the title keyword "still count among the keywords standing in a line". A deliberate mistake showed
+  that this changes a row in one corner only, so the simpler rule was built: for the rows it is as if the job did
+  not list that keyword at all. The plan's task says so now.
+limits, new with this task:
+- A line asked through its keywords is asked about by their names only: what it says beyond them (a level,
+  "commercial", leading a team) is not asked. In the support pair the must-have about leading a support team is
+  asked as "customer support", as it already was in the first trial.
+- A certificate's line that names two keywords still gets three rows: its yes-or-no row and one for each keyword.
+- A line with one keyword that already joined an earlier line keeps its own row, as since Task 5.
+- A prepared draft is matched by the ad's lines and keywords, not by its title: after a job's title is edited, the
+  draft keeps its rows until the CV, the ad or the language changes.
+- A keyword that is only part of the role's name ("Data Engineer" under "Senior Data Engineer"), or a role's name
+  followed by something else than those marks, is not caught and is asked about, as before.
+seen on the trial pairs, without an AI call and with every label taken as missing: each of the 14 lines with two
+keywords or more is asked through them, and the six pairs give 6, 4, 7, 8, 5 and 9 rows; on the local pair the
+role's name has no row and the one line with two keywords is asked through them (28 rows, 20 asked).
+checks: `question-rows.test.ts` 56 of 56 (14 new, 1 changed; the 2 that held the old rule are gone); 34 deliberate
+mistakes put into `question-rows.ts` one at a time (a script outside the repository), all caught; typecheck, lint
+and `npm test` pass (707; 1501 and 4 skipped; 229; 1306). No change to auth, RLS or a migration, and no new package.
