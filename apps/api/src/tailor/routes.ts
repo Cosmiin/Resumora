@@ -9,7 +9,7 @@ import { ApiError, type LogFn } from "../errors.ts";
 import type { JobRepo } from "../jobs/repo.ts";
 import { AcceptBodySchema, acceptSection } from "./accept.ts";
 import { runLayoutPass } from "./layout-pass.ts";
-import { askAcross, askGaps, askQuestions, MAX_GAP_QUESTIONS, MAX_RUN_QUESTIONS, saveAnswers } from "./questions.ts";
+import { askAcross, askGaps, askQuestions, saveAnswers } from "./questions.ts";
 import { finishedRole, RedoBodySchema, redoRole } from "./redo.ts";
 import type { TailorRepo } from "./repo.ts";
 import { restartWithSteering } from "./retailor.ts";
@@ -21,7 +21,9 @@ import { toneExamples } from "./tone-examples.ts";
 import { fallenLabels, finishRun, writeStep } from "./write-step.ts";
 import { prepareRun } from "./prepare.ts";
 
-const AnswersBodySchema = z.object({ answers: z.array(AnswerSchema).min(1).max(Math.max(MAX_RUN_QUESTIONS, MAX_GAP_QUESTIONS)) });
+/** The answers one request may carry: the questions screen sends its new rows and every row already known at once. */
+export const MAX_ANSWERS = 120;
+const AnswersBodySchema = z.object({ answers: z.array(AnswerSchema).min(1).max(MAX_ANSWERS) });
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
 /** Experience steps name the role they are about. */
 const RoleBodySchema = z.object({ roleId: z.string().optional() });

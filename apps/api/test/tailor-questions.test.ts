@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cvHash, emptyCv, recruiterView, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question } from "@resumora/shared";
+import { cvHash, emptyCv, LEVELS, recruiterView, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question, type TailorRun } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
 import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import type { CvRepo } from "../src/cv/repo.ts";
@@ -753,5 +753,110 @@ describe("gap questions say why they are asked", () => {
     expect(run.questions![0]).toMatchObject({ need: "must" });
     await repo.updateRun(runId, { questions: run.questions!.map(({ need: _need, ...rest }) => rest) });
     expect((await ask())[0]).toMatchObject({ need: "must" });
+  });
+});
+
+describe("sent answers are kept for the next job", () => {
+  const repo = () => memoryTailorRepo("user-a", scores, docs);
+  const row = (name: string, over: Partial<Question> = {}): Question => ({
+    id: name, section: "experience", roleId: null, text: `Have you used ${name}?`, kind: "skill", options: [], reason: "Gap",
+    gap: `k:${name}`, scope: "all", skill: name, bankKey: name.toLowerCase().replaceAll(" ", ""), ...over,
+  });
+  /** A row as runs stored it before answers were kept: no key of its own. */
+  const before = (name: string, over: Partial<Question> = {}): Question => {
+    const stored = row(name, over);
+    delete stored.bankKey;
+    return stored;
+  };
+  const english = row("English", { kind: "level", text: "English", language: "English", options: [...LEVELS], bankKey: "lang:english" });
+  const rows = [row("Kubernetes", { gap: "r0" }), before("Team lead", { gap: "r1" }), english, row("Docker")];
+  const open = async (questions: Question[] = rows) => {
+    const runId = await startRun();
+    await repo().updateRun(runId, { questions });
+    return runId;
+  };
+  const send = (runId: string, answers: unknown[]) => call(`/v1/tailor-runs/${runId}/answers`, { answers });
+  const kept = async () => (await repo().bankRows()).map(({ updatedAt: _at, ...rest }) => rest).sort((a, b) => a.key.localeCompare(b.key));
+  const used = (questionId: string, ...roleIds: string[]) => ({ questionId, value: "Yes", via: "option", use: "used", roleIds });
+  const none = (questionId: string) => ({ questionId, value: "No", via: "option", use: "none" });
+
+  it("keeps a Yes with its two roles, a No and a level, and nothing for a skipped row; the notes are written as before", async () => {
+    const runId = await open();
+    const res = await send(runId, [
+      used("Kubernetes", newest.id, older.id), none("Team lead"), { questionId: "English", value: "B2", via: "option" },
+      { questionId: "Docker", value: null, via: "skip" },
+    ]);
+    expect(res.status).toBe(200);
+    expect(await kept()).toEqual([
+      { key: "kubernetes", kind: "use", name: "Kubernetes", answer: "yes", roleIds: [newest.id, older.id], jobId },
+      { key: "lang:english", kind: "level", name: "English", answer: "B2", roleIds: [], jobId },
+      { key: "teamlead", kind: "use", name: "Team lead", answer: "no", roleIds: [], jobId },
+    ]);
+    expect((await jobNotes()).map((note) => [note.roleId, note.question, note.answer]).sort()).toEqual(
+      [[newest.id, "Have you used Kubernetes?", "Yes"], [older.id, "Have you used Kubernetes?", "Yes"]].sort());
+    expect((await repo().getRun(runId))!.answers).toHaveLength(4);
+  });
+
+  it("replaces what was kept when a changed answer is sent for the same key", async () => {
+    const runId = await open();
+    await send(runId, [used("Kubernetes", newest.id), { questionId: "English", value: "B2", via: "option" }]);
+    expect((await send(runId, [none("Kubernetes"), { questionId: "English", value: "C1", via: "option" }])).status).toBe(200);
+    expect(await kept()).toEqual([
+      { key: "kubernetes", kind: "use", name: "Kubernetes", answer: "no", roleIds: [], jobId },
+      { key: "lang:english", kind: "level", name: "English", answer: "C1", roleIds: [], jobId },
+    ]);
+  });
+
+  it("keeps and notes nothing for a level or certificate row that a tab opened before the deploy shows with roles to tick", async () => {
+    const runId = await open([english, row("PMP", { kind: "holds", text: "PMP", bankKey: "cert:pmp" })]);
+    expect((await send(runId, [used("English", newest.id), used("PMP", newest.id, older.id)])).status).toBe(200);
+    expect(await kept()).toEqual([]);
+    expect(await jobNotes()).toEqual([]);
+  });
+
+  it("takes 120 answers in one request and refuses 121", async () => {
+    const many = Array.from({ length: 121 }, (_, index) => row(`Tool ${index}`));
+    const runId = await open(many);
+    expect((await send(runId, many.slice(0, 120).map((question) => none(question.id)))).status).toBe(200);
+    expect(await kept()).toHaveLength(120);
+    const res = await send(runId, many.map((question) => used(question.id, newest.id)));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "invalid_content" } });
+    expect((await kept()).every((kept) => kept.answer === "no")).toBe(true);
+  });
+
+  it("still refuses an answer to a question the run never asked, and keeps nothing of that request", async () => {
+    const runId = await open();
+    const res = await send(runId, [used("Kubernetes", newest.id), used("unknown", newest.id)]);
+    expect(res.status).toBe(400);
+    expect(await kept()).toEqual([]);
+    expect(await jobNotes()).toEqual([]);
+  });
+
+  it("takes in the answers of earlier runs before the first answer is kept, and the one just sent wins", async () => {
+    // A run from before answers were kept, for another job: Kubernetes was a No then, Terraform a Yes.
+    const earlier: TailorRun = {
+      id: crypto.randomUUID(), userId: "user-a", jobId: "earlier-job", tailoredCvId: null, kind: "tailor", sections: ["experience"], status: "done",
+      currentSection: null, questions: [before("Kubernetes"), before("Terraform")], answers: [none("Kubernetes"), used("Terraform", older.id)] as TailorRun["answers"],
+      proposals: null, errorCode: null, createdAt: "2020-01-01T00:00:00.000Z", updatedAt: "2020-01-01T00:00:00.000Z",
+    };
+    docs.runs.set(earlier.id, earlier);
+    const runId = await open();
+    expect((await send(runId, [used("Kubernetes", newest.id)])).status).toBe(200);
+    expect(await kept()).toEqual([
+      { key: "kubernetes", kind: "use", name: "Kubernetes", answer: "yes", roleIds: [newest.id], jobId },
+      { key: "terraform", kind: "use", name: "Terraform", answer: "yes", roleIds: [older.id], jobId: "earlier-job" },
+    ]);
+  });
+
+  it("looks at no earlier run when the request keeps nothing", async () => {
+    const runId = await open();
+    const store = repo();
+    const runs = vi.spyOn(store, "answeredRuns");
+    const deps = { cv, tailor: store, now: () => new Date("2026-12-16T09:00:00Z") };
+    const { saveAnswers } = await import("../src/tailor/questions.ts");
+    await saveAnswers(deps, (await store.getRun(runId))!, [{ questionId: "Docker", value: null, via: "skip" }]);
+    expect(runs).not.toHaveBeenCalled();
+    expect(await kept()).toEqual([]);
   });
 });

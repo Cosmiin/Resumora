@@ -320,7 +320,7 @@ Scope:
 - size: ~130 lines plus tests
 
 Interfaces (produced; used by Tasks 5–8):
-- `useKey(name: string): string`, `languageKey(english: string): string`, `certificateKey(name: string): string`.
+- `skillKey(name: string): string`, `languageKey(english: string): string`, `certificateKey(name: string): string`.
 - `bankKeyOf(question: Question): string | null`: the row's `bankKey`; for a use row stored before the bank, its
   skill's key; null for a row the bank does not keep.
 - `bankAnswer(question: Question, answer: Answer): { answer: BankRow["answer"]; roleIds: string[] } | null`.
@@ -342,13 +342,24 @@ Rules:
 
 Acceptance tests:
 - `answer-bank.test.ts`: each line of the `bankAnswer` rules, the old-tab cases among them (a level row answered
-  "Yes" with roles, a holds row answered with `use: "used"`: null); `useKey("Power-BI")` equals `useKey("power bi")`;
+  "Yes" with roles, a holds row answered with `use: "used"`: null); `skillKey("Power-BI")` equals `skillKey("power bi")`;
   `languageKey("English")` is `lang:english`; `bankKeyOf` of a use row stored before the bank is its skill's key;
   `loadBank` with an empty bank and two earlier runs answering the same skill keeps the newer answer, saves it and
   returns it; a second call imports nothing; a stored "similar" comes in as no.
 - `tailor-questions.test.ts`: sending Yes with two roles, No, a level and a skipped row keeps three bank rows and no
   row for the skip; sending a changed answer for the same key replaces it; 120 answers are accepted and 121 refused;
   an answer to an unknown question is still 400.
+
+Rulings made while building (16 Dec):
+- The key of a tool or skill is `skillKey`, not `useKey` as first planned: the project's lint reads every function
+  whose name starts with `use` as a React hook, in the API too.
+- `bankKeyOf` is null for every row that is not asked for all roles (`scope: "all"`), whatever else it carries.
+- `bankRowsOf` leaves out a row with nothing to name it (no `skill`; a level row without its `language`) and a row
+  the table would refuse (`bankRowFits`: a key or a name over 200 letters), so the other rows are still kept. The
+  roles of a yes are kept once each.
+- `saveAnswers` calls `loadBank` before it keeps its first row, and only when the request keeps something: an empty
+  bank takes in the earlier runs' answers first. Without that, a person who sends answers before any rows are built
+  (a run that was open at the deploy) would never get them, because the bank is no longer empty afterwards.
 
 Out of scope: reading the bank when rows are built (Task 5); the copy (Task 7).
 
@@ -389,7 +400,7 @@ Rules:
 - `must`: one of the row's requirements is a must-have, or its term stands in the line of any must-have of the job.
   `points`: `raisedBy(score, job, gaps)`. `place`: where `gaps[0]` stands among the score's labels.
 - Known before wording. Level row: `bankKey` is `languageKey(language)`; a bank row gives its level, or "No". Use row
-  with a term: `bankKey` is `useKey(term)`; `knownUse` gives "No" for a kept no, and "Yes" with the kept roles that
+  with a term: `bankKey` is `skillKey(term)`; `knownUse` gives "No" for a kept no, and "Yes" with the kept roles that
   are still roles of the CV (`cv.experience`), or nothing when none is left; without a bank answer, `enrichedRoles`
   for the term and its forms gives "Yes" for those roles, from "enrich". A row without a term is decided after its
   wording (Task 6).
@@ -465,7 +476,7 @@ Rules:
   has no text uses its term as its text. `skill` is the term when the row has one. `roleIds` keeps roles of the CV;
   `hint` is kept only when it stands in a line of one of them, and only with `roleIds` (as today).
 - Known after wording, for a use row without a term: `answeredBy`, kept only when it is one of the names sent, makes
-  the row known with that bank row's key and answer (through `knownUse`); else `bankKey` is `useKey(skill)` and a bank
+  the row known with that bank row's key and answer (through `knownUse`); else `bankKey` is `skillKey(skill)` and a bank
   row of that key makes it known; else `enrichedRoles` for the skill. A use row with a term takes `answeredBy` the
   same way when it is still new.
 - A holds row: its name is the reply's `name` when it stands in the requirement's line (`hasTerm`), else the row's

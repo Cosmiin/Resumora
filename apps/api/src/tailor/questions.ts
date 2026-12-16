@@ -6,6 +6,7 @@ import {
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
 import { withWhy } from "./ad-line.ts";
+import { bankRowsOf, loadBank } from "./answer-bank.ts";
 import { ApiError } from "../errors.ts";
 import { acrossSystemPrompt, acrossUserMessage, gapSystemPrompt, gapUserMessage, questionSystemPrompt, questionUserMessage } from "./question-prompts.ts";
 import { acrossNote, currentRole } from "./section-pass.ts";
@@ -272,7 +273,11 @@ export async function askGaps(
   return fresh;
 }
 
-/** Stores answers on the run and saves each new non-skip answer as a job note on its role (or the newest role). */
+/**
+ * Stores answers on the run and saves each new non-skip answer as a job note on its role (or the newest role). Then
+ * the answers to rows asked for every role are kept in the person's bank, once per tool, skill, language or
+ * certificate, for the jobs that follow.
+ */
 export async function saveAnswers(
   deps: { cv: CvRepo; tailor: TailorRepo; now(): Date },
   run: TailorRun,
@@ -318,4 +323,10 @@ export async function saveAnswers(
   for (const [roleId, notes] of byRole) await deps.cv.addJobNotes(roleId, notes);
   for (const answer of answers) stored.set(answer.questionId, answer);
   await deps.tailor.updateRun(run.id, { answers: [...stored.values()] });
+  const kept = bankRowsOf(run, answers);
+  if (kept.length === 0) return;
+  // An empty bank takes in the earlier runs' answers before its first row is kept: afterwards it would no longer be
+  // empty, and they would never come in.
+  await loadBank(deps.tailor);
+  await deps.tailor.saveBankRows(kept);
 }
