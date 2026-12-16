@@ -104,3 +104,28 @@ open: none. Rulings, also written into the plan's Task 4 section:
   `tailor-questions.test.ts`, with one more that a request which keeps nothing looks at no earlier run.
 - One more route test than the brief lists: a level row and a certificate row answered "Yes" with roles (a tab opened
   before the deploy) keep nothing and note nothing (review focus 1).
+
+## Task 5: The rows, built in code: kinds, joins, what is already known, order, the 20 — done
+session: project thread · builder: claude
+commit: 7c6fc2bc (base 2fab6fff) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings, also written into the plan's Task 5 section:
+- `rowCandidates` gives the requirements' rows in the ad's order, then the rows of the keywords that joined none, in
+  the ad's keyword order. The ranking is `pickRows`' alone.
+- A keyword's ref is compared whatever its letter case (in `asked`, for `place`, and for "a keyword the job still
+  has"), as the scorer does. The job's keywords count once each whatever their letter case, in their first spelling.
+- A level row also carries `requirement` (its first requirement in the ad's order) and `term` (its first keyword), so
+  the wording step can name what it stands for, and its `must` is read from them like any other row's.
+- A kept answer is read only from a bank row of the row's own kind: `use` for a tick-the-roles row, `level` for a
+  level row.
+- A kept yes whose roles have all left the CV gives nothing, and the row is new. When the enrichment names the tool in
+  a role that is still on the CV, the row comes pre-filled from the enrichment instead, as it would with no kept
+  answer: the design's enrichment rule (6.8) sets no condition on the bank. A kept no still wins over the enrichment.
+  The reviewer's one note (low) asked whether this reading is meant; it is, and its test says so.
+- The kept roles of a yes come back in the CV's order.
+- A certificate's row gets no `bankKey` and nothing known here, also when a keyword joined it: its key is the
+  certificate's name, set after the wording (Task 6).
+- The two level rows of one "English or German" line each count that line's full points. A row worth 0 points alone
+  (behind a cap that another must-have holds) is still a row.
+- Beside the 34 tests: 29 deliberate mistakes were put into `question-rows.ts` one at a time (a script outside the
+  repository), and the test file caught every one. Three tests were sharpened on the way, and a sort that changed
+  nothing was removed.
