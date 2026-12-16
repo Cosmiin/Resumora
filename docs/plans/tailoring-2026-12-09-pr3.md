@@ -179,14 +179,15 @@ worked out again when the job's lines or keywords were edited.
 Scope:
 - files: `apps/api/src/jobs/prompts.ts`, `apps/api/src/jobs/process.ts`, `apps/api/src/tailor/score.ts`,
   `apps/api/src/tailor/base-score.ts`, `apps/api/src/jobs/routes.ts`, `apps/api/src/prompts/registry.ts`,
-  `apps/api/eval/keywords/run.eval.ts`, `apps/api/test/jobs-process.test.ts`, `apps/api/test/process.test.ts`,
+  `apps/api/eval/keywords/run.eval.ts`, `apps/api/test/jobs-process.test.ts`, `apps/api/test/jobs.test.ts`,
   `apps/api/test/tailor-base-score.test.ts`, `apps/api/src/tailor/score.test.ts`
-- new_files: `apps/api/eval/keywords/control.ts`
+- new_files: `apps/api/eval/keywords/control.ts`, `apps/api/test/keywords-trial.test.ts`
 - deps: Task 1
-- size: ~140 lines plus tests
+- size: ~190 lines plus tests
 
 Interfaces (produced; used by Tasks 5, 6, 8):
-- The model's reply: `{ keywords: [{ term: string; also: string[] }] }` (at most 30 entries, 4 forms each, 80 letters).
+- The model's reply: `{ keywords: [{ term: string; also: string[] }] }` (at most 30 entries, a term of at most 80
+  letters). The job keeps at most 4 forms of at most 80 letters for a keyword.
 - `processJob` returns `keywords` as today and `keywordForms` when at least one keyword has a form.
 - `readsJob(score: MatchScore, job: JobExtraction): boolean` (score.ts): the score is `match/2`, read the job's
   requirement lines as they are, and its keyword labels are the job's keywords (letter case aside, each once).
@@ -200,22 +201,43 @@ Rules:
 - Code: blanks and repeats are dropped and the model's order kept, as today. An entry whose term repeats an earlier
   term or form is dropped. A form is kept only when it is not blank, differs from its term, repeats no kept term or
   form, and stands on the page as a whole word (`hasTerm(work.rawText, form)`). Two failed tries still save the job
-  without keywords.
+  without keywords. "Repeats" and "differs" are read as for terms today: letter case and spacing aside.
 - `splitByCode` looks for `[term, ...formsOf(job, term)]`; the label keeps the ref `k:<term>` and quotes the form
   found. Nothing else in the score changes.
 - `freshBaseScore` and the job's score routes pass the job to `isStale`. A score just worked out for a job is never
-  stale for that job (a job with a blank keyword and two keywords differing only in letter case included).
+  stale for that job (a job with a blank keyword and two keywords differing only in letter case included). A line whose
+  kind or category alone was edited is still the line the score read: not stale.
 - `eval/keywords`: the reply is parsed in its new shape. New checks, in code: no keyword equals the job's title or
   company; every form stands on the page. `control.ts` holds today's prompt and reply shape, frozen from `abf8400a`,
   and is run once per case in the same run; the report puts the two lists side by side with the title and company
   hits of each. The run fails when the new list has such a hit or leaves the 8 to 20 range.
 
+Rulings made while building (16 Dec):
+- The keyword tests stand in `jobs-process.test.ts`, where `processJob` is tested; `test/process.test.ts` is the CV
+  import's file and is not touched. The routes' staleness after a job edit is tested in `test/jobs.test.ts`, where the
+  score routes are tested.
+- The trial's control and its title-or-company check (`nameHits`) get a unit test with no provider,
+  `test/keywords-trial.test.ts`: a verdict a trial computes in code is tested before the trial is paid for.
+- The reply's `also` is read leniently (any number of forms, of any length) and code keeps the first four that hold,
+  each of at most 80 letters: one long list does not fail the whole keyword call and cost the job its keywords.
+- The keyword call's output limit goes from 800 to 1200 tokens: each keyword is now an object with its forms.
+- The prompt's examples changed with it. "process mapping" and "SOP" went: the first stands in Cosmin's job and CV, the
+  second is the short form of a keyword of that job. In their place "demand forecasting" and "ISO 9001", and for the
+  other form "CRM" beside "customer relationship management": none of them stands in the trial ads, the trial pairs,
+  his CV or his job (checked by search on 16 Dec).
+- The page's title is no longer named as a source of keywords ("its requirements and duties"): with the title named
+  as a source and forbidden as a keyword, the instruction would pull both ways.
+
 Acceptance tests:
-- `process.test.ts`: `{ term: "BI", also: ["Business Intelligence"] }` on a page that writes both gives
+- `jobs-process.test.ts`: `{ term: "BI", also: ["Business Intelligence"] }` on a page that writes both gives
   `keywords: ["BI"]` and `keywordForms: { BI: ["Business Intelligence"] }`; a form the page lacks is dropped; a later
   entry "Business Intelligence" is dropped; a form equal to its term is dropped; with no form at all `keywordForms` is
   absent; both tries failing saves the job without keywords.
 - `jobs-process.test.ts`: `JOB_PROMPT_VERSION` is `job.v6`; the prompt asks for no job title, team or company name.
+- `jobs.test.ts`: after a requirement line is edited, GET `/:id/score` says `baseStale` and POST works the score out
+  on the job as it is; GET says `baseStale` once the job's keywords are not the ones the score labels.
+- `keywords-trial.test.ts`: the control sends its own prompt and cleans its list as the live code did; `nameHits`
+  names a keyword equal to the title or the company (letter case, accents and spacing aside) and no other.
 - `score.test.ts`: a CV that writes only "Business Intelligence" meets `k:BI` by code, quoting it, and the keyword is
   not sent to the model; without the form it is asked as today.
 - `tailor-base-score.test.ts`: a fresh score whose `requirementTexts` differ from the job's lines is stale and is

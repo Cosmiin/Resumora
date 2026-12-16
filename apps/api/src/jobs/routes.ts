@@ -52,9 +52,10 @@ export function jobRoutes(deps: {
    */
   async function scoresFor(c: Context<AppEnv>, tailor: TailorRepo, job: Job): Promise<JobScore> {
     const { extracted } = job;
-    // A Base score under the old rule is stale whatever the CV says; else the Base CV is read to compare hashes.
+    // A Base score under the old rule is stale whatever the CV says; else the Base CV is read to compare hashes, and
+    // the job's lines and keywords are compared with the ones the score read.
     const stale = async (base: MatchScore) => base.policy !== "match/2"
-      || (extracted != null && isStale(base, baseView((await deps.cvFor(c).get()).content, extracted).hash));
+      || (extracted != null && isStale(base, baseView((await deps.cvFor(c).get()).content, extracted).hash, extracted));
     const answer = await jobScore(tailor, job.id, c.req.query("cv"), stale);
     const keys = pairsOf([answer.base, answer.tailored]);
     if (!extracted || keys.length === 0) return answer;

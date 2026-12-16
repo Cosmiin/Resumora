@@ -40,7 +40,7 @@ export type PromptEntry = {
 
 export const PROMPT_FILES: PromptFile[] = [
   { path: "imports/prompts.ts", version: 2, hash: "9e638915e4b2" },
-  { path: "jobs/prompts.ts", version: 2, hash: "6423b5820b04" },
+  { path: "jobs/prompts.ts", version: 3, hash: "df2f5058ee95" },
   { path: "enrich/prompts.ts", version: 2, hash: "0b52702674c0" },
   { path: "enrich/item-lines.ts", version: 1, hash: "57adc7ef6c19" },
   { path: "enrich/achievements.ts", version: 1, hash: "cc8d0843cc42" },
@@ -72,8 +72,8 @@ export const PROMPTS: PromptEntry[] = [
     purpose: "Reads a job ad into title, company, requirements (must or nice, with a category), duties and level. No keywords (own call) and no benefits.",
     checks: "Job schema; a page that is not a job ad is refused." },
   { task: "job_keywords", flow: "job", tier: "base", files: ["jobs/prompts.ts"],
-    purpose: "Picks the ad's ATS keywords, most important first, in the ad's own words; runs beside job_extract on the same page text.",
-    checks: "Schema; repeats dropped (letter case and spacing aside); tried once more on failure, then the job is saved without keywords." },
+    purpose: "Picks the ad's ATS keywords: what a recruiter would search a CV for (tools, methods, standards, certifications, hard skills, domain terms), most important first, in the ad's own words, each with the other form the page uses for it; never the job's title, a team or a company. Runs beside job_extract on the same page text.",
+    checks: "Schema; repeats dropped (letter case and spacing aside); a keyword that repeats an earlier keyword's other form is dropped; an other form is kept only when the page writes it as whole words and it repeats nothing kept, at most four to a keyword; tried once more on failure, then the job is saved without keywords." },
 
   // Enrichment
   { task: "enrich_score", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],

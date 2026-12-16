@@ -1,21 +1,25 @@
-// Manual trial with real providers: npm run eval:keywords (about 30 calls).
+// Manual trial with real providers: npm run eval:keywords (about 40 calls, a few more when the score checks similar pairs).
 // Ten job ads go through the job reading as the app runs it (the reading and the keywords, two calls at once),
 // then each job is scored against one CV, so the keywords are checked where they are used.
+// The control (control.ts): the keyword call as it was live before job.v6, once per ad on the same page text, so the
+// two lists stand side by side in the report. The new list fails on a keyword that is the job's title or company,
+// outside 8 to 20 keywords, and on a kept other form the page does not write.
 // EVAL_CASE=01 picks one ad. The report goes to node_modules/.cache/eval/keywords.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { recruiterView, visibleTexts, type MatchLabel, type MatchScore } from "@resumora/shared";
+import { hasTerm, recruiterView, visibleTexts, type MatchLabel, type MatchScore } from "@resumora/shared";
 import type { AiCallLog, ModelDeps } from "../../src/ai/call-model.ts";
 import { processJob } from "../../src/jobs/process.ts";
-import { jobKeywordsPrompt } from "../../src/jobs/prompts.ts";
+import { buildJobUserPrompt, jobKeywordsPrompt } from "../../src/jobs/prompts.ts";
 import type { JobWork } from "../../src/jobs/repo.ts";
 import { memoryTailorDocs, memoryTailorRepo } from "../../src/tailor/memory-repo.ts";
 import { ScoreLabelsSchema, scoreMatch } from "../../src/tailor/score.ts";
 import { scoreSystemPrompt } from "../../src/tailor/score-prompts.ts";
 import { loadPairs, type Pair } from "../tailor/run.ts";
 import { evalProviders, PRICES } from "../providers.ts";
+import { nameHits, todayKeywords } from "./control.ts";
 
 const CASES = join(import.meta.dirname, "../jobs/cases");
 const OUT = join(import.meta.dirname, "../../node_modules/.cache/eval/keywords.json");
@@ -34,13 +38,22 @@ const PLAN: [caseId: string, pairId: string][] = [
   ["13-marketing", "en-teacher-product-analyst-switch"],
 ];
 
-const ExpectedSchema = z.object({ title: z.string(), must: z.number(), nice: z.number() });
+const ExpectedSchema = z.object({ title: z.string(), company: z.string().nullish(), must: z.number(), nice: z.number() });
+/** The keyword call's reply since job.v6: each keyword with the other forms the page uses for it. */
+const ReplySchema = z.object({ keywords: z.array(z.object({ term: z.string(), also: z.array(z.string()) })) });
 
 type Reply = { system: string; text: string };
 type Row = {
   id: string; cv: string; problems: string[];
   title?: string; must?: number; nice?: number;
   keywords?: string[]; modelKeywords?: string[]; droppedKeywords?: string[]; notOnPage?: string[];
+  /** The other forms kept per keyword, and the ones the model gave that code dropped. */
+  forms?: Record<string, string[]>; droppedForms?: string[];
+  /** Keywords that are the job's title or company (none allowed), and the ones standing inside the title (shown, to read by hand). */
+  nameHits?: string[]; inTitle?: string[];
+  /** The control's list for the same page, judged the same way; onlyNew and onlyToday are what the two lists do not share. */
+  control?: { keywords: string[]; nameHits: string[]; inTitle: string[]; error?: string };
+  onlyNew?: string[]; onlyToday?: string[];
   readMs?: number; callMs?: number[];
   total?: number | null; band?: string | null; parts?: MatchScore["parts"];
   keywordLabels?: { term: string; status: MatchLabel["status"]; evidence: string | null }[];
@@ -100,7 +113,8 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   // 1. The job reading, as the queue runs it.
   const jobReplies: Reply[] = [];
   const started = Date.now();
-  const result = await processJob({ model: model(jobReplies) }, work);
+  const today = new Date();
+  const result = await processJob({ model: model(jobReplies), now: () => today }, work);
   row.readMs = Date.now() - started;
   row.callMs = row.calls.map((call) => call.durationMs);
   if (!result.ok) {
@@ -117,8 +131,15 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   }
   if (job.benefits.length > 0) row.problems.push("benefits were read");
   row.keywords = job.keywords;
-  const keywordReply = jobReplies.find((reply) => reply.system.startsWith(jobKeywordsPrompt.slice(0, 60)));
-  row.modelKeywords = keywordReply ? z.object({ keywords: z.array(z.string()) }).parse(JSON.parse(keywordReply.text)).keywords : [];
+  // The last keyword reply is the one the job kept: an earlier one of another shape was asked again.
+  const keywordReply = jobReplies.filter((reply) => reply.system.startsWith(jobKeywordsPrompt.slice(0, 60))).at(-1);
+  let modelReply: z.infer<typeof ReplySchema>["keywords"] = [];
+  try {
+    if (keywordReply) modelReply = ReplySchema.parse(JSON.parse(keywordReply.text)).keywords;
+  } catch {
+    row.problems.push("the keyword reply could not be read back");
+  }
+  row.modelKeywords = modelReply.map(({ term }) => term);
   const kept = new Set((job.keywords ?? []).map(plain));
   row.droppedKeywords = row.modelKeywords.filter((term) => !kept.has(plain(term)));
   if (job.keywords === undefined) row.problems.push("no keywords: both keyword calls failed");
@@ -126,6 +147,31 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   // Shown, not failed: a term in its base form ("picking" for "Pick") is a good keyword the page doesn't hold letter for letter.
   const page = plain(work.rawText + (work.jsonLd ? ` ${JSON.stringify(work.jsonLd)}` : ""));
   row.notOnPage = (job.keywords ?? []).filter((term) => !page.includes(plain(term)));
+  // The other forms: each kept one belongs to a keyword of the job and stands on the page as whole words.
+  row.forms = job.keywordForms ?? {};
+  const keptForms = Object.values(row.forms).flat();
+  row.droppedForms = modelReply.flatMap(({ also }) => also).filter((form) => !keptForms.some((one) => plain(one) === plain(form)));
+  for (const [term, forms] of Object.entries(row.forms)) {
+    if (!(job.keywords ?? []).includes(term)) row.problems.push(`other forms kept for "${term}", which is not a keyword`);
+    for (const form of forms) if (!hasTerm(work.rawText, form)) row.problems.push(`other form not on the page: ${form}`);
+  }
+  // Never the job's title or the company (design 6.6): by the reading's own names and by the case's expected ones.
+  const names = [job.title, job.company, expected.title, expected.company];
+  row.nameHits = nameHits(job.keywords ?? [], names);
+  row.inTitle = (job.keywords ?? []).filter((term) => hasTerm(job.title, term));
+  if (row.nameHits.length > 0) row.problems.push(`keywords that are the job's title or company: ${row.nameHits.join(", ")}`);
+
+  // The control: the keyword call as it was live, on the same page text, in the same run. Its failure is reported, not hidden.
+  try {
+    const before = await todayKeywords(model([]), buildJobUserPrompt(work, today.toISOString().slice(0, 10)));
+    row.control = { keywords: before, nameHits: nameHits(before, names), inTitle: before.filter((term) => hasTerm(job.title, term)) };
+  } catch (cause) {
+    row.control = { keywords: [], nameHits: [], inTitle: [], error: (cause as Error).message };
+    row.problems.push(`the control keyword call failed: ${(cause as Error).message}`);
+  }
+  const todayKeys = new Set(row.control.keywords.map(plain));
+  row.onlyNew = (job.keywords ?? []).filter((term) => !todayKeys.has(plain(term)));
+  row.onlyToday = row.control.keywords.filter((term) => !kept.has(plain(term)));
 
   // 2. Score 1, as a new job gets it.
   const scoreReplies: Reply[] = [];
@@ -197,13 +243,18 @@ describe("job keywords in their own call, with the score", { concurrent: false }
     for (const [caseId, pairId] of plan) {
       const row = await runCase(caseId, pairs.get(pairId)!, providers);
       rows.push(row);
-      process.stdout.write(`${row.problems.length ? "PROBLEMS" : "OK      "} ${caseId} × ${pairId}: ${row.keywords?.length ?? 0} keywords, score ${row.total ?? "-"}` +
+      process.stdout.write(`${row.problems.length ? "PROBLEMS" : "OK      "} ${caseId} × ${pairId}: ${row.keywords?.length ?? 0} keywords` +
+        ` (title or company: ${row.nameHits?.length ?? 0}; today ${row.control?.keywords.length ?? 0} with ${row.control?.nameHits.length ?? 0}), score ${row.total ?? "-"}` +
         `${row.problems.length ? `\n  - ${row.problems.join("\n  - ")}` : ""}\n`);
     }
     const calls = rows.flatMap((row) => row.calls);
     const { usd, unpriced } = cost(calls);
     const summary = {
       cases: rows.length, clean: rows.filter((row) => row.problems.length === 0).length,
+      // Keywords that are the job's title or company, over all ads: the new list (none allowed) and the control's.
+      nameHits: rows.reduce((sum, row) => sum + (row.nameHits?.length ?? 0), 0),
+      nameHitsToday: rows.reduce((sum, row) => sum + (row.control?.nameHits.length ?? 0), 0),
+      withForms: rows.filter((row) => Object.keys(row.forms ?? {}).length > 0).length,
       calls: calls.length, failedCalls: calls.filter((call) => call.status === "error").length,
       byTask: Object.fromEntries([...new Set(calls.map((call) => call.task))].map((task) => [task, calls.filter((call) => call.task === task).length])),
       models: [...new Set(calls.map((call) => `${call.provider}:${call.model}`))], usd: Number(usd.toFixed(4)), unpriced,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  computeMatchScore, cvHash, findTerm, hasTerm, labelWorth, languageVerdict, seniorityOf, visibleTexts,
+  computeMatchScore, cvHash, findTerm, formsOf, hasTerm, labelWorth, languageVerdict, seniorityOf, visibleTexts,
   type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type Seniority,
 } from "@resumora/shared";
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
@@ -27,9 +27,20 @@ export const ScoreLabelsSchema = z.object({
 });
 type ModelLabel = z.infer<typeof ScoreLabelsSchema>["labels"][number];
 
+/** The refs of the job's own keywords in the ad's order: `k:<term>` as first spelled, once each whatever their letter case, blanks left out. */
+function keywordRefs(job: Pick<JobExtraction, "keywords">): string[] {
+  const refs = new Map<string, string>();
+  for (const term of job.keywords ?? []) {
+    if (term.trim() && !refs.has(`k:${term}`.toLowerCase())) refs.set(`k:${term}`.toLowerCase(), `k:${term}`);
+  }
+  return [...refs.values()];
+}
+
 /**
  * What code decides on a CV (design 6.3) and what it leaves to the model. A keyword whose words stand on one of the
- * CV's visible texts is met (`findTerm`); a language requirement that names a language is read by the language rule.
+ * CV's visible texts is met (`findTerm`), under the term itself or under one of the other forms the job keeps for it
+ * (design 6.6): the label keeps the term's ref and quotes the form the CV writes. A language requirement that names a
+ * language is read by the language rule.
  * `refs` lists every label of the score in the ad's order: requirements (r0, r1, ...), then the job's own keywords,
  * once each whatever their letter case. `cv` is the recruiter view with its header stripped.
  */
@@ -45,17 +56,15 @@ export function splitByCode(cv: CvContent, job: JobExtraction): {
     if (rule) decided.set(ref, { ref, kind: "requirement", status: rule.status, evidence: rule.evidence, inferred: false, by: "rule" });
     else requirements.push({ ref, text, kind, category });
   });
-  const keywordRefs = new Map<string, string>();
-  for (const term of job.keywords ?? []) {
-    if (term.trim() && !keywordRefs.has(`k:${term}`.toLowerCase())) keywordRefs.set(`k:${term}`.toLowerCase(), `k:${term}`);
-  }
+  const ownKeywords = keywordRefs(job);
   const keywords: AskedKeyword[] = [];
-  for (const ref of keywordRefs.values()) {
-    const found = findTerm(texts, [ref.slice(2)]);
+  for (const ref of ownKeywords) {
+    const term = ref.slice(2);
+    const found = findTerm(texts, [term, ...formsOf(job, term)]);
     if (found) decided.set(ref, { ref, kind: "keyword", status: "met", evidence: found.quote, inferred: false, by: "text" });
-    else keywords.push({ ref, term: ref.slice(2) });
+    else keywords.push({ ref, term });
   }
-  return { decided, requirements, keywords, refs: [...job.requirements.map((_, index) => `r${index}`), ...keywordRefs.values()] };
+  return { decided, requirements, keywords, refs: [...job.requirements.map((_, index) => `r${index}`), ...ownKeywords] };
 }
 
 /**
@@ -119,6 +128,16 @@ export function usableScore(previous: MatchScore | null | undefined, job: JobExt
 /** A label's place in the ad: a requirement by its index, a keyword whatever its letter case. */
 const refKey = (ref: string) => (ref.startsWith("k:") ? ref.toLowerCase() : ref);
 const keywordKeys = (refs: readonly string[]) => refs.filter((ref) => ref.startsWith("k:")).map(refKey).sort().join("\n");
+
+/**
+ * True while a score speaks about the job as it is: match/2, read on the job's requirement lines as they are
+ * (`usableScore`), and labelling exactly the job's keywords, each once, letter case aside. False once the person
+ * edited a line or the keywords changed: the score is then worked out again. A score `scoreMatch` just made for a job
+ * always reads that job.
+ */
+export function readsJob(score: MatchScore, job: JobExtraction): boolean {
+  return usableScore(score, job) !== null && keywordKeys(score.labels.map(({ ref }) => ref)) === keywordKeys(keywordRefs(job));
+}
 
 /**
  * The model's label against the previous label of its ref, both as their pairs' verdicts count today (design 6.5). A
