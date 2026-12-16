@@ -1007,15 +1007,17 @@ Scope:
 - size: ~10 lines
 
 Rules (what `rowsSystemPrompt` says; its examples use no word of the trial pairs, of Cosmin's CV or of his job):
-- text: one question about one thing. A row with a "term" asks about that term and nothing else, named as written,
-  with nothing added from the line. A row without one asks about what its line wants; when the line lists several
-  things, about one of them only (the one a recruiter would most likely search a CV for; the first one named when
-  they are alike), never two things or two verbs joined with "and" or "or". No number of years, level, size,
-  employer or "in this role", also when the line states one.
+- The prompt says that several rows can share one line, each with its own term (Task 12).
+- text: one question about one thing. A row with a "term" asks about that term and nothing else, named as written;
+  its line may give the verb, never a second thing, a purpose or a place. A row without one asks about one thing
+  its line wants, the one its skill names; when the line lists several things, about one of them only (the one a
+  recruiter would most likely search a CV for, or the first one named when they are alike). No row joins two things
+  or two verbs with "and" or "or". No number of years, level, size, employer or "in this role", also when the line
+  states one.
 - skill: the name of the one thing text asks about: nothing broader, and nothing text leaves out.
-- answeredBy: only the very same tool or skill under another name or spelling. A related, similar, broader or
-  narrower one is not the same one: one product of the kind the row asks about, or a tool built on the row's
-  method, gets null.
+- answeredBy: only the very same tool or skill under another name, spelling or version. A related, similar, broader
+  or narrower one is not the same one: one product of the kind the row asks about, or a product built on the row's
+  tool or method, gets null.
 - Only text is written in the language of the questions: skill and name stay in the language of the job's line,
   and a "term" is never translated.
 - Unchanged: the start ("Did you", "Have you"), the 12 words, group, roleIds, hint, the certificate's row, the

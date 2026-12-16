@@ -50,7 +50,7 @@ export const PROMPT_FILES: PromptFile[] = [
   { path: "enrich/project-prompts.ts", version: 1, hash: "32bf29166f6b" },
   { path: "skill-name.ts", version: 1, hash: "a7b0d66d1fdc" },
   { path: "prompts/language.ts", version: 2, hash: "29c65aa7ceaa" },
-  { path: "tailor/question-prompts.ts", version: 2, hash: "00f5f36b0f40" },
+  { path: "tailor/question-prompts.ts", version: 3, hash: "0ff2df816f97" },
   { path: "tailor/tone-examples.ts", version: 1, hash: "c69718cc1881" },
   { path: "tailor/score-prompts.ts", version: 5, hash: "4769a0626731" },
   { path: "tailor/similar-prompts.ts", version: 1, hash: "f205ebc68dfc" },
