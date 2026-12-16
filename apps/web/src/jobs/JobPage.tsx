@@ -17,6 +17,7 @@ import { JobScoreHow } from "./JobScoreCard.tsx";
 import { TailorGate } from "./TailorGate.tsx";
 import { TailoredJobView } from "./TailoredJobView.tsx";
 import { fetchOpenRun } from "../tailor/open-run.ts";
+import { prepareQuestions } from "../tailor/tailor-api.ts";
 
 export function JobPage() {
   const userId = useAuth().session?.user.id ?? "anonymous";
@@ -86,6 +87,15 @@ function JobView({ id, userId }: { id: string; userId: string }) {
     rescored.current = true;
     void rescore();
   }, [score.data?.baseStale]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The questions of a tailoring are asked for ahead, so its first screen opens without a wait: for a ready job with a
+  // fresh Base score, no tailored CV and no open run in this browser. The key names what the rows are for (the CV text
+  // the score read and the job's version), so a change of either asks again. Nothing here shows or waits for the answer.
+  const scored = score.data?.base && !score.data.baseStale ? score.data.base.cvHash : undefined;
+  const ahead = query.data?.status === "ready" && scored && score.data?.tailoredCvId === null && openRun.data === null
+    ? `${scored}:${query.data.version}` : null;
+  useEffect(() => {
+    if (ahead) prepareQuestions(id, ahead).catch(() => {});
+  }, [id, ahead]);
   useEffect(() => {
     const timer = setTimeout(() => setPollStopped(true), Math.max(0, pollUntil - Date.now()));
     return () => clearTimeout(timer);

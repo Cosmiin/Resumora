@@ -6,7 +6,7 @@ import { emptyCv, type Answer, type MatchLabel, type MatchScore, type TailoredCv
 
 vi.mock("./tailor-api.ts", () => ({
   startTailoring: vi.fn(), getRun: vi.fn(), getScores: vi.fn(), askGaps: vi.fn(), sendAnswers: vi.fn(), prepareRun: vi.fn(), writeStep: vi.fn(), finishRun: vi.fn(),
-  getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(),
+  getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(), preparedQuestions: vi.fn(),
 }));
 vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(), scoreJob: vi.fn() }));
 vi.mock("../cv/enrich/useVoice.ts", () => ({ useVoice: vi.fn() }));

@@ -797,7 +797,8 @@ for it instead of asking twice.
 
 Scope:
 - files: `apps/web/src/tailor/tailor-api.ts`, `apps/web/src/jobs/JobPage.tsx`, `apps/web/src/tailor/TailorFlow.tsx`,
-  `apps/web/src/jobs/job-page.test.tsx`, `apps/web/src/tailor/three-screens.test.tsx`
+  `apps/web/src/jobs/job-page.test.tsx`, `apps/web/src/tailor/three-screens.test.tsx`,
+  `apps/web/src/tailor/lower-match.test.tsx`
 - new_files: `apps/web/src/tailor/tailor-api.test.ts`
 - deps: Task 8
 - size: ~60 lines plus tests
@@ -823,6 +824,25 @@ Acceptance tests:
   as it is.
 - `three-screens.test.tsx`: with a preparation still running, the questions are asked only after it ends; with one
   that failed, they are asked at once and the screen shows them (review focus 2); with none, as today.
+
+Rulings made while building (16 Dec):
+- `lower-match.test.tsx` is touched, outside the first scope: it stands in for the whole tailoring API by a list of
+  names, the flow now reads `preparedQuestions`, and a stand-in that does not name it fails every test of that file.
+  One name is added to its list; nothing else in the file changes.
+- `preparedQuestions` names the newest request made for the job. Another key takes the place of the one before (the
+  server keeps one set of rows a job), and a failed request is forgotten only while it is still the job's newest: an
+  older request that fails later leaves the newer one in place.
+- "No open run" is known only once the page has looked the remembered run up. Until then nothing is prepared; a
+  remembered run that is gone or done counts as none.
+- A run that asks no questions (it redoes only sections without roles) waits for no preparation.
+- In `job-page.test.tsx` the request made ahead is a plain function, not a spy: the test tool's spy takes the
+  failure of every promise it returns, so a page that left the failure untaken could not be told apart. The test of a
+  failing request also checks that no failure is left untaken.
+- Left as it is: the job's version rises on a change of the application status too, so that change asks again (the
+  server builds nothing again while the rows still stand). The app's language is no part of the key: after a change
+  of language on an open job page nothing new is prepared, and the run's first questions call builds the rows live
+  (review focus 2). After an edit the page keeps showing the Base score it had (as today); the request goes out
+  under the new version at once, and the server works the score out again before it prepares.
 
 Out of scope: any waiting state on the job page.
 

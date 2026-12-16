@@ -3,13 +3,19 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
-import { emptyCv, type Experience, type Job, type JobListPage, type JobScore, type MatchScore, type TailoredCv } from "@resumora/shared";
+import { emptyCv, type Experience, type Job, type JobListPage, type JobScore, type MatchScore, type TailoredCv, type TailorRun } from "@resumora/shared";
 
 const auth = vi.hoisted(() => ({ getSession: vi.fn(), onAuthStateChange: vi.fn(), signOut: vi.fn() }));
 vi.mock("../lib/supabase.ts", () => ({ supabase: { auth } }));
 vi.mock("./jobs-api.ts", () => ({ getJob: vi.fn(), getJobScore: vi.fn(), scoreJob: vi.fn(), recheckScore: vi.fn(), patchJob: vi.fn(), deleteJob: vi.fn(), listJobs: vi.fn(), createJob: vi.fn() }));
 vi.mock("../cv/cv-api.ts", () => ({ getCv: vi.fn() }));
-vi.mock("../tailor/tailor-api.ts", async (original) => ({ ...(await original<object>()), getRun: vi.fn() }));
+// The request made ahead gets a plain stand-in, not a spy: a spy takes the failure of every promise it returns, and the
+// page has to take that failure itself.
+const ahead = vi.hoisted(() => ({ calls: [] as [string, string][], answer: (): Promise<void> => Promise.resolve() }));
+vi.mock("../tailor/tailor-api.ts", async (original) => ({
+  ...(await original<object>()), getRun: vi.fn(),
+  prepareQuestions: (jobId: string, key: string) => { ahead.calls.push([jobId, key]); return ahead.answer(); },
+}));
 import { getRun } from "../tailor/tailor-api.ts";
 vi.mock("../tailor/tailored-api.ts", async (original) => ({ ...(await original<object>()), listTailored: vi.fn(), getTailored: vi.fn() }));
 vi.mock("../account/account-api.ts", async (original) => ({ ...(await original<object>()), getPreferences: vi.fn() }));
@@ -72,6 +78,8 @@ beforeEach(() => {
   auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
   vi.mocked(getJob).mockResolvedValue(job);
   vi.mocked(getJobScore).mockResolvedValue(scores());
+  ahead.calls = [];
+  ahead.answer = () => Promise.resolve();
   vi.mocked(patchJob).mockImplementation(async (_id, version, extracted, changes) => ({ ...job, extracted, ...changes, version: version + 1 }));
   vi.mocked(getCv).mockResolvedValue({ content: { ...emptyCv(), experience: [role] }, version: 1, updatedAt: job.updatedAt });
   vi.mocked(useRoleScores).mockReturnValue(roleScores(80));
@@ -154,6 +162,116 @@ describe("job page", () => {
     expect(scoreJob).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("Your match score isn't available yet.")).toBeNull();
     expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+  });
+
+  describe("the questions of a tailoring, asked ahead while the job's page is open", () => {
+    /** A Base score under today's rule carries the hash of the CV text it read. */
+    const hashed = (cvHash: string): MatchScore => ({ ...match, cvHash });
+    const openRun: TailorRun = { id: "run1", userId: "u1", jobId: "one", tailoredCvId: "cv1", kind: "tailor",
+      sections: ["experience", "skills", "summary", "achievements", "languages", "layout"], status: "waiting_user",
+      currentSection: "summary", questions: null, answers: null, proposals: null, errorCode: null, createdAt: job.createdAt, updatedAt: job.updatedAt };
+    /** Lets every request that was answered reach the page. */
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    afterEach(() => localStorage.clear());
+
+    it("asks once for a ready, untailored job with a fresh Base score, under the score's hash and the job's version", async () => {
+      // The request stays open: nothing on the page shows it or waits for it.
+      ahead.answer = () => new Promise<void>(() => {});
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: hashed("h1") }));
+      renderJob(); await ready();
+      await waitFor(() => expect(ahead.calls).toEqual([["one", "h1:1"]]));
+      expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tailor my CV" })).toBeEnabled();
+      // The page draws itself again for other reasons: nothing more is asked.
+      await userEvent.click(screen.getByRole("button", { name: "Remove this job" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await settle();
+      expect(ahead.calls).toHaveLength(1);
+    });
+
+    it("asks nothing while the Base score is stale and being worked out, then asks under the new score's hash", async () => {
+      let finish!: (value: JobScore) => void;
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: hashed("h1"), baseStale: true }));
+      vi.mocked(scoreJob).mockReturnValue(new Promise<JobScore>((resolve) => { finish = resolve; }));
+      renderJob(); await ready();
+      await waitFor(() => expect(scoreJob).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(ahead.calls).toEqual([]);
+      await act(async () => { finish(scores({ base: hashed("h2") })); });
+      await waitFor(() => expect(ahead.calls).toEqual([["one", "h2:1"]]));
+    });
+
+    it("asks once a missing Base score was worked out", async () => {
+      vi.mocked(scoreJob).mockResolvedValue(scores({ base: hashed("h1") }));
+      renderJob(); await ready();
+      await screen.findByText("Your match score isn't available yet.");
+      await settle();
+      expect(ahead.calls).toEqual([]);
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(ahead.calls).toEqual([["one", "h1:1"]]));
+    });
+
+    it.each([
+      ["has no Base score yet", scores()],
+      ["has a Base score that carries no hash", scores({ base: match })],
+      ["already has a tailored CV", scores({ base: hashed("h1"), tailoredCvId: "cv1" })],
+    ])("asks nothing for a job that %s", async (_name, answer) => {
+      vi.mocked(getJobScore).mockResolvedValue(answer);
+      renderJob(); await ready();
+      await screen.findByRole("button", { name: "Tailor my CV" });
+      await settle();
+      expect(ahead.calls).toEqual([]);
+    });
+
+    it("asks nothing while this browser has an open run for the job, also before that is known", async () => {
+      let found!: (run: TailorRun) => void;
+      localStorage.setItem("resumora.tailorRun.one", "run1");
+      vi.mocked(getRun).mockReturnValue(new Promise<TailorRun>((resolve) => { found = resolve; }));
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: hashed("h1") }));
+      renderJob(); await ready();
+      await settle();
+      expect(ahead.calls).toEqual([]);
+      await act(async () => { found(openRun); });
+      await screen.findByRole("link", { name: "Continue tailoring" });
+      await settle();
+      expect(ahead.calls).toEqual([]);
+    });
+
+    it("asks once a remembered run turns out to be gone", async () => {
+      localStorage.setItem("resumora.tailorRun.one", "gone");
+      vi.mocked(getRun).mockRejectedValue(new ApiClientError(404, "not_found", "Gone"));
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: hashed("h1") }));
+      renderJob(); await ready();
+      await waitFor(() => expect(ahead.calls).toEqual([["one", "h1:1"]]));
+    });
+
+    it("leaves the page as it is when the request fails, and takes the failure itself", async () => {
+      const untaken = vi.fn();
+      process.on("unhandledRejection", untaken);
+      try {
+        ahead.answer = () => Promise.reject(new ApiClientError(502, "ai_failed", "The AI service failed."));
+        vi.mocked(getJobScore).mockResolvedValue(scores({ base: hashed("h1") }));
+        renderJob(); await ready();
+        await waitFor(() => expect(ahead.calls).toHaveLength(1));
+        await settle();
+        await settle();
+        expect(untaken).not.toHaveBeenCalled();
+      } finally {
+        process.off("unhandledRejection", untaken);
+      }
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tailor my CV" })).toBeEnabled();
+    });
+
+    it("asks again once the job was changed: the key carries the job's version", async () => {
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: hashed("h1") }));
+      renderJob(); await ready();
+      await waitFor(() => expect(ahead.calls).toEqual([["one", "h1:1"]]));
+      await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(ahead.calls).toEqual([["one", "h1:1"], ["one", "h1:2"]]));
+    });
   });
 
   describe("a Score 1 read under the old rule, or on a CV that changed since", () => {

@@ -80,6 +80,29 @@ export function prepareRun(id: string): Promise<z.infer<typeof PrepareSchema>> {
   return pending;
 }
 
+const prepared = new Map<string, { key: string; request: Promise<void> }>();
+/**
+ * A job's questions, asked for ahead of a tailoring (the job's page does, while it is open): the server works the rows
+ * out and keeps them, so the questions screen opens without a wait. One request per job and key: the key names what the
+ * rows are for, and the server keeps one set a job, so another key asks again and takes the place of the one before.
+ * A failed one is forgotten, so asking again tries again.
+ */
+export function prepareQuestions(jobId: string, key: string): Promise<void> {
+  const last = prepared.get(jobId);
+  if (last?.key === key) return last.request;
+  const request = apiFetch(`/v1/jobs/${encodeURIComponent(jobId)}/questions`, { method: "POST", json: {}, schema: z.object({ ok: z.literal(true) }) })
+    .then(() => undefined);
+  const entry = { key, request };
+  prepared.set(jobId, entry);
+  // Only its own entry: a newer request for the job stays.
+  request.catch(() => { if (prepared.get(jobId) === entry) prepared.delete(jobId); });
+  return request;
+}
+/** The request made for the job's questions, if any: a tailoring waits for one that is still running. */
+export function preparedQuestions(jobId: string): Promise<void> | undefined {
+  return prepared.get(jobId)?.request;
+}
+
 /** Makes one step and writes it straight into the tailored CV: any step of the run, several at the same time. */
 export function writeStep(id: string, section: TailorSection, roleId?: string): Promise<{ changed: number; removed: number }> {
   return apiFetch(`${run(id)}/steps/write`, {
