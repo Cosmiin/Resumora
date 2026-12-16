@@ -1,14 +1,18 @@
 import { z } from "zod";
 import {
-  findScored, isLightTailorSection, isOtherOption, isRoleSection, MAX_TEXT, NoteSchema, newId, notePeriod, scoredItems, stepItems,
-  type Answer, type CvContent, type Experience, type JobExtraction, type Locale, type MatchLabel, type Note, type TailorQuestion as Question, type TailorRun, type TailorSection,
+  findScored, hasTerm, isLightTailorSection, isOtherOption, isRoleSection, languageName, LEVELS, MAX_TEXT, NoteSchema, newId, notePeriod, scoredItems, stepItems,
+  type Answer, type CvContent, type Experience, type JobExtraction, type Locale, type MatchLabel, type MatchScore, type Note, type TailorQuestion as Question,
+  type TailorRun, type TailorSection,
 } from "@resumora/shared";
 import { callModel, type ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
 import { withWhy } from "./ad-line.ts";
-import { bankRowsOf, loadBank } from "./answer-bank.ts";
+import { bankRowsOf, certificateKey, loadBank, skillKey, type BankRow } from "./answer-bank.ts";
 import { ApiError } from "../errors.ts";
-import { acrossSystemPrompt, acrossUserMessage, gapSystemPrompt, gapUserMessage, questionSystemPrompt, questionUserMessage } from "./question-prompts.ts";
+import {
+  acrossSystemPrompt, acrossUserMessage, questionSystemPrompt, questionUserMessage, rowsSystemPrompt, rowsUserMessage,
+} from "./question-prompts.ts";
+import { enrichedRoles, keptUse, knownUse, pickRows, refKey, rowCandidates, type RowDraft } from "./question-rows.ts";
 import { acrossNote, currentRole } from "./section-pass.ts";
 import type { TailorRepo } from "./repo.ts";
 import { steeringText } from "./steering.ts";
@@ -199,22 +203,124 @@ export async function askAcross(
   return fresh;
 }
 
-/** Every gap is asked on one screen, before anything is written. */
-export const MAX_GAP_QUESTIONS = 12;
-const ModelGapQuestionsSchema = z.object({
-  questions: z.array(z.object({
-    text: z.string(), skill: z.string(), reason: z.string(), gap: z.string(),
+/** The wording call's reply: one row for each row it was sent, under the id the row came with. */
+const ModelRowsSchema = z.object({
+  rows: z.array(z.object({
+    row: z.string(), text: z.string().nullable(), skill: z.string().max(80).nullable(), group: z.enum(["technical", "professional"]).nullable(),
     /** The roles whose own lines hint at it, and the words that do. */
     roleIds: z.array(z.string()), hint: z.string().nullable(),
+    /** The kept answer, by its name, that is about this very tool or skill. */
+    answeredBy: z.string().nullable(),
+    /** A certificate's row: the certificate's own name, as the ad's line writes it. */
+    name: z.string().max(120).nullable(),
   })),
 });
+const ROWS_FAILED = "Couldn't tailor experience. Try again.";
+/** A row with its wording: what it asks, the name its answer goes by, and the roles whose own lines hint at it. */
+type WordedRow = RowDraft & { text: string; skill: string; group?: "technical" | "professional"; suggestedRoleIds?: string[]; hint?: string };
 
 /**
- * One question for every thing the job wants and the CV does not show (or only hints at), all asked on one screen
- * before anything is written. Each is answered like an all-roles question (tick the roles, something similar, or
- * neither), so the answers are saved the same way and no later step asks again. A question may come with the roles
- * whose own lines hint at it and the words that do: kept only when those words really stand in that role.
- * Asked once per run: afterwards the stored questions come back.
+ * The rows asked before a tailoring (design 6.7 and 6.8). Code decides them (question-rows.ts): which rows there are,
+ * their order, the 20 new ones, and whose answer is already known. One model call then writes the wording of the new
+ * tick-the-roles and certificate rows; a language's row needs none, and with nothing to word no call is made. The new
+ * rows come first, the most points first; the rows whose answer is known come after them, filled in.
+ *
+ * `fallen`: the second round, after a match that ended lower. Then only those labels are asked about, each row is
+ * worth what its labels would bring back (the Base score with them in place of its own), is marked `supplement`, and
+ * no known row is shown. `asked`: the labels a row of the run already stands for.
+ *
+ * What the reply may change: a row's wording, the name of a row without a keyword, where that name goes on a CV, the
+ * roles that hint at it (kept only with words that stand in one of their own lines), the kept answer it is the same
+ * tool as (only a name that was sent), and a certificate's name (only one that stands in the ad's line). A
+ * requirement's tick-the-roles row has to come back with its text and a name, as a requirement's label has to come back
+ * from the scorer: without them the call fails and nothing is asked. A keyword's row is asked under its own term then.
+ */
+export async function buildRows(
+  deps: { model: ModelDeps; tailor: TailorRepo },
+  input: { userId: string; job: JobExtraction; cv: CvContent; base: MatchScore; fallen?: readonly MatchLabel[]; language: Locale;
+    adText?: string | null; asked?: ReadonlySet<string> },
+): Promise<Question[]> {
+  const cv = stripHeader(input.cv).cv;
+  if (cv.experience.length === 0) return [];
+  const bank = await loadBank(deps.tailor);
+  const fallen = input.fallen && new Map(input.fallen.map((label) => [refKey(label.ref), label]));
+  const score = fallen ? { ...input.base, labels: input.base.labels.map((label) => fallen.get(refKey(label.ref)) ?? label) } : input.base;
+  const candidates = rowCandidates({ score, labels: input.fallen ?? input.base.labels, job: input.job, cv, bank, ...(input.asked ? { asked: input.asked } : {}) });
+  const picked = pickRows(candidates);
+  // A language's row is built without the model: every other new row goes to it, under an id of its own.
+  const sent = picked.fresh.filter((row) => row.kind !== "level").map((row, index) => ({ ...row, row: `q${index + 1}` }));
+  // The kept answers the model may say a row repeats, by their names: the newest answer of a name.
+  const names = new Map<string, BankRow>();
+  for (const kept of bank) if (kept.kind === "use" && !names.has(kept.name)) names.set(kept.name, kept);
+
+  const replies = new Map<string, z.infer<typeof ModelRowsSchema>["rows"][number]>();
+  if (sent.length > 0) {
+    let reply: z.infer<typeof ModelRowsSchema>;
+    try {
+      reply = await callModel(deps.model, {
+        userId: input.userId, task: "tailor_questions", tier: "cheap", schema: ModelRowsSchema, system: rowsSystemPrompt,
+        user: rowsUserMessage({ cv, job: input.job, rows: sent, known: [...names.keys()], questionLanguage: input.language }),
+        maxOutputTokens: 6000,
+      });
+    } catch {
+      throw new ApiError(502, "ai_failed", ROWS_FAILED);
+    }
+    // The first reply row of an id is the one read; a row under an id that was not sent is never looked up.
+    for (const one of reply.rows) if (!replies.has(one.row)) replies.set(one.row, one);
+  }
+
+  const lines = new Map(cv.experience.map((role) => [role.id, role.bullets.map((bullet) => bullet.text)]));
+  const worded = (row: RowDraft & { row?: string }): WordedRow | null => {
+    const { row: id, ...draft } = row;
+    const reply = id ? replies.get(id) : undefined;
+    if (draft.kind === "level") {
+      // Its language, named in the language of the questions: the rows' own rule gives every level row one.
+      const name = languageName(draft.language!, input.language) ?? draft.language!;
+      return { ...draft, text: name, skill: name };
+    }
+    if (draft.kind === "holds") {
+      // The certificate is named in the ad's own words: by the reply only when the line holds that name, else by the row's keyword.
+      const said = reply?.name?.trim() ?? "";
+      const name = said && draft.requirement && hasTerm(draft.requirement.text, said) ? said : draft.term ?? "";
+      if (!name) return null;
+      const bankKey = certificateKey(name);
+      const kept = bank.find((one) => one.key === bankKey && one.kind === "holds");
+      return { ...draft, text: name, skill: name, bankKey, ...(kept ? { known: { from: "bank" as const, value: kept.answer === "no" ? "No" : "Yes" } } : {}) };
+    }
+    // A row that was not sent is known by its keyword already, and is shown under it.
+    const text = reply?.text?.trim().slice(0, MAX_TEXT) || (id && draft.requirement ? "" : draft.term ?? "");
+    const skill = draft.term ?? reply?.skill?.trim() ?? "";
+    if (!text || !skill) throw new ApiError(502, "ai_failed", ROWS_FAILED);
+    // A suggestion stands only on the role's own words: a hint that is not in a suggested role goes, with that role.
+    const hint = reply?.hint?.trim().slice(0, MAX_TEXT) ?? "";
+    const suggested = hint ? [...new Set(reply?.roleIds ?? [])].filter((roleId) => lines.get(roleId)?.some((line) => line.includes(hint))) : [];
+    const ready: WordedRow = { ...draft, text, skill, ...(reply?.group ? { group: reply.group } : {}),
+      ...(suggested.length > 0 ? { suggestedRoleIds: suggested, hint } : {}) };
+    // Known before the wording, by its keyword: it stays as the rows' own rule found it.
+    if (draft.known) return ready;
+    // Still new once it is worded: the kept answer the reply names, else the kept answer about the row's own name,
+    // else the enrichment under that name.
+    const kept = names.get(reply?.answeredBy?.trim() ?? "") ?? keptUse(bank, skill);
+    const roleIds = enrichedRoles(cv, [skill]);
+    const known = (kept && knownUse(bank, kept.key, cv)) ?? (roleIds.length > 0 ? { from: "enrich" as const, value: "Yes", roleIds } : undefined);
+    return { ...ready, bankKey: kept?.key ?? skillKey(skill), ...(known ? { known } : {}) };
+  };
+  // A row that turned out known moves to the known ones, by the same order; its place among the new ones is not
+  // refilled. After a lower match no known row is shown.
+  const shown = pickRows([...sent, ...picked.fresh.filter((row) => row.kind === "level"), ...picked.known].flatMap((row) => worded(row) ?? []));
+  return [...shown.fresh, ...(fallen ? [] : shown.known)].map((row): Question => withWhy({
+    id: newId(), section: "experience", roleId: null, text: row.text, kind: row.kind, options: row.kind === "level" ? [...LEVELS] : [],
+    reason: row.requirement?.text ?? row.term ?? row.skill, gap: row.gaps[0]!, gaps: row.gaps, scope: "all", skill: row.skill,
+    ...(row.language ? { language: row.language } : {}), ...(row.bankKey ? { bankKey: row.bankKey } : {}), ...(row.group ? { group: row.group } : {}),
+    ...(row.suggestedRoleIds ? { suggestedRoleIds: row.suggestedRoleIds, hint: row.hint } : {}),
+    ...(row.known ? { known: true, from: row.known.from, prefill: { value: row.known.value, ...(row.known.roleIds ? { roleIds: row.known.roleIds } : {}) } } : {}),
+    ...(fallen ? { supplement: true } : {}),
+  }, input.job, input.adText));
+}
+
+/**
+ * The rows of a run's questions screen (`buildRows`), asked once per run: afterwards the stored rows come back. Each is
+ * answered for all roles, so the answers are saved the same way and no later step asks again.
  *
  * `supplement`: the tailored CV's labels that count for less than the Base CV's did (the match ended lower). Then
  * only those are asked about, each marked as supplementary, whatever was asked before; and only once: a run that
@@ -233,42 +339,14 @@ export async function askGaps(
     // Questions stored before each said why it is asked get that now, on the way out.
     if (stored.length > 0) return stored.map((question) => (question.need ? question : withWhy(question, input.job, input.adText)));
   }
-  const cv = stripHeader(input.cv).cv;
-  if (cv.experience.length === 0) return [];
-  const labels = input.supplement ?? (await deps.tailor.getScore(input.run.jobId, "base"))?.labels;
-  if (!labels) return [];
-  const answered = new Set(asked.filter((question) => question.kind !== "flag" && question.gap).map((question) => question.gap));
-  const gaps = labels.filter((label) => (input.supplement || label.status !== "met" || label.inferred) && !answered.has(label.ref)
-    && (label.kind === "keyword" || ACROSS_CATEGORIES.has(input.job.requirements[Number(label.ref.slice(1))]?.category ?? "")));
-  if (gaps.length === 0) return [];
-  const gapRefs = new Set(gaps.map((label) => label.ref));
-  let reply: z.infer<typeof ModelGapQuestionsSchema>;
-  try {
-    reply = await callModel(deps.model, {
-      userId: input.userId, task: "tailor_questions", tier: "cheap", schema: ModelGapQuestionsSchema,
-      system: gapSystemPrompt,
-      user: gapUserMessage({ cv, job: input.job, gaps, answered: answeredForJob(input.cv, input.run, null), max: MAX_GAP_QUESTIONS,
-        questionLanguage: input.questionLanguage }),
-      maxOutputTokens: 4000,
-    });
-  } catch {
-    throw new ApiError(502, "ai_failed", "Couldn't tailor experience. Try again.");
-  }
-  const lines = new Map(cv.experience.map((role) => [role.id, role.bullets.map((bullet) => bullet.text)]));
-  const fresh: Question[] = [];
-  const seen = new Set<string>();
-  for (const question of reply.questions) {
-    const text = question.text.trim().slice(0, MAX_TEXT);
-    const skill = question.skill.trim().slice(0, MAX_TEXT);
-    if (!text || !skill || !gapRefs.has(question.gap) || seen.has(question.gap) || fresh.length >= MAX_GAP_QUESTIONS) continue;
-    seen.add(question.gap);
-    // A suggestion stands only on the role's own words: a hint that is not in a suggested role goes, with that role.
-    const hint = question.hint?.trim().slice(0, MAX_TEXT) ?? "";
-    const suggested = hint ? [...new Set(question.roleIds)].filter((id) => lines.get(id)?.some((line) => line.includes(hint))) : [];
-    fresh.push(withWhy({ id: newId(), section: "experience", roleId: null, text, kind: "skill", options: [], reason: question.reason, gap: question.gap,
-      scope: "all", skill, ...(suggested.length > 0 ? { suggestedRoleIds: suggested, hint } : {}),
-      ...(input.supplement ? { supplement: true } : {}) }, input.job, input.adText));
-  }
+  const base = await deps.tailor.getScore(input.run.jobId, "base");
+  if (!base) return [];
+  // Nothing is asked twice in a run: a label that a row of the run already stands for is left out.
+  const refs = new Set(asked.filter((question) => question.kind !== "flag").flatMap((question) => question.gaps ?? (question.gap ? [question.gap] : [])));
+  const fresh = await buildRows(deps, {
+    userId: input.userId, job: input.job, cv: input.cv, base, language: input.questionLanguage ?? input.cv.locale, adText: input.adText, asked: refs,
+    ...(input.supplement ? { fallen: input.supplement } : {}),
+  });
   if (fresh.length > 0) await deps.tailor.updateRun(input.run.id, { questions: [...asked, ...fresh] });
   return fresh;
 }

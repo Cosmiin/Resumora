@@ -456,7 +456,9 @@ order and the known rows after them, for the first round and for the second one 
 Scope:
 - files: `apps/api/src/tailor/question-prompts.ts`, `apps/api/src/tailor/questions.ts`,
   `apps/api/src/tailor/routes.ts`, `apps/api/src/prompts/registry.ts`, `apps/api/test/tailor-questions.test.ts`,
-  `apps/api/test/skill-name.test.ts`
+  `apps/api/test/skill-name.test.ts`, `apps/api/src/tailor/question-rows.ts`,
+  `apps/api/test/question-rows.test.ts`, `apps/api/test/tailor-score-guard.test.ts` (the last three by the first
+  ruling below)
 - new_files: none
 - deps: Tasks 1, 4, 5
 - size: ~240 lines plus tests
@@ -527,6 +529,36 @@ Acceptance tests (`tailor-questions.test.ts`, a stand-in model):
 - The supplement asks only about fallen labels not asked before, shows no known row, and is asked once.
 - The message sent to the model holds no name, email, phone or photo of the CV's header.
 - `skill-name.test.ts` and the "Did you / Have you" check read `rowsSystemPrompt`.
+
+Rulings made while building (16 Dec):
+- Three files outside this task's first list are changed. `apps/api/test/tailor-score-guard.test.ts`: its supplement
+  test pinned the old reply (`questions`, `gaps`) and now reads the new one. `apps/api/src/tailor/question-rows.ts`:
+  `pickRows` keeps the type of the rows it is given, `refKey` is exported, and `keptUse` is new (next ruling), with
+  its tests in `apps/api/test/question-rows.test.ts`. `routes.ts` needed no change.
+- A kept answer is found by its name too (`keptUse`): under the name's own key, else the use row that carries the
+  name. An answer kept under another name's key (`answeredBy`) carries the name it was last sent under, so at the next
+  job that asks under that name its key alone would not find it, and the question would be asked again unless the
+  model repeated itself. `rowCandidates` uses it for a row with a keyword, `buildRows` for a name worded only now.
+- A valid `answeredBy` gives the row that kept answer's key also when nothing is known through it (a kept yes whose
+  roles have all left the CV): the row is new, and its answer will replace that kept one. Of two kept answers that
+  carry the name given, the newest is taken.
+- A row still new after the wording is looked up in one way, with or without a keyword: the kept answer the reply
+  names, else the kept answer about its name, else the enrichment under that name. For a row with a keyword the last
+  two were already tried before the wording, so only `answeredBy` can change it, as the Rules say. A kept answer
+  comes before the enrichment here too.
+- In the second round the known rows are dropped after the wording, not before the pick: a known row never counts
+  among the 20, so the rows asked are the same, and a row found known only once it is worded is dropped as well.
+- The rows sent are numbered `q1`, `q2`… in their order. A reply row under an id that was not sent needs no check:
+  only the ids sent are looked up. Of two reply rows under one id the first is read.
+- A known row that was never worded (known by its keyword) has that keyword as its `text`, and no `group`.
+- `reason` is the requirement's line, else the row's keyword: for a language asked through a keyword, the keyword as
+  the job spells it.
+- The message no longer carries `max` or `answered`: code chooses the rows, and what was answered is the bank's.
+- The prompt has one sentence the Rules do not name: a row without a keyword always gets a `skill`, also when its
+  line is about a way of working ("Teamwork", "Time management"). `skillNameRule` says a personal trait is never a
+  skill, and without that sentence such a line could come back without a name and fail the call at every try.
+- `tailor_questions` in `registry.ts`: its purpose and checks now describe both of its prompts (the rows' wording,
+  and the questions of one role or section).
 
 Out of scope: drafts (Task 8); the screen (Task 9); the trial (Task 11).
 

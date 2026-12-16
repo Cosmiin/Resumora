@@ -39,8 +39,18 @@ export type RowDraft = {
 };
 
 /** A label's name as the score compares them: a keyword whatever its letter case. */
-const refKey = (ref: string) => (ref.startsWith("k:") ? ref.toLowerCase() : ref);
+export const refKey = (ref: string) => (ref.startsWith("k:") ? ref.toLowerCase() : ref);
 const termKey = (term: string) => term.trim().toLowerCase();
+
+/**
+ * The kept answer about a tool or skill called `name`: the one under the name's own key, else the one that carries
+ * the name. An answer the wording call found to be the same tool under another name is kept under that other name's
+ * key, and carries the name it was last asked under: its key alone would not find it again.
+ */
+export function keptUse(bank: readonly BankRow[], name: string): BankRow | undefined {
+  const key = skillKey(name);
+  return bank.find((row) => row.kind === "use" && row.key === key) ?? bank.find((row) => row.kind === "use" && skillKey(row.name) === key);
+}
 
 /**
  * What the person's kept answers say about a tool or skill: "No" for a kept no, "Yes" with the kept roles that are
@@ -87,9 +97,9 @@ type Open = { kind: RowDraft["kind"]; lines: Line[]; keywords: Keyword[]; langua
  * on the CV or not) standing in that line, under its term or one of its forms: the first such line. Then the two say
  * the same thing, and a line that lists several tools keeps its own row beside theirs.
  *
- * Known before the wording: a level row by its language's key, a row with a keyword by that keyword's key (the kept
- * answer first, then the enrichment). A requirement's row without a keyword and a certificate's row are decided once
- * they are worded.
+ * Known before the wording: a level row by its language's key, a row with a keyword by the kept answer about that
+ * keyword (`keptUse`), then by the enrichment. A requirement's row without a keyword and a certificate's row are
+ * decided once they are worded.
  */
 export function rowCandidates(input: {
   score: MatchScore; labels: readonly MatchLabel[]; job: JobExtraction; cv: CvContent; bank: readonly BankRow[]; asked?: ReadonlySet<string>;
@@ -161,8 +171,9 @@ export function rowCandidates(input: {
       const kept = bank.find((one) => one.key === bankKey && one.kind === "level" && one.answer !== "yes");
       return { ...draft, bankKey, ...(kept ? { known: { from: "bank" as const, value: kept.answer === "no" ? "No" : kept.answer } } : {}) };
     }
-    const bankKey = row.kind === "skill" && term ? skillKey(term) : "";
-    if (!bankKey || !term) return draft;
+    if (row.kind !== "skill" || !term) return draft;
+    const bankKey = keptUse(bank, term)?.key ?? skillKey(term);
+    if (!bankKey) return draft;
     const roleIds = enrichedRoles(cv, formsFor(term));
     const known = knownUse(bank, bankKey, cv) ?? (roleIds.length > 0 ? { from: "enrich" as const, value: "Yes", roleIds } : undefined);
     return { ...draft, bankKey, ...(known ? { known } : {}) };
@@ -173,7 +184,7 @@ export function rowCandidates(input: {
  * The rows as they are shown: the new ones (no known answer) and the known ones, each with the most points first, then
  * the must-haves, then the ad's order. The new ones are cut to `max`; the known ones never are.
  */
-export function pickRows(rows: readonly RowDraft[], max = MAX_NEW_ROWS): { fresh: RowDraft[]; known: RowDraft[] } {
+export function pickRows<Row extends RowDraft>(rows: readonly Row[], max = MAX_NEW_ROWS): { fresh: Row[]; known: Row[] } {
   const ordered = [...rows].sort((a, b) => b.points - a.points || Number(b.must) - Number(a.must) || a.place - b.place);
   return { fresh: ordered.filter((row) => !row.known).slice(0, max), known: ordered.filter((row) => row.known) };
 }

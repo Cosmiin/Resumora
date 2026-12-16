@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sameSkill, skillNameRule } from "../src/skill-name.ts";
 import { skillsSystemPrompt } from "../src/enrich/skills-prompts.ts";
 import { sectionSystemPrompt } from "../src/tailor/section-prompts.ts";
-import { acrossSystemPrompt, gapSystemPrompt } from "../src/tailor/question-prompts.ts";
+import { acrossSystemPrompt, rowsSystemPrompt } from "../src/tailor/question-prompts.ts";
 
 describe("sameSkill", () => {
   it("ignores case, accents, spaces and hyphens", () => {
@@ -23,7 +23,7 @@ describe("the skill-name rule", () => {
   });
 
   it("tailoring names skills in the job ad's language, Enrich in the CV's", () => {
-    for (const prompt of [sectionSystemPrompt("skills"), gapSystemPrompt, acrossSystemPrompt]) {
+    for (const prompt of [sectionSystemPrompt("skills"), rowsSystemPrompt, acrossSystemPrompt]) {
       expect(prompt).toContain(skillNameRule("in the job ad's language"));
     }
     expect(skillsSystemPrompt("en")).toContain(skillNameRule("in the CV's language"));

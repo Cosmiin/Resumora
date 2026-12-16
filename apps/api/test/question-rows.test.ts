@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeMatchScore, emptyCv, type CvContent, type Experience, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
 import type { BankRow } from "../src/tailor/answer-bank.ts";
-import { enrichedRoles, knownUse, MAX_NEW_ROWS, pickRows, rowCandidates, type RowDraft } from "../src/tailor/question-rows.ts";
+import { enrichedRoles, keptUse, knownUse, MAX_NEW_ROWS, pickRows, rowCandidates, type RowDraft } from "../src/tailor/question-rows.ts";
 
 type Requirement = JobExtraction["requirements"][number];
 const line = (text: string, kind: Requirement["kind"] = "nice", category: Requirement["category"] = "skill"): Requirement => ({ text, kind, category });
@@ -274,6 +274,20 @@ describe("a kept answer about a tool or skill", () => {
     expect(knownUse([kept("tableau", { kind: "holds" })], "tableau", cv)).toBeUndefined();
     expect(knownUse([kept("tableau", { kind: "holds", answer: "no", roleIds: [] })], "tableau", cv)).toBeUndefined();
   });
+
+  it("is found under the name's own key, else by the name it carries: an answer kept under another name's key", () => {
+    // Kept for "Adobe Photoshop", then asked and sent again as "Photoshop": the older key, the newer name.
+    const renamed = kept("adobephotoshop", { name: "Photoshop" });
+    expect(keptUse([kept("looker"), renamed], "Adobe Photoshop")).toBe(renamed);
+    expect(keptUse([kept("looker"), renamed], "photo-shop")).toBe(renamed);
+    // The name's own key comes first, wherever the two stand.
+    const own = kept("photoshop");
+    expect(keptUse([renamed, own], "Photoshop")).toBe(own);
+    expect(keptUse([renamed], "Lightroom")).toBeUndefined();
+    expect(keptUse([], "Photoshop")).toBeUndefined();
+    // Only an answer about a tool or skill: a certificate or a language of that name is another thing.
+    expect(keptUse([kept("photoshop", { kind: "holds" }), kept("lang:photoshop", { kind: "level", name: "Photoshop", answer: "B2" })], "Photoshop")).toBeUndefined();
+  });
 });
 
 describe("the roles the enrichment already names a tool or skill in", () => {
@@ -314,6 +328,15 @@ describe("what is already known when the rows are built", () => {
     expect(first({ bank: [kept("tableau", { roleIds: ["role-b", "gone"] })] }).known).toEqual({ from: "bank", value: "Yes", roleIds: ["role-b"] });
     const again = first({ bank: [kept("tableau", { roleIds: ["gone", "gone-too"] })] });
     expect([again.bankKey, again.known]).toEqual(["tableau", undefined]);
+  });
+
+  it("an answer kept under another name's key, carrying the keyword as its name, makes the row known under that key", () => {
+    const photo = jobWith([], ["Photoshop"]);
+    expect(first({ bank: [kept("adobephotoshop", { name: "Photoshop", roleIds: ["role-b"] })] }, photo))
+      .toMatchObject({ bankKey: "adobephotoshop", known: { from: "bank", value: "Yes", roleIds: ["role-b"] } });
+    // With every kept role gone the row is new, still under that answer's key.
+    const again = first({ bank: [kept("adobephotoshop", { name: "Photoshop", roleIds: ["gone"] })] }, photo);
+    expect([again.bankKey, again.known]).toEqual(["adobephotoshop", undefined]);
   });
 
   it("a kept answer is found however the keyword is spelled: letter case, spaces and hyphens aside", () => {
