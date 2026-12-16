@@ -86,3 +86,21 @@ Rulings:
   from the memory store. Later tasks compare moments with `Date.parse`, never as text.
 - Noted for Task 4: the model's `skill` can be longer than the table's 200 letters, so `bankRowsOf` leaves out a row
   that does not fit (`bankRowFits`): one odd row never fails the save of the others.
+
+## Task 4: The answer bank's rules: keys, what an answer keeps, the first import, saving on send — done
+session: project thread · builder: claude
+commit: 1d4d29f8 (base 6245d822) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Rulings, also written into the plan's Task 4 section:
+- The key of a tool or skill is `skillKey`, not `useKey`: the project's lint reads every function whose name starts
+  with `use` as a React hook, in the API too. The plan's Tasks 4 to 6 now say `skillKey`, and the briefs were cut
+  again from the plan.
+- `bankKeyOf` is null for every row that is not asked for all roles, whatever else it carries.
+- `bankRowsOf` leaves out a row with nothing to name it (no `skill`; a level row without its `language`) and a row
+  the table would refuse (a key or a name over 200 letters), so the other rows are still kept. The roles of a yes are
+  kept once each.
+- `saveAnswers` calls `loadBank` before it keeps its first row, and only when the request keeps something: an empty
+  bank takes in the earlier runs' answers first. Without that, a person who sends answers before any rows are built (a
+  run that was open at the deploy) would never get them, because the bank is no longer empty afterwards. Its test is in
+  `tailor-questions.test.ts`, with one more that a request which keeps nothing looks at no earlier run.
+- One more route test than the brief lists: a level row and a certificate row answered "Yes" with roles (a tab opened
+  before the deploy) keep nothing and note nothing (review focus 1).
