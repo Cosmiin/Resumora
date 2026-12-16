@@ -129,3 +129,30 @@ open: none. Rulings, also written into the plan's Task 5 section:
 - Beside the 34 tests: 29 deliberate mistakes were put into `question-rows.ts` one at a time (a script outside the
   repository), and the test file caught every one. Three tests were sharpened on the way, and a sort that changed
   nothing was removed.
+
+## Task 6: The wording call, and the run's questions built from the rows — done
+session: project thread · builder: claude
+commit: 1151b2a8 (base 40e2e9d6) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: one point for the trial (Task 11): a requirement's tick-the-roles row that comes back without its text or a name
+fails the call (502, "Try again"), as the plan says. The prompt asks for a name "whatever its line is about", because
+`skillNameRule` says a personal trait is never a skill; the trial's bar "no run loses a requirement's row" measures
+whether that holds. Rulings, also written into the plan's Task 6 section:
+- Three files outside the task's first list are changed: `tailor-score-guard.test.ts` (its supplement test pinned the
+  old reply), `question-rows.ts` (`pickRows` keeps its rows' type, `refKey` is exported, `keptUse` is new) and
+  `question-rows.test.ts`. `routes.ts` needed no change.
+- A kept answer is found by its name too (`keptUse`): an answer kept under another name's key (`answeredBy`) carries
+  the name it was last sent under, so its key alone would not find it at the next job, and the question would be asked
+  again unless the model repeated itself. Used before the wording for a row with a keyword, after it for a name
+  worded only now.
+- A valid `answeredBy` gives the row that kept answer's key also when nothing is known through it (a kept yes whose
+  roles have all left). Of two kept answers that carry the name given, the newest is taken.
+- In the second round the known rows are dropped after the wording, not before the pick: the rows asked are the same,
+  and a row found known only once it is worded is dropped as well.
+- A known row that was never worded has its keyword as its `text` and no `group`. `reason` is the requirement's
+  line, else the row's keyword.
+- The message no longer carries `max` or `answered`: code chooses the rows, and what was answered is the bank's.
+- `tailor_questions` in `registry.ts`: the prompt file is at version 2, and the entry's purpose and checks describe
+  both of its prompts.
+- Beside the tests (135 in the task's five files): 69 deliberate mistakes were put into `questions.ts`,
+  `question-prompts.ts` and `question-rows.ts` one at a time (a script outside the repository), and the tests
+  caught every one. Twelve tests were added or sharpened on the way, and five spots of `buildRows` were simplified.
