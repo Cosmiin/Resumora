@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { capBullets, emptyCv, relevance, type CvContent, type Experience, type JobExtraction } from "./index.ts";
-import { cvHash, recruiterView, visibleTexts } from "./recruiter-view.ts";
+import { adHash, cvHash, recruiterView, visibleTexts } from "./recruiter-view.ts";
 
 function role(id: string, lines: string[], over: Partial<Experience> = {}): Experience {
   return {
@@ -184,5 +184,45 @@ describe("cvHash", () => {
     const moved = cv();
     moved.layout.order = [...moved.layout.order].reverse();
     expect(cvHash(recruiterView(moved))).toBe(cvHash(recruiterView(cv())));
+  });
+});
+
+describe("adHash", () => {
+  const ad = () => job({
+    requirements: [{ text: "SQL", kind: "must", category: "skill" }, { text: "Fluent English", kind: "nice", category: "language" }],
+    keywords: ["BI", "SQL"], keywordForms: { BI: ["Business Intelligence"] },
+  });
+
+  it("is the same for the same lines and keywords, as 16 hex characters", () => {
+    expect(adHash(ad())).toBe(adHash(ad()));
+    expect(adHash(ad())).toMatch(/^[0-9a-f]{16}$/);
+    expect(adHash({ ...ad(), keywordForms: { SQL: [], BI: ["Business Intelligence"] } })).toBe(adHash({ ...ad(), keywordForms: { BI: ["Business Intelligence"], SQL: [] } }));
+  });
+
+  it("changes with a line's text, kind or category, with a keyword and with a keyword's other form", () => {
+    const changed: Partial<JobExtraction>[] = [
+      { requirements: [{ text: "PostgreSQL", kind: "must", category: "skill" }, ad().requirements[1]!] },
+      { requirements: [{ text: "SQL", kind: "nice", category: "skill" }, ad().requirements[1]!] },
+      { requirements: [{ text: "SQL", kind: "must", category: "experience" }, ad().requirements[1]!] },
+      { requirements: [ad().requirements[1]!, ad().requirements[0]!] },
+      { requirements: [ad().requirements[0]!] },
+      { keywords: ["BI"] },
+      { keywords: ["SQL", "BI"] },
+      { keywordForms: { BI: ["Business intelligence tools"] } },
+      { keywordForms: undefined },
+    ];
+    for (const over of changed) expect(adHash({ ...ad(), ...over }), JSON.stringify(over)).not.toBe(adHash(ad()));
+  });
+
+  it("does not read the job's title, summary or anything else of the ad", () => {
+    const other: JobExtraction = { ...ad(), title: "BI Analyst", summary: "Another summary.", company: "Nord", responsibilities: ["Build reports"] };
+    expect(adHash(other)).toBe(adHash(ad()));
+  });
+
+  it("counts a job without keywords like one with an empty list", () => {
+    const bare = job({ requirements: ad().requirements });
+    expect(bare).not.toHaveProperty("keywords");
+    expect(adHash(bare)).toBe(adHash({ ...bare, keywords: [] }));
+    expect(adHash(bare)).toBe(adHash({ ...bare, keywords: [], keywordForms: {} }));
   });
 });

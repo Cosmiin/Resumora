@@ -9,7 +9,7 @@ import { ApiError, type LogFn } from "../errors.ts";
 import type { JobRepo } from "../jobs/repo.ts";
 import { AcceptBodySchema, acceptSection } from "./accept.ts";
 import { runLayoutPass } from "./layout-pass.ts";
-import { askAcross, askGaps, askQuestions, MAX_GAP_QUESTIONS, MAX_RUN_QUESTIONS, saveAnswers } from "./questions.ts";
+import { askAcross, askGaps, askQuestions, prepareQuestions, saveAnswers } from "./questions.ts";
 import { finishedRole, RedoBodySchema, redoRole } from "./redo.ts";
 import type { TailorRepo } from "./repo.ts";
 import { restartWithSteering } from "./retailor.ts";
@@ -21,7 +21,9 @@ import { toneExamples } from "./tone-examples.ts";
 import { fallenLabels, finishRun, writeStep } from "./write-step.ts";
 import { prepareRun } from "./prepare.ts";
 
-const AnswersBodySchema = z.object({ answers: z.array(AnswerSchema).min(1).max(Math.max(MAX_RUN_QUESTIONS, MAX_GAP_QUESTIONS)) });
+/** The answers one request may carry: the questions screen sends its new rows and every row already known at once. */
+export const MAX_ANSWERS = 120;
+const AnswersBodySchema = z.object({ answers: z.array(AnswerSchema).min(1).max(MAX_ANSWERS) });
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
 /** Experience steps name the role they are about. */
 const RoleBodySchema = z.object({ roleId: z.string().optional() });
@@ -82,6 +84,24 @@ export function tailorRoutes(deps: {
     if (!job) throw jobNotFound();
     return c.json(await toneExamples({ model: deps.modelFor(c), tailor: deps.tailorFor(c) },
       { userId: c.get("user").id, jobId: id, cv: (await deps.cvFor(c).get()).content }));
+  });
+
+  /**
+   * The job page asks this ahead of a tailoring: the job's rows are worked out and kept, so the questions screen opens
+   * at once. Written in the app's language, else the CV's. Safe to ask twice: rows that still stand are not built again.
+   */
+  app.post("/jobs/:id/questions", async (c) => {
+    const id = c.req.param("id");
+    const job = isUuid(id) ? await deps.jobsFor(c).get(id) : null;
+    if (!job) throw jobNotFound();
+    if (!job.extracted) throw new ApiError(409, "job_not_ready", "This job isn't ready yet.");
+    const tailor = deps.tailorFor(c);
+    const base = await freshBaseScore({ model: deps.modelFor(c), tailor, cv: deps.cvFor(c) }, { userId: c.get("user").id, jobId: id, job: job.extracted });
+    const cv = (await deps.cvFor(c).get()).content;
+    await prepareQuestions({ model: deps.modelFor(c), tailor }, {
+      userId: c.get("user").id, jobId: id, job: job.extracted, cv, base, language: c.get("interfaceLanguage") ?? cv.locale, adText: job.rawText,
+    });
+    return c.json({ ok: true });
   });
 
   /** The run with its job; a missing run or a deleted job is 404 job_not_found. */

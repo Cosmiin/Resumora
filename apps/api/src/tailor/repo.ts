@@ -1,5 +1,6 @@
 import { StoredCvSchema, type CvContent, type JobScore, type MatchScore, type Steering, type TailoredCv, type TailorLanguage, type TailorRun, type TailorSection, type Tone } from "@resumora/shared";
 import type { SaveResult } from "../cv/repo.ts";
+import type { AnsweredRun, BankRow, BankSave, QuestionDraft } from "./answer-bank.ts";
 import type { SimilarVerdict } from "./similar.ts";
 
 export type ScoreTarget = "base" | "tailored";
@@ -118,6 +119,16 @@ export interface TailorRepo {
   similarVerdicts(keys: string[]): Promise<Map<string, SimilarVerdict>>;
   /** A person's verdict replaces any verdict on its pair; an AI verdict is saved only for a pair without one. */
   saveSimilarVerdicts(rows: SimilarVerdict[]): Promise<void>;
+  /** The person's kept answers to tailoring questions, the one saved last first, at most 1000. */
+  bankRows(): Promise<BankRow[]>;
+  /** Keeps one row per key: a key the person already has is replaced, and a key named twice in one call keeps its last row. */
+  saveBankRows(rows: readonly BankSave[]): Promise<void>;
+  /** The questions prepared for the job; null when none are kept, or the kept ones can no longer be read. */
+  questionDraft(jobId: string): Promise<QuestionDraft | null>;
+  /** One draft per job: saving replaces the job's draft. */
+  saveQuestionDraft(jobId: string, draft: Omit<QuestionDraft, "updatedAt">): Promise<void>;
+  /** The person's runs that have answers, each with its questions, newest first, at most 200. */
+  answeredRuns(): Promise<AnsweredRun[]>;
 }
 
 export type Review = Record<string, unknown>;

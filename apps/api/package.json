@@ -16,7 +16,8 @@
     "eval:generate": "esbuild eval/import/generate.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/eval/generate.mjs --log-level=warning && node node_modules/.cache/eval/generate.mjs",
     "eval:golden": "vitest run --config vitest.eval.config.ts eval/golden",
     "eval:claude": "vitest run --config vitest.eval.config.ts eval/claude",
-    "eval:score": "vitest run --config vitest.eval.config.ts eval/score-trial"
+    "eval:score": "vitest run --config vitest.eval.config.ts eval/score-trial",
+    "eval:questions": "vitest run --config vitest.eval.config.ts eval/questions-trial"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",

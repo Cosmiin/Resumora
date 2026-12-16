@@ -138,7 +138,7 @@ export function withoutClaims(p: Proposal): Proposal[] {
 }
 
 /** An answer that says no ("No", "Nu", "Never") confirms nothing. */
-const NEGATIVE = /^\s*(no|nu|not|never|none|nope|niciodat|n-am)\b/i;
+export const NEGATIVE = /^\s*(no|nu|not|never|none|nope|niciodat|n-am)\b/i;
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 /** One ending off a word, or the word itself when nothing more comes off. Never below three letters. */
 function fold(word: string): string {
@@ -237,6 +237,9 @@ export async function passProposals(
     const question = asked.get(answer.questionId);
     if (!answer.value || !question) return [];
     if (question.scope !== "all") return [{ question: question.text, answer: answer.value }];
+    // A language's level and a certificate are put on the copy by code (apply-answers.ts): they are no work done in a
+    // role, and read as one ("German: yes, in the roles ticked") they would mislead a writer.
+    if (question.kind !== "skill") return [];
     const note = acrossNote(question, answer);
     if (!note) return [];
     return answer.use === "similar" ? [{ question: "Used in the roles ticked", answer: note }] : [{ question: question.text, answer: "Yes, in the roles ticked" }];
@@ -259,7 +262,7 @@ export async function passProposals(
   const questionOf = new Map((run.questions ?? []).map((question) => [question.id, question]));
   const ticked = section === "experience" && roleId ? (run.answers ?? []).flatMap((answer) => {
     const question = questionOf.get(answer.questionId);
-    return question?.scope === "all" && question.skill?.trim() && answer.use === "used" && (answer.roleIds ?? []).includes(roleId)
+    return question?.scope === "all" && question.kind === "skill" && question.skill?.trim() && answer.use === "used" && (answer.roleIds ?? []).includes(roleId)
       ? [{ gap: question.skill.trim(), question: question.text }] : [];
   }) : [];
   const usedIn = new Map<string, string>();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CreateJobBodySchema, JobExtractionSchema, JobListItemSchema, JobListPageSchema, JobListQuerySchema, JobPatchBodySchema,
-  JobPatchSchema, JobSchema, findJobPosting, normalizeJobUrl, type JobExtraction,
+  JobPatchSchema, JobSchema, findJobPosting, formsOf, normalizeJobUrl, type JobExtraction,
 } from "./jobs.ts";
 
 const extraction: JobExtraction = {
@@ -114,6 +114,34 @@ describe("JobExtractionSchema", () => {
 
   it("requires all extraction fields", () => {
     expect(JobExtractionSchema.safeParse({ title: "Developer" }).success).toBe(false);
+  });
+
+  it("keeps a keyword's other forms, and reads a job stored without them as before", () => {
+    const withForms = { ...extraction, keywords: ["BI", "SQL"], keywordForms: { BI: ["Business Intelligence"] } };
+    expect(JobExtractionSchema.parse(withForms)).toEqual(withForms);
+    expect(JobExtractionSchema.parse({ ...extraction, keywords: ["BI"] })).not.toHaveProperty("keywordForms");
+    expect(JobExtractionSchema.safeParse({ ...extraction, keywordForms: { BI: ["x".repeat(80)] } }).success).toBe(true);
+    expect(JobExtractionSchema.safeParse({ ...extraction, keywordForms: { BI: ["x".repeat(81)] } }).success).toBe(false);
+    expect(JobExtractionSchema.safeParse({ ...extraction, keywordForms: { BI: Array(4).fill("Business Intelligence") } }).success).toBe(true);
+    expect(JobExtractionSchema.safeParse({ ...extraction, keywordForms: { BI: Array(5).fill("Business Intelligence") } }).success).toBe(false);
+    expect(JobExtractionSchema.safeParse({ ...extraction, keywordForms: { ["k".repeat(81)]: [] } }).success).toBe(false);
+    expect(JobExtractionSchema.safeParse({ ...extraction, keywordForms: { BI: "Business Intelligence" } }).success).toBe(false);
+  });
+});
+
+describe("formsOf", () => {
+  const job = { keywordForms: { BI: ["Business Intelligence"], SOP: [] } };
+
+  it("gives a keyword's other forms, and none for a keyword without any or a job without the list", () => {
+    expect(formsOf(job, "BI")).toEqual(["Business Intelligence"]);
+    expect(formsOf(job, "SOP")).toEqual([]);
+    expect(formsOf(job, "SQL")).toEqual([]);
+    expect(formsOf({}, "BI")).toEqual([]);
+  });
+
+  it("reads only the job's own entries: a keyword named like a built-in has no forms", () => {
+    expect(formsOf(job, "constructor")).toEqual([]);
+    expect(formsOf(job, "toString")).toEqual([]);
   });
 });
 

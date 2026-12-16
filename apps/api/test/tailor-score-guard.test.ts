@@ -184,15 +184,16 @@ describe("a match that ends lower is never silent", () => {
     replies = [{ labels: [...baseLabels.slice(0, 3), label("k:audit", "missing", null)], cvSeniority: "senior" }];
     expect((await finish(runId)).fell).toEqual([{ ref: "k:audit", kind: "keyword", text: "audit" }]);
 
-    const question = (gap: string, skill: string) => ({ text: `Have you worked with ${skill}?`, skill, reason: "The ad names it.", gap, roleIds: [], hint: null });
-    // The model also asks about something that did not fall: that question is dropped.
-    replies = [{ questions: [question("k:audit", "audits"), question("r1", "SAP")] }];
+    const worded = (row: string, name: string) =>
+      ({ row, text: `Have you worked with ${name}?`, skill: null, group: null, roleIds: [], hint: null, answeredBy: null, name: null });
+    // The model also words a row it was never sent, about something that did not fall: that one is dropped.
+    replies = [{ rows: [worded("q1", "audits"), worded("q2", "SAP")] }];
     const asked = await (await post(`/v1/tailor-runs/${runId}/gap-questions`, { supplement: true })).json() as { questions: TailorQuestion[] };
     expect(asked.questions).toHaveLength(1);
-    expect(asked.questions[0]).toMatchObject({ gap: "k:audit", skill: "audits", scope: "all", supplement: true });
+    expect(asked.questions[0]).toMatchObject({ gap: "k:audit", text: "Have you worked with audits?", skill: "audit", scope: "all", supplement: true });
     // The model was shown only what fell.
-    const sent = JSON.parse((model.requests.at(-1) as { messages: { content: string }[] }).messages.at(-1)!.content) as { gaps: { ref: string }[] };
-    expect(sent.gaps.map((gap) => gap.ref)).toEqual(["k:audit"]);
+    const sent = JSON.parse((model.requests.at(-1) as { messages: { content: string }[] }).messages.at(-1)!.content) as { rows: { row: string; term?: string }[] };
+    expect(sent.rows).toEqual([{ row: "q1", kind: "use", term: "audit" }]);
     expect((await repo().getRun(runId))!.questions).toHaveLength(1);
 
     const again = await (await post(`/v1/tailor-runs/${runId}/gap-questions`, { supplement: true })).json() as { questions: TailorQuestion[] };

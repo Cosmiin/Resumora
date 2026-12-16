@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { emptyCv, type Answer, type MatchScore, type TailoredCv, type TailorQuestion, type TailorRun, type TailorSection } from "@resumora/shared";
 
 vi.mock("./tailor-api.ts", () => ({
   startTailoring: vi.fn(), getRun: vi.fn(), getScores: vi.fn(), askGaps: vi.fn(), sendAnswers: vi.fn(), prepareRun: vi.fn(), writeStep: vi.fn(), finishRun: vi.fn(),
-  getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(),
+  getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(), preparedQuestions: vi.fn(), prepareQuestions: vi.fn(),
 }));
 vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(), scoreJob: vi.fn(), recheckScore: vi.fn() }));
 vi.mock("../cv/enrich/useVoice.ts", () => ({ useVoice: vi.fn() }));
@@ -18,7 +18,10 @@ import { getCv } from "../cv/cv-api.ts";
 import { useVoice } from "../cv/enrich/useVoice.ts";
 import { getJob, recheckScore, scoreJob } from "../jobs/jobs-api.ts";
 import { ApiClientError } from "../lib/api.ts";
-import { askGaps, changeSteering, finishRun, getRun, getScores, getSteering, getToneExamples, prepareRun, sendAnswers, startTailoring, writeStep } from "./tailor-api.ts";
+import {
+  askGaps, changeSteering, finishRun, getRun, getScores, getSteering, getToneExamples, preparedQuestions, prepareQuestions, prepareRun, sendAnswers, startTailoring,
+  writeStep,
+} from "./tailor-api.ts";
 import { getTailored } from "./tailored-api.ts";
 import { TailorFlow } from "./TailorFlow.tsx";
 
@@ -116,6 +119,106 @@ describe("tailoring in three screens", () => {
     expect(localStorage.getItem("resumora.tailorRun.one")).toBeNull();
     // None of the old screens: no map of steps, no question card, no review.
     expect(screen.queryByRole("navigation", { name: "Tailoring steps" })).toBeNull();
+  });
+
+  it("shows the questions before tailoring also when every answer is already known, and sends the known answers", async () => {
+    const user = userEvent.setup();
+    const kanban: TailorQuestion = { ...gap("q3", "Kanban"), known: true, from: "bank", prefill: { value: "Yes", roleIds: ["r2"] } };
+    const jira: TailorQuestion = { ...gap("q4", "Jira"), known: true, from: "bank", prefill: { value: "No" } };
+    vi.mocked(askGaps).mockResolvedValue([kanban, jira]);
+    renderFlow();
+    expect(await screen.findByRole("heading", { name: "We already know your answers for this job" })).toBeInTheDocument();
+    // Nothing is written before the person has seen what is sent for them.
+    expect(writeStep).not.toHaveBeenCalled();
+    expect(sendAnswers).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Tailor my CV" }));
+    expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+    expect(sendAnswers).toHaveBeenCalledWith("run1", [
+      { questionId: "q3", value: "Yes", via: "option", use: "used", roleIds: ["r2"] },
+      { questionId: "q4", value: "No", via: "option", use: "none" },
+    ]);
+  });
+
+  it("sends the known answers with the new ones", async () => {
+    const user = userEvent.setup();
+    const kanban: TailorQuestion = { ...gap("q3", "Kanban"), known: true, from: "bank", prefill: { value: "Yes", roleIds: ["r2"] } };
+    vi.mocked(askGaps).mockResolvedValue([kissflow, zendesk, kanban]);
+    renderFlow();
+    expect(await screen.findByRole("heading", { name: "The job asks for 2 things your CV doesn't show" })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("group", { name: "Did you use KissFlow?" })).getByRole("button", { name: /Business Analyst/ }));
+    await user.click(screen.getByRole("button", { name: "Tailor my CV" }));
+    expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+    expect(sendAnswers).toHaveBeenCalledWith("run1", [used, skipped, { questionId: "q3", value: "Yes", via: "option", use: "used", roleIds: ["r2"] }]);
+  });
+
+  describe("the questions the job's page asked for ahead", () => {
+    /** Lets every request that was answered reach the flow. */
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const first = () => screen.findByRole("group", { name: "Did you use KissFlow?" });
+
+    it("waits for a preparation that is still running, then asks for the run's questions once", async () => {
+      let finish!: () => void;
+      vi.mocked(preparedQuestions).mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+      renderFlow();
+      await waitFor(() => expect(preparedQuestions).toHaveBeenCalledWith("one"));
+      await settle();
+      expect(askGaps).not.toHaveBeenCalled();
+      expect(screen.queryByRole("group", { name: "Did you use KissFlow?" })).toBeNull();
+      await act(async () => { finish(); });
+      expect(await first()).toBeInTheDocument();
+      expect(askGaps).toHaveBeenCalledTimes(1);
+      expect(askGaps).toHaveBeenCalledWith("run1");
+    });
+
+    it("asks at once when the preparation has failed, and shows the questions (review focus 2)", async () => {
+      const failed = Promise.reject(new Error("offline"));
+      failed.catch(() => {});
+      vi.mocked(preparedQuestions).mockReturnValue(failed);
+      renderFlow();
+      expect(await first()).toBeInTheDocument();
+      expect(askGaps).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks as soon as a preparation fails while it is waited for", async () => {
+      let fail!: (cause: unknown) => void;
+      vi.mocked(preparedQuestions).mockReturnValue(new Promise<void>((_resolve, reject) => { fail = reject; }));
+      renderFlow();
+      await waitFor(() => expect(preparedQuestions).toHaveBeenCalledWith("one"));
+      await settle();
+      expect(askGaps).not.toHaveBeenCalled();
+      await act(async () => { fail(new Error("offline")); });
+      expect(await first()).toBeInTheDocument();
+      expect(askGaps).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts no preparation itself: with none, the questions are asked at once", async () => {
+      renderFlow();
+      expect(await first()).toBeInTheDocument();
+      expect(preparedQuestions).toHaveBeenCalledWith("one");
+      expect(prepareQuestions).not.toHaveBeenCalled();
+    });
+
+    it("says so, with a way to try again, when the questions can't be had at all: never an empty screen (review focus 2)", async () => {
+      const user = userEvent.setup();
+      const failed = Promise.reject(new Error("offline"));
+      failed.catch(() => {});
+      vi.mocked(preparedQuestions).mockReturnValueOnce(failed);
+      vi.mocked(askGaps).mockRejectedValueOnce(new ApiClientError(502, "ai_failed", "The AI service failed.")).mockResolvedValue([kissflow, zendesk]);
+      renderFlow();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong. Try again");
+      expect(screen.queryByRole("button", { name: "Tailor my CV" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await first()).toBeInTheDocument();
+      expect(askGaps).toHaveBeenCalledTimes(2);
+    });
+
+    it("a run that asks nothing waits for no preparation", async () => {
+      vi.mocked(preparedQuestions).mockReturnValue(new Promise<void>(() => {}));
+      vi.mocked(startTailoring).mockResolvedValue({ run: makeRun({ sections: ["summary"], currentSection: "summary", roleOrder: [], currentRoleId: null, kind: "section" }), language: "en" });
+      renderFlow();
+      expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+      expect(askGaps).not.toHaveBeenCalled();
+    });
   });
 
   it("goes straight to the wait when the job asks for nothing the CV doesn't show", async () => {

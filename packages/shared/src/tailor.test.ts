@@ -100,6 +100,25 @@ describe("tailoring schemas", () => {
     expect(JobScoreSchema.parse(before)).not.toHaveProperty("baseStale");
   });
 
+  it("keeps what a row built in code carries: its labels, its known answer, its group, its bank key, its language", () => {
+    const row = {
+      ...question, roleId: null, kind: "skill", options: [], scope: "all", skill: "Power BI", gap: "r2", gaps: ["r2", "k:Power BI"],
+      known: true, from: "bank", prefill: { value: "Yes", roleIds: ["role1"] }, group: "technical", bankKey: "powerbi",
+    };
+    expect(QuestionSchema.parse(row)).toEqual(row);
+    const level = { ...question, roleId: null, kind: "level", options: ["A1", "A2", "B1", "B2", "C1", "C2"], scope: "all", language: "English",
+      known: true, from: "enrich", prefill: { value: "C1" } };
+    expect(QuestionSchema.parse(level)).toEqual(level);
+    expect(TailorRunSchema.safeParse({ ...run, questions: [row, level, { ...question, kind: "holds", scope: "all", skill: "PMP" }] }).success).toBe(true);
+    expect(QuestionSchema.safeParse({ ...row, from: "guess" }).success).toBe(false);
+    expect(QuestionSchema.safeParse({ ...row, group: "soft" }).success).toBe(false);
+    expect(QuestionSchema.safeParse({ ...row, prefill: { roleIds: ["role1"] } }).success).toBe(false);
+
+    // A question stored before reads as it did, with none of the new fields.
+    expect(QuestionSchema.parse(question)).toEqual(question);
+    for (const key of ["gaps", "known", "from", "prefill", "group", "bankKey", "language"]) expect(QuestionSchema.parse(question)).not.toHaveProperty(key);
+  });
+
   it("accepts skipped answers and questions without a role", () => {
     expect(AnswerSchema.safeParse({ questionId: "q1", value: null, via: "skip" }).success).toBe(true);
     expect(QuestionSchema.safeParse({ ...question, roleId: null, options: [] }).success).toBe(true);

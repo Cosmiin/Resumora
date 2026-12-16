@@ -425,6 +425,32 @@ describe("job endpoints", () => {
       expect(model.requests).toHaveLength(0);
     });
 
+    it("GET says so once a line of the job was reworded, and POST then works it out on the job as it is", async () => {
+      await saveBase(readOn(content));
+      expect((await read()).baseStale).toBe(false);
+      const { version } = await (await get(id)).json() as { version: number };
+      const reworded: JobExtraction = { ...withLines, requirements: [withLines.requirements[0]!, { ...withLines.requirements[1]!, text: "Coaching" }] };
+      expect((await patch(id, version, reworded)).status).toBe(200);
+      expect((await read()).baseStale).toBe(true);
+      expect(model.requests).toHaveLength(0);
+      model = fakeModel(() => ({ labels: [
+        { ref: "r0", kind: "requirement", status: "met", evidence: "Built TypeScript services." }, { ref: "r1", kind: "requirement", status: "missing", evidence: null },
+      ] }));
+      app = createApp({ ...deps, cvRepo: () => cv, model: () => model.deps });
+      const answer = await score1();
+      expect(answer.baseStale).toBe(false);
+      expect(answer.base!.requirementTexts).toEqual(["TypeScript", "Coaching"]);
+      expect((await read()).baseStale).toBe(false);
+      expect(model.requests).toHaveLength(1);
+    });
+
+    it("GET says so once the job's keywords are not the ones the score labels", async () => {
+      await saveBase(readOn(content));
+      const { version } = await (await get(id)).json() as { version: number };
+      expect((await patch(id, version, { ...withLines, keywords: ["Kubernetes"] })).status).toBe(200);
+      expect((await read()).baseStale).toBe(true);
+    });
+
     it("POST returns a fresh one as it is, with no model call", async () => {
       await saveBase(readOn(content));
       expect(await score1()).toMatchObject({ base: readOn(content), baseStale: false });

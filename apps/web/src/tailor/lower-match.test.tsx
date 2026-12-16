@@ -6,7 +6,7 @@ import { emptyCv, type Answer, type MatchLabel, type MatchScore, type TailoredCv
 
 vi.mock("./tailor-api.ts", () => ({
   startTailoring: vi.fn(), getRun: vi.fn(), getScores: vi.fn(), askGaps: vi.fn(), sendAnswers: vi.fn(), prepareRun: vi.fn(), writeStep: vi.fn(), finishRun: vi.fn(),
-  getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(),
+  getSteering: vi.fn(), changeSteering: vi.fn(), getToneExamples: vi.fn(), preparedQuestions: vi.fn(),
 }));
 vi.mock("../jobs/jobs-api.ts", () => ({ getJob: vi.fn(), scoreJob: vi.fn() }));
 vi.mock("../cv/enrich/useVoice.ts", () => ({ useVoice: vi.fn() }));
@@ -124,6 +124,54 @@ describe("a match that ends lower than with the Base CV", () => {
     expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
     expect(changeSteering).not.toHaveBeenCalled();
     expect(finishRun).toHaveBeenCalledTimes(1);
+  });
+
+  describe("asked about a language or a certificate", () => {
+    const german = gap("q3", "German", { supplement: true, kind: "level", text: "German", language: "German", options: ["A1", "A2", "B1", "B2", "C1", "C2"], gap: "r0" });
+    const pmp = gap("q4", "PMP", { supplement: true, kind: "holds", text: "PMP", gap: "r1" });
+    const no = (questionId: string): Answer => ({ questionId, value: "No", via: "option", use: "none" });
+    /** The second run, which the answers start, ends with a match that did not fall. */
+    const again = () => {
+      vi.mocked(changeSteering).mockResolvedValue({ run: makeRun({ id: "run2", questions: [german, pmp] }) });
+      vi.mocked(finishRun).mockImplementation(async (id) => ({ run: done({ id, questions: [german, pmp] }), score: score(64, [zendeskLabel("met")]), fell: [] }));
+    };
+    beforeEach(() => vi.mocked(askGaps).mockImplementation(async (_id, supplement) => (supplement ? [german, pmp] : [])));
+
+    it("a language's level alone counts as something new: the CV is tailored again", async () => {
+      const user = userEvent.setup();
+      renderFlow();
+      const level = within(await screen.findByRole("group", { name: "German: what is your level?" }));
+      again();
+      await user.click(level.getByRole("button", { name: "B2" }));
+      await user.click(within(screen.getByRole("group", { name: "Do you hold PMP?" })).getByRole("button", { name: "No" }));
+      await user.click(screen.getByRole("button", { name: "Tailor it again" }));
+      expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+      expect(sendAnswers).toHaveBeenCalledWith("run2", [{ questionId: "q3", value: "B2", via: "option" }, no("q4")]);
+      expect(finishRun).toHaveBeenLastCalledWith("run2");
+    });
+
+    it("a certificate held counts too", async () => {
+      const user = userEvent.setup();
+      renderFlow();
+      const held = within(await screen.findByRole("group", { name: "Do you hold PMP?" }));
+      again();
+      await user.click(held.getByRole("button", { name: "Yes" }));
+      await user.click(screen.getByRole("button", { name: "Tailor it again" }));
+      expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+      expect(sendAnswers).toHaveBeenCalledWith("run2", [{ questionId: "q3", value: null, via: "skip" }, { questionId: "q4", value: "Yes", via: "option" }]);
+    });
+
+    it("a no and a row left untouched are nothing new: it goes to the result", async () => {
+      const user = userEvent.setup();
+      renderFlow();
+      const level = within(await screen.findByRole("group", { name: "German: what is your level?" }));
+      await user.click(level.getByRole("button", { name: "I don't speak it" }));
+      await user.click(screen.getByRole("button", { name: "Tailor it again" }));
+      expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+      expect(changeSteering).not.toHaveBeenCalled();
+      expect(sendAnswers).not.toHaveBeenCalled();
+      expect(finishRun).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("never blocks the result: no question to ask, or the ask failing, ends on the final page", async () => {

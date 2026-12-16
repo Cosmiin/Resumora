@@ -25,9 +25,11 @@ const note = { id: "n1", question: "Did you mentor anyone?", answer: "Two junior
 
 const met = (ref: string, evidence: string): MatchLabel => ({ ref, kind: "requirement", status: "met", evidence, inferred: false, by: "ai" });
 const missing = (ref: string): MatchLabel => ({ ref, kind: "requirement", status: "missing", evidence: null, inferred: false, by: "ai" });
-/** A Base score as it was read on `content`. */
-const scoreOn = (content: CvContent, labels: MatchLabel[]): MatchScore =>
-  computeMatchScore({ job, labels, cvSeniority: "mid", keptInferred: new Set(), cvHash: cvHash(recruiterView(content, { job })) });
+/** A Base score as it was read on `content`, for `on` (the job of these tests unless given). */
+const scoreOn = (content: CvContent, labels: MatchLabel[], on: JobExtraction = job): MatchScore =>
+  computeMatchScore({ job: on, labels, cvSeniority: "mid", keptInferred: new Set(), cvHash: cvHash(recruiterView(content, { job: on })) });
+const keyword = (term: string, status: "met" | "missing"): MatchLabel =>
+  ({ ref: `k:${term}`, kind: "keyword", status, evidence: status === "met" ? term : null, inferred: false, by: status === "met" ? "text" : "ai" });
 const oldRule: MatchScore = {
   policy: "match/1", total: 40, band: "low", capped: true, labels: [missing("r0"), missing("r1")],
   parts: { requirements: null, keywords: null, seniority: null, langEdu: null },
@@ -55,10 +57,36 @@ describe("isStale", () => {
   it("is true for a score under the old rule or read on another view; false for none, or one read on this view", () => {
     const { hash } = baseView(base, job);
     const current = scoreOn(base, [met("r0", "Built TypeScript services."), missing("r1")]);
-    expect(isStale(null, hash)).toBe(false);
-    expect(isStale(oldRule, hash)).toBe(true);
-    expect(isStale(current, hash)).toBe(false);
-    expect(isStale(current, baseView(edited, job).hash)).toBe(true);
+    expect(isStale(null, hash, job)).toBe(false);
+    expect(isStale(oldRule, hash, job)).toBe(true);
+    expect(isStale(current, hash, job)).toBe(false);
+    expect(isStale(current, baseView(edited, job).hash, job)).toBe(true);
+  });
+
+  it("is true once the job's requirement lines are not the ones the score read; a line's kind alone changes nothing", () => {
+    const current = scoreOn(base, [met("r0", "Built TypeScript services."), missing("r1")]);
+    const reworded: JobExtraction = { ...job, requirements: [job.requirements[0]!, { ...job.requirements[1]!, text: "Coaching" }] };
+    const shorter: JobExtraction = { ...job, requirements: [job.requirements[0]!] };
+    const musts: JobExtraction = { ...job, requirements: job.requirements.map((line) => ({ ...line, kind: "must" as const })) };
+    // The view is the same (no role has more than four lines), so only the job tells.
+    for (const other of [reworded, shorter, musts]) expect(baseView(base, other).hash).toBe(baseView(base, job).hash);
+    expect(isStale(current, baseView(base, reworded).hash, reworded)).toBe(true);
+    expect(isStale(current, baseView(base, shorter).hash, shorter)).toBe(true);
+    expect(isStale(current, baseView(base, musts).hash, musts)).toBe(false);
+  });
+
+  it("is true once the score's keyword labels are not the job's keywords, letter case and repeats aside", () => {
+    const withKeywords: JobExtraction = { ...job, keywords: ["TypeScript", "Kubernetes"] };
+    const { hash } = baseView(base, withKeywords);
+    const read = scoreOn(base, [met("r0", "Built TypeScript services."), missing("r1"), keyword("TypeScript", "met"), keyword("Kubernetes", "missing")], withKeywords);
+    expect(isStale(read, hash, withKeywords)).toBe(false);
+    expect(isStale(read, hash, { ...withKeywords, keywords: ["typescript", " ", "KUBERNETES", "TypeScript"] })).toBe(false);
+    for (const keywords of [["TypeScript"], ["TypeScript", "Kubernetes", "Docker"], ["TypeScript", "Docker"], []]) {
+      expect(isStale(read, hash, { ...withKeywords, keywords }), keywords.join()).toBe(true);
+    }
+    expect(isStale(read, hash, job)).toBe(true);
+    // A score read before the job had keywords labels none of them.
+    expect(isStale(scoreOn(base, [met("r0", "Built TypeScript services."), missing("r1")]), hash, withKeywords)).toBe(true);
   });
 });
 
@@ -112,6 +140,46 @@ describe("freshBaseScore", () => {
     expect(asked(model).requirements.map(({ ref }) => ref)).toEqual(["r0", "r1"]);
     expect(score).toMatchObject({ policy: "match/2", cvHash: baseView(base, job).hash });
     expect(await tailor.getScore(jobId, "base")).toEqual(score);
+  });
+
+  it("works one out again once a line of the job was reworded: every line is asked, and the new score reads the job as it is", async () => {
+    await tailor.saveScore(jobId, "base", null, scoreOn(base, [met("r0", "Built TypeScript services."), missing("r1")]));
+    const reworded: JobExtraction = { ...job, requirements: [job.requirements[0]!, { text: "Payroll", kind: "nice", category: "experience" }] };
+    const again = (model: ReturnType<typeof fakeModel>) => freshBaseScore({ model: model.deps, tailor, cv }, { userId: "user-a", jobId, job: reworded });
+    const model = fakeModel(reply({ ref: "r0", status: "met", evidence: "Built TypeScript services." }, { ref: "r1", status: "met", evidence: "Ran the payroll export." }));
+    const score = await again(model);
+    expect(asked(model).requirements.map(({ ref }) => ref)).toEqual(["r0", "r1"]);
+    expect(score.requirementTexts).toEqual(["TypeScript", "Payroll"]);
+    expect(score.labels.map(({ ref, status }) => [ref, status])).toEqual([["r0", "met"], ["r1", "met"]]);
+    expect(await tailor.getScore(jobId, "base")).toEqual(score);
+    // Fresh from then on: nothing more is worked out.
+    expect(await again(model)).toEqual(score);
+    expect(model.requests).toHaveLength(1);
+  });
+
+  it("works one out again once the job's keywords changed: what still stands is carried, a keyword on the CV is met by code", async () => {
+    await tailor.saveScore(jobId, "base", null, scoreOn(base, [met("r0", "Built TypeScript services."), missing("r1")]));
+    const withKeywords: JobExtraction = { ...job, keywords: ["Payroll", "Kubernetes"] };
+    const again = (model: ReturnType<typeof fakeModel>) => freshBaseScore({ model: model.deps, tailor, cv }, { userId: "user-a", jobId, job: withKeywords });
+    const model = fakeModel(reply({ ref: "r1", status: "missing", evidence: null }));
+    const score = await again(model);
+    expect(asked(model).requirements.map(({ ref }) => ref)).toEqual(["r1"]);
+    expect(score.labels.map(({ ref, status, by }) => [ref, status, by])).toEqual([
+      ["r0", "met", "carried"], ["r1", "missing", "ai"], ["k:Payroll", "met", "text"], ["k:Kubernetes", "missing", "ai"],
+    ]);
+    expect(await again(model)).toEqual(score);
+    expect(model.requests).toHaveLength(1);
+  });
+
+  it("never finds the score it just worked out stale, a blank keyword and two keywords differing only in letter case included", async () => {
+    const odd: JobExtraction = { ...job, keywords: ["TypeScript", " ", "typescript", "Go"] };
+    const again = (model: ReturnType<typeof fakeModel>) => freshBaseScore({ model: model.deps, tailor, cv }, { userId: "user-a", jobId, job: odd });
+    const model = fakeModel(reply({ ref: "r0", status: "met", evidence: "Built TypeScript services." }, { ref: "r1", status: "missing", evidence: null }));
+    const first = await again(model);
+    expect(first.labels.map(({ ref }) => ref)).toEqual(["r0", "r1", "k:TypeScript", "k:Go"]);
+    expect(isStale(first, baseView(base, odd).hash, odd)).toBe(false);
+    expect(await again(model)).toEqual(first);
+    expect(model.requests).toHaveLength(1);
   });
 
   it("keeps the stored score when the model fails, and says so", async () => {

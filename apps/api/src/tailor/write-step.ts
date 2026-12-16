@@ -3,6 +3,7 @@ import type { ModelDeps } from "../ai/call-model.ts";
 import type { CvRepo } from "../cv/repo.ts";
 import { ApiError, type LogFn } from "../errors.ts";
 import { mergeStep, scoreTailored, type AcceptBody, type ItemReview } from "./accept.ts";
+import { applyAnswers } from "./apply-answers.ts";
 import { layoutProposals } from "./layout-pass.ts";
 import { runSource } from "./prepare.ts";
 import type { TailorRepo } from "./repo.ts";
@@ -78,7 +79,8 @@ export async function writeStep(
 
 /**
  * Ends a run whose steps were written straight into the tailored CV: settles the CV (at most four lines a role, the
- * most relevant kept), scores it once as it then stands, saves the score
+ * most relevant kept), puts the run's answers on it that no writer carries (a language's level, a certificate, a yes
+ * no line shows: `applyAnswers`), scores it once as it then stands, saves the score
  * (the CV is up to date with it again) and marks the run done. Asked again for a run already done, it answers with
  * the score the CV has, without scoring a second time.
  * `fell`: when the match ended lower than the Base CV's, the requirements and keywords that count for less. A lower
@@ -93,10 +95,13 @@ export async function finishRun(
   if (!doc) throw jobNotFound();
   const base = await deps.tailor.getScore(run.jobId, "base");
   if (run.status === "done" && doc.score) return { run, score: doc.score, fell: fallen(base, doc.score) };
-  // The hard rules first (four lines a role, Romanian letters), so the score is of the CV that goes out.
+  // The hard rules first (four lines a role, Romanian letters), then the person's answers on the CV as it then
+  // stands, so the score is of the CV that goes out: a line that does not go out shows no tool. Both give back a CV
+  // they do not change as it is, so a CV already in order is not saved again.
   const settled = settle(doc.content, input.job, await evidenceFor(deps.tailor, doc), doc.language);
-  if (settled !== doc.content) {
-    const saved = await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: settled, review: doc.review ?? {}, score: doc.score, scoreStale: true });
+  const answered = applyAnswers({ ...doc, content: settled }, run, input.job);
+  if (answered.content !== doc.content) {
+    const saved = await deps.tailor.saveTailoredCv(doc.id, doc.version, { content: answered.content, review: answered.review, score: doc.score, scoreStale: true });
     doc = saved === "ok" ? await deps.tailor.readTailoredCv(doc.id) : null;
     if (!doc) throw new ApiError(409, "version_conflict", "This tailored CV was saved somewhere else first.");
   }

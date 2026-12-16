@@ -147,6 +147,16 @@
 .tailor-gap-why { margin: 0; color: var(--color-muted); }
 .tailor-gap-why b { color: var(--color-ink); font-weight: var(--weight-semibold); }
 .tailor-gaps-go { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-4); }
+/* The answers already known: folded under the new rows, one line each until "Change" opens it as a row of its kind. */
+.tailor-known { display: grid; gap: var(--space-3); }
+.tailor-known > p { margin: 0; }
+.tailor-known-fold { width: 100%; min-height: 48px; display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-5); border: 2px dashed var(--color-ink); border-radius: var(--radius-block); background: var(--color-paper-veil); color: inherit; font: var(--weight-bold) 1rem var(--font-body); text-align: left; cursor: pointer; }
+.tailor-known .tailor-knownrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-4); align-items: center; padding: var(--space-4) var(--space-5); }
+.tailor-knownrow h2 { margin: 0; font: var(--weight-bold) var(--text-base) / 1.3 var(--font-body); overflow-wrap: anywhere; }
+.tailor-knownrow p { grid-column: 1; margin: 0; color: var(--color-muted); overflow-wrap: anywhere; }
+.tailor-knownrow .ui-btn { grid-column: 2; grid-row: 1 / span 2; }
+.tailor-known-from { display: inline-block; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: var(--radius-pill); font-size: var(--text-small); }
+@media (max-width: 640px) { .tailor-knownrow p { grid-column: 1 / -1; } .tailor-knownrow .ui-btn { grid-row: 1; } }
 .tailor-wait-count { margin: 0; text-align: center; font-weight: var(--weight-semibold); }
 
 /* The final page's list of changes: the person's wording struck through above the tailored one, the way back beside it. */

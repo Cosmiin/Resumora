@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { computeMatchScore, cvHash, emptyCv, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
 import { fakeModel } from "./fake-model.ts";
 import { memoryTailorDocs, memoryTailorRepo, type MemoryTailorStore } from "./memory-repo.ts";
-import { scoreMatch } from "./score.ts";
+import { readsJob, scoreMatch } from "./score.ts";
 import { pairKey } from "./similar.ts";
 import { supabaseTailorAdmin, supabaseTailorRepo } from "./supabase-repo.ts";
 
@@ -144,6 +144,34 @@ describe("scoreMatch: what code decides", () => {
     expect(score.labels).toEqual([ai("r0"), label("k:Power BI", { evidence: "PowerBI", by: "text" })]);
     expect(asked(model)).toMatchObject({ requirements: [{ ref: "r0", text: "TypeScript", kind: "must", category: "skill" }], keywords: [] });
     expect(JSON.stringify(asked(model))).not.toContain("Power BI");
+  });
+
+  it("meets a keyword by its other form: a CV that writes only the long form shows the short keyword, quoted as the CV writes it, and the model is not asked about it", async () => {
+    const work = { ...input(), job: { ...job, keywords: ["BI", "Tableau"], keywordForms: { BI: ["Business Intelligence"] } } };
+    work.view.experience = [role("a", "Analyst", "2020-01", "2022-12", ["Built business intelligence dashboards"])];
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), work);
+    expect(score.labels).toEqual([
+      ai("r0"), label("k:BI", { evidence: "business intelligence", by: "text" }), ai("k:Tableau", { status: "missing", evidence: null }),
+    ]);
+    expect(asked(model).keywords).toEqual([{ ref: "k:Tableau", term: "Tableau" }]);
+  });
+
+  it("quotes the keyword itself when the CV writes both forms, and asks as before when the job keeps no other form for it", async () => {
+    const lines = ["Built business intelligence dashboards for the BI team"];
+    const both = { ...input(), job: { ...job, keywords: ["BI"], keywordForms: { BI: ["Business Intelligence"] } } };
+    both.view.experience = [role("a", "Analyst", "2020-01", "2022-12", lines)];
+    expect((await scoreMatch(deps(fakeModel(answer)), both)).labels[1]).toEqual(label("k:BI", { evidence: "BI", by: "text" }));
+
+    const plain = { ...input(), job: { ...job, keywords: ["BI"] } };
+    plain.view.experience = [role("a", "Analyst", "2020-01", "2022-12", ["Built business intelligence dashboards"])];
+    const model = fakeModel(answer);
+    const score = await scoreMatch(deps(model), plain);
+    expect(asked(model).keywords).toEqual([{ ref: "k:BI", term: "BI" }]);
+    expect(score.labels[1]).toEqual(ai("k:BI", { status: "missing", evidence: null }));
+    // Another keyword's forms are not this one's.
+    const other = { ...plain, job: { ...plain.job, keywordForms: { Tableau: ["Business Intelligence"] } } };
+    expect((await scoreMatch(deps(fakeModel(answer)), other)).labels[1]).toEqual(ai("k:BI", { status: "missing", evidence: null }));
   });
 
   it("asks about a keyword whose words are not on the CV, and reads the model's met or partial for it as missing: a keyword counts only on the CV or as a similar pair", async () => {
@@ -491,6 +519,49 @@ describe("scoreMatch: what the previous score keeps", () => {
     const score = await scoreMatch(deps(model), { ...input(), previous: previousOf(job, [ai("r0")], changes) });
     expect(asked(model).requirements.map((item: { ref: string }) => item.ref)).toEqual(["r0"]);
     expect(score.labels).toEqual([ai("r0")]);
+  });
+});
+
+describe("readsJob", () => {
+  const two: JobExtraction = { ...job, requirements: [job.requirements[0]!, { text: "Kubernetes", kind: "nice", category: "skill" }] };
+  const withKeywords: JobExtraction = { ...two, keywords: ["SQL", " ", "sql", "Power BI"] };
+  const scoreOf = (on: JobExtraction, labels: MatchLabel[], changes: Partial<MatchScore> = {}): MatchScore =>
+    ({ ...computeMatchScore({ job: on, labels, cvSeniority: null, keptInferred: new Set() }), ...changes });
+  const read = scoreOf(withKeywords, [ai("r0"), ai("r1", { status: "missing", evidence: null }), label("k:SQL", { by: "text" }), ai("k:Power BI", { status: "missing", evidence: null })]);
+
+  it("is true for a score just worked out for the job, a blank keyword and two keywords differing only in letter case included", async () => {
+    const model = fakeModel(() => ({ labels: [label("r0"), label("r1", { status: "missing", evidence: null })] }));
+    const score = await scoreMatch(deps(model), { ...input(), job: withKeywords });
+    expect(score.labels.map(({ ref }) => ref)).toEqual(["r0", "r1", "k:SQL", "k:Power BI"]);
+    expect(readsJob(score, withKeywords)).toBe(true);
+    expect(readsJob(read, withKeywords)).toBe(true);
+    // The same keywords in another order and letter case are still the job's keywords.
+    expect(readsJob(read, { ...withKeywords, keywords: ["power bi", "SQL"] })).toBe(true);
+    const bare = scoreOf(two, [ai("r0"), ai("r1", { status: "missing", evidence: null })]);
+    expect(readsJob(bare, two)).toBe(true);
+    expect(readsJob(bare, { ...two, keywords: [] })).toBe(true);
+    expect(readsJob(bare, { ...two, keywords: ["  "] })).toBe(true);
+  });
+
+  it("is false once a requirement line was reworded, added, removed or moved; a line's kind alone changes nothing", () => {
+    const [first, second] = withKeywords.requirements as [JobExtraction["requirements"][number], JobExtraction["requirements"][number]];
+    for (const requirements of [
+      [first, { ...second, text: "Docker" }], [first], [first, second, { ...second, text: "Docker" }], [second, first], [],
+    ]) expect(readsJob(read, { ...withKeywords, requirements }), JSON.stringify(requirements)).toBe(false);
+    expect(readsJob(read, { ...withKeywords, requirements: [first, { ...second, kind: "must" }] })).toBe(true);
+  });
+
+  it("is false once the job's keywords are not the ones the score labels: one more, one less, another one, none", () => {
+    for (const keywords of [["SQL", "Power BI", "Excel"], ["SQL"], ["SQL", "Tableau"], [], undefined]) {
+      expect(readsJob(read, { ...withKeywords, keywords }), JSON.stringify(keywords)).toBe(false);
+    }
+    const bare = scoreOf(two, [ai("r0"), ai("r1", { status: "missing", evidence: null })]);
+    expect(readsJob(bare, { ...two, keywords: ["SQL"] })).toBe(false);
+  });
+
+  it("is false for a score under the old rule, and for one that keeps no lines", () => {
+    expect(readsJob({ ...read, policy: "match/1" }, withKeywords)).toBe(false);
+    expect(readsJob({ ...read, requirementTexts: undefined }, withKeywords)).toBe(false);
   });
 });
 

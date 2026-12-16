@@ -151,6 +151,20 @@ export const QuestionSchema = z.object({
   adLine: z.string().optional(),
   /** Asked after the wait, about something the tailored CV shows less of than the Base CV did. Once per run. */
   supplement: z.boolean().optional(),
+  /** Every Score 1 gap the row stands for, the main one first (`gap`): a requirement and the keyword that says the same thing. */
+  gaps: z.array(z.string()).optional(),
+  /** The answer is already known: shown filled in under "We already know", where the person can change it. */
+  known: z.boolean().optional(),
+  /** Where a known answer comes from: the person's kept answers, or what they said while enriching the CV. */
+  from: z.enum(["bank", "enrich"]).optional(),
+  /** A known row's answer: "Yes" with the roles, "No", or a level. */
+  prefill: z.object({ value: z.string(), roleIds: z.array(z.string()).optional() }).optional(),
+  /** The skills list a confirmed tool or skill belongs to when it has to be added there. */
+  group: z.enum(["technical", "professional"]).optional(),
+  /** The key the answer is kept under, for every job: one per tool or skill, language, or certificate. */
+  bankKey: z.string().optional(),
+  /** A level question's language, by its English name. */
+  language: z.string().optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 

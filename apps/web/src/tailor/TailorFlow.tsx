@@ -79,7 +79,11 @@ export function TailorFlow() {
     setPhase({ kind: "asking" });
     try {
       // The questions are about the roles, so a run that redoes only other sections asks none.
-      const questions = current.sections.some(isRoleSection) ? await api.askGaps(current.id) : [];
+      const roles = current.sections.some(isRoleSection);
+      // The job's page may have asked for them ahead: a request still running is waited for, whatever its outcome, so
+      // the rows are worked out once. The flow starts no such request itself.
+      if (roles) await api.preparedQuestions(jobId)?.catch(() => {});
+      const questions = roles ? await api.askGaps(current.id) : [];
       const known = new Set(questions.map((question) => question.id));
       const asked = { ...current, questions: [...(current.questions ?? []).filter((question) => !known.has(question.id)), ...questions] };
       track(asked);
@@ -240,8 +244,10 @@ export function TailorFlow() {
     body = <SteerConfirm busy={phase.busy} onCancel={() => setPhase(phase.resume)} onRedo={() => void restart(phase.steering, phase)} />;
   } else if (phase.kind === "questions") {
     const { questions, resume, lower } = phase;
-    // Asked because the match fell: with nothing ticked, tailoring again would write the same CV, so the result opens.
-    const nothingNew = (answers: Answer[]) => lower && resume && !answers.some((answer) => answer.use === "used");
+    // Asked because the match fell: with nothing new said, tailoring again would write the same CV, so the result opens.
+    // Something new is a role ticked, or a language's level or a certificate held (an answer picked that is no "no").
+    const said = (answer: Answer) => answer.use === "used" || (answer.via === "option" && !answer.use);
+    const nothingNew = (answers: Answer[]) => lower && resume && !answers.some(said);
     body = <GapQuestions questions={questions} roles={cv?.experience ?? []} locale={locale} answers={run?.answers ?? []} busy={phase.busy}
       lower={lower ? { from: baseScore?.total ?? null, to: score?.total ?? null } : undefined}
       onSubmit={(answers) => (nothingNew(answers) ? setPhase(resume!) : void submit(questions, answers, resume, lower))}

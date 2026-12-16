@@ -1,4 +1,5 @@
 import type { CvContent, MatchScore, Steering, TailorRun, TailoredCv } from "@resumora/shared";
+import { BANK_LIMIT, bankRowFits, readAnsweredRun, readBankRow, readDraft, RUNS_LIMIT, type BankRow, type QuestionDraft } from "./answer-bank.ts";
 import { sameCv, TAILORING_KINDS, type JobSummary, type ScoreTarget, type TailorRepo, type ToneExamples } from "./repo.ts";
 import type { SimilarVerdict } from "./similar.ts";
 import { withColumns } from "./steering.ts";
@@ -14,9 +15,15 @@ export type MemoryTailorDocs = {
   scoreStale: Set<string>;
   /** similar_pairs, by user and pair key. */
   similar: Map<string, SimilarVerdict>;
+  /** answer_bank, by user and key: each person's kept answers, the one saved last at the end. */
+  bank: Map<string, { userId: string; row: BankRow }>;
+  /** question_drafts, by user and job: one per person and job. */
+  drafts: Map<string, { userId: string; jobId: string; draft: QuestionDraft }>;
 };
-export const memoryTailorDocs = (): MemoryTailorDocs =>
-  ({ cvs: new Map(), runs: new Map(), steering: new Map(), toneExamples: new Map(), scoreStale: new Set(), similar: new Map() });
+export const memoryTailorDocs = (): MemoryTailorDocs => ({
+  cvs: new Map(), runs: new Map(), steering: new Map(), toneExamples: new Map(), scoreStale: new Set(), similar: new Map(),
+  bank: new Map(), drafts: new Map(),
+});
 
 export type MemoryTailorStore = Map<string, {
   userId: string;
@@ -190,6 +197,34 @@ export function memoryTailorRepo(userId: string, store: MemoryTailorStore = new 
         if (row.by === "ai" && docs.similar.has(at)) continue;
         docs.similar.set(at, structuredClone(row));
       }
+    },
+    async bankRows() {
+      return [...docs.bank.values()].filter((kept) => kept.userId === userId).reverse().slice(0, BANK_LIMIT)
+        .flatMap((kept) => readBankRow(kept.row) ?? []);
+    },
+    async saveBankRows(rows) {
+      // As the table: one row it would refuse fails the whole save, and nothing of it is kept.
+      if (!rows.every(bankRowFits)) throw new Error("answer_bank upsert failed: a row breaks the table's checks");
+      const updatedAt = new Date().toISOString();
+      for (const row of rows) {
+        const at = JSON.stringify([userId, row.key]);
+        // Deleted first, so a key saved again counts as the one saved last.
+        docs.bank.delete(at);
+        docs.bank.set(at, { userId, row: { ...structuredClone(row), updatedAt } });
+      }
+    },
+    async questionDraft(jobId) {
+      const kept = docs.drafts.get(JSON.stringify([userId, jobId]));
+      return kept ? readDraft(kept.draft) : null;
+    },
+    async saveQuestionDraft(jobId, draft) {
+      docs.drafts.set(JSON.stringify([userId, jobId]), { userId, jobId, draft: { ...structuredClone(draft), updatedAt: new Date().toISOString() } });
+    },
+    async answeredRuns() {
+      // Newest first; of two runs changed at the same moment, the one created last.
+      return [...docs.runs.values()].filter((run) => run.userId === userId && run.answers !== null).reverse()
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RUNS_LIMIT)
+        .flatMap((run) => readAnsweredRun({ jobId: run.jobId, questions: run.questions, answers: run.answers, updatedAt: run.updatedAt }) ?? []);
     },
   };
 }

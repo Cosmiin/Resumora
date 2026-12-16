@@ -40,7 +40,7 @@ export type PromptEntry = {
 
 export const PROMPT_FILES: PromptFile[] = [
   { path: "imports/prompts.ts", version: 2, hash: "9e638915e4b2" },
-  { path: "jobs/prompts.ts", version: 2, hash: "6423b5820b04" },
+  { path: "jobs/prompts.ts", version: 3, hash: "df2f5058ee95" },
   { path: "enrich/prompts.ts", version: 2, hash: "0b52702674c0" },
   { path: "enrich/item-lines.ts", version: 1, hash: "57adc7ef6c19" },
   { path: "enrich/achievements.ts", version: 1, hash: "cc8d0843cc42" },
@@ -50,7 +50,7 @@ export const PROMPT_FILES: PromptFile[] = [
   { path: "enrich/project-prompts.ts", version: 1, hash: "32bf29166f6b" },
   { path: "skill-name.ts", version: 1, hash: "a7b0d66d1fdc" },
   { path: "prompts/language.ts", version: 2, hash: "29c65aa7ceaa" },
-  { path: "tailor/question-prompts.ts", version: 1, hash: "65d0a1f22597" },
+  { path: "tailor/question-prompts.ts", version: 3, hash: "0ff2df816f97" },
   { path: "tailor/tone-examples.ts", version: 1, hash: "c69718cc1881" },
   { path: "tailor/score-prompts.ts", version: 5, hash: "4769a0626731" },
   { path: "tailor/similar-prompts.ts", version: 1, hash: "f205ebc68dfc" },
@@ -72,8 +72,8 @@ export const PROMPTS: PromptEntry[] = [
     purpose: "Reads a job ad into title, company, requirements (must or nice, with a category), duties and level. No keywords (own call) and no benefits.",
     checks: "Job schema; a page that is not a job ad is refused." },
   { task: "job_keywords", flow: "job", tier: "base", files: ["jobs/prompts.ts"],
-    purpose: "Picks the ad's ATS keywords, most important first, in the ad's own words; runs beside job_extract on the same page text.",
-    checks: "Schema; repeats dropped (letter case and spacing aside); tried once more on failure, then the job is saved without keywords." },
+    purpose: "Picks the ad's ATS keywords: what a recruiter would search a CV for (tools, methods, standards, certifications, hard skills, domain terms), most important first, in the ad's own words, each with the other form the page uses for it; never the job's title, a team or a company. Runs beside job_extract on the same page text.",
+    checks: "Schema; repeats dropped (letter case and spacing aside); a keyword that repeats an earlier keyword's other form is dropped; an other form is kept only when the page writes it as whole words and it repeats nothing kept, at most four to a keyword; tried once more on failure, then the job is saved without keywords." },
 
   // Enrichment
   { task: "enrich_score", flow: "enrich", tier: "base", files: ["enrich/prompts.ts"],
@@ -120,8 +120,8 @@ export const PROMPTS: PromptEntry[] = [
     purpose: "Checks each new pair of a similar label, the CV's thing and the ad's thing, as the same thing, a similar one or unrelated, before the score counts it; the verdict is kept per person and reused at every job.",
     checks: "Schema; one call for all new pairs, each answered exactly once or the score fails and nothing is kept; only the two terms and the ad's line are sent, never a line of the CV; a pair with a kept verdict, the person's above all, is never sent again; the status follows from the verdict in code." },
   { task: "tailor_questions", flow: "tailor", tier: "base", files: ["tailor/question-prompts.ts", "skill-name.ts"],
-    purpose: "Writes the few questions that close the ad's gaps (asked once, and again only when the match would end lower).",
-    checks: "Schema; capped per run and per role; a question about something the CV already shows is dropped." },
+    purpose: "Writes the wording of the rows asked before a tailoring, which code chooses and orders (asked once, and again only when the match would end lower); and the few questions a single role or section is asked.",
+    checks: "Schema; the rows: every row sent comes back once under its id, a requirement's row without its text or a name fails the call and nothing is asked, a keyword's row is then asked under its own term, a hint is kept only when it stands in a line of a role it names, a certificate's name only when it stands in the ad's line, a kept answer's name only when it was sent; the questions of a role or section: capped per run and per role, and one about something the CV already shows is dropped." },
   { task: "tailor_tone_examples", flow: "tailor", tier: "base", files: ["tailor/tone-examples.ts"],
     purpose: "Shows one of the person's own lines in each tone, for the tone choice.",
     checks: "Schema; examples only, never written into the CV." },

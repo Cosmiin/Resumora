@@ -6,6 +6,7 @@ import {
 import { storedCv } from "../cv/supabase-repo.ts";
 import { ApiError } from "../errors.ts";
 import type { AuthUser, Env, SupabaseEnv } from "../env.ts";
+import { BANK_LIMIT, readAnsweredRun, readBankRow, readDraft, RUNS_LIMIT } from "./answer-bank.ts";
 import { sameCv, TAILORING_KINDS, type JobSummary, type TailorRepo } from "./repo.ts";
 import type { SimilarVerdict } from "./similar.ts";
 import { withColumns } from "./steering.ts";
@@ -255,8 +256,48 @@ export function supabaseTailorRepo(env: SupabaseEnv, user: AuthUser): TailorRepo
     },
     similarVerdicts: (keys) => similarVerdictsIn(db, keys),
     saveSimilarVerdicts: (rows) => saveSimilarIn(db, user.id, rows),
+    async bankRows() {
+      const { data, error } = await db.from("answer_bank").select(BANK_COLUMNS).order("updated_at", { ascending: false }).limit(BANK_LIMIT);
+      if (error) throw new Error(`answer_bank select failed: ${error.message}`);
+      return data.flatMap((row) => readBankRow({
+        key: row.key, kind: row.kind, name: row.name, answer: row.answer, roleIds: row.role_ids, jobId: row.job_id, updatedAt: row.updated_at,
+      }) ?? []);
+    },
+    async saveBankRows(rows) {
+      // One row per key, the last one named: Postgres refuses to update one row twice in one statement.
+      const unique = new Map(rows.map((row) => [row.key, row]));
+      if (unique.size === 0) return;
+      const at = new Date().toISOString();
+      const { error } = await db.from("answer_bank").upsert([...unique.values()].map((row) => ({
+        user_id: user.id, key: row.key, kind: row.kind, name: row.name, answer: row.answer, role_ids: row.roleIds, job_id: row.jobId, updated_at: at,
+      })), { onConflict: "user_id,key" });
+      if (error) throw new Error(`answer_bank upsert failed: ${error.message}`);
+    },
+    async questionDraft(jobId) {
+      const { data, error } = await db.from("question_drafts").select(DRAFT_COLUMNS).eq("job_id", jobId).maybeSingle();
+      if (error) throw new Error(`question_drafts select failed: ${error.message}`);
+      return data ? readDraft({ cvHash: data.cv_hash, adHash: data.ad_hash, language: data.language, rows: data.rows, updatedAt: data.updated_at }) : null;
+    },
+    async saveQuestionDraft(jobId, draft) {
+      const { error } = await db.from("question_drafts").upsert({
+        user_id: user.id, job_id: jobId, cv_hash: draft.cvHash, ad_hash: draft.adHash, language: draft.language, rows: draft.rows,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id,job_id" });
+      if (error) throw new Error(`question_drafts upsert failed: ${error.message}`);
+    },
+    async answeredRuns() {
+      // Never the proposals: a run's are large, and only its questions and answers are read here.
+      const { data, error } = await db.from("tailor_runs").select(ANSWERED_COLUMNS).not("answers", "is", null)
+        .order("updated_at", { ascending: false }).limit(RUNS_LIMIT);
+      if (error) throw new Error(`tailor_runs select failed: ${error.message}`);
+      return data.flatMap((row) => readAnsweredRun({ jobId: row.job_id, questions: row.questions, answers: row.answers, updatedAt: row.updated_at }) ?? []);
+    },
   };
 }
+
+const BANK_COLUMNS = "key, kind, name, answer, role_ids, job_id, updated_at";
+const DRAFT_COLUMNS = "cv_hash, ad_hash, language, rows, updated_at";
+const ANSWERED_COLUMNS = "job_id, questions, answers, updated_at";
 
 const SCORE_COLUMNS = "policy, labels, parts, total, band, cv_hash";
 

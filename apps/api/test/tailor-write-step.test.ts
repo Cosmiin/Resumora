@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyCv, type CvContent, type JobExtraction, type Proposal, type TailorSection } from "@resumora/shared";
+import { computeMatchScore, emptyCv, LEVELS, type CvContent, type JobExtraction, type MatchScore, type Proposal, type TailorQuestion, type TailorSection } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
 import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import type { CvRepo } from "../src/cv/repo.ts";
@@ -455,5 +455,143 @@ describe("a gap the person ticked for a role", () => {
       expect(await bullets(docId)).toEqual(newer.bullets);
       expect(JSON.stringify((await tailored(docId)).review)).not.toContain("new-bullet");
     });
+  });
+});
+
+describe("the answers a run finishes with: put on the job's copy before it is scored", () => {
+  const finish = (runId: string) => post(`/v1/tailor-runs/${runId}/finish`);
+  const row = (id: string, over: Partial<TailorQuestion>): TailorQuestion =>
+    ({ id, section: "experience", roleId: null, text: id, kind: "skill", options: [], reason: id, scope: "all", ...over });
+  const german = row("german", { kind: "level", text: "German", skill: "German", language: "German", options: [...LEVELS], gap: "r1", gaps: ["r1"], bankKey: "lang:german" });
+  const trello = row("trello", { text: "Did you use Trello?", skill: "Trello", gap: "k:Trello", gaps: ["k:Trello"], bankKey: "trello" });
+  const picked = { questionId: "german", value: "C1", via: "option" };
+  const used = { questionId: "trello", value: "Yes", via: "option", use: "used", roleIds: [newer.id] };
+  const skills = async (docId: string) => (await tailored(docId)).content.technicalSkills.map((skill) => skill.name);
+  /**
+   * A run for another job, which also wants a language and a tool the Base CV does not show. The scorer's model call
+   * is answered whenever it comes: code decides the language and a tool that stands on the copy.
+   */
+  const wanted: JobExtraction = { ...job, requirements: [...job.requirements, { text: "Fluent German", kind: "must", category: "language" }], keywords: ["Trello"] };
+  async function open(language?: string, over: Partial<JobExtraction> = {}) {
+    jobId = crypto.randomUUID();
+    await jobs.repoFor("user-a").create({ id: jobId, source: "link", url: `https://example.test/${jobId}`, urlNormalized: jobId, rawText: "x", jsonLd: null });
+    await jobs.admin.finish(jobId, { ...wanted, ...over });
+    model = fakeModel(() => (JSON.stringify(model.requests.at(-1)).includes("Label how the CV shows") ? scoreReply() : replies.shift() ?? { results: [] }));
+    const started = await (await post(`/v1/jobs/${jobId}/tailor`, { tone: "formal", ...(language ? { language } : {}) })).json() as { run: { id: string }; tailoredCvId: string };
+    return { runId: started.run.id, docId: started.tailoredCvId };
+  }
+
+  it("saves a copy that has the level and the tool, and a score that counts both; never the Base CV", async () => {
+    const { runId, docId } = await open();
+    await repo().updateRun(runId, { questions: [german, trello] });
+    expect((await post(`/v1/tailor-runs/${runId}/answers`, { answers: [picked, used] })).status).toBe(200);
+    const res = await finish(runId);
+    expect(res.status).toBe(200);
+    const { score } = await res.json() as { score: MatchScore };
+    const doc = await tailored(docId);
+    expect(doc.content.languages).toEqual([{ id: expect.any(String), name: "German", level: "C1" }]);
+    expect(await skills(docId)).toEqual(["Excel", "Trello"]);
+    expect(doc.review).toMatchObject({ skills: { "new-skill:Trello": { kept: true, inferred: false, reviewed: false, text: "Trello" } } });
+    // The score is of the copy as it was saved: code reads the level and the tool on it.
+    expect(score.labels.map(({ ref, status }) => [ref, status])).toEqual([["r0", "met"], ["r1", "met"], ["k:Trello", "met"]]);
+    expect(doc.score).toMatchObject({ total: score.total });
+    const own = (await cv.get()).content;
+    expect([own.languages, own.technicalSkills, own.certifications]).toEqual([[], [{ id: "s1", name: "Excel" }], []]);
+
+    // Finished again: the same answer, no second scoring, and the copy as it was.
+    const calls = model.requests.length;
+    expect(await (await finish(runId)).json()).toMatchObject({ run: { status: "done" }, score: { total: score.total } });
+    expect(model.requests).toHaveLength(calls);
+    expect((await tailored(docId)).version).toBe(doc.version);
+  });
+
+  it("scores a copy the answers do not change as before, without saving it again", async () => {
+    const { runId, docId } = await open();
+    await repo().updateRun(runId, { questions: [german, trello], answers: [{ questionId: "german", value: "No", via: "option", use: "none" },
+      { questionId: "trello", value: "No", via: "option", use: "none" }] });
+    const before = await tailored(docId);
+    const { score } = await (await finish(runId)).json() as { score: MatchScore };
+    expect(score.labels.map(({ ref, status }) => [ref, status])).toEqual([["r0", "met"], ["r1", "missing"], ["k:Trello", "missing"]]);
+    expect((await tailored(docId)).content).toEqual(before.content);
+    expect((await tailored(docId)).review ?? {}).toEqual(before.review ?? {});
+    expect((await tailored(docId)).version).toBe(before.version);
+  });
+
+  it("reads the copy as it goes out: a tool named only by a line the four-line rule leaves out lands in Skills", async () => {
+    // A role of five lines. The job's match quotes four of them for a must-have, so the fifth is the one left out.
+    const quoted = ["Ran payroll for 40 staff", "Checked every payslip against its contract", "Closed each month with the finance team", "Answered staff questions about pay"];
+    const long = roleWith([...quoted, "Kept the team's weekly plan"], { company: "Northwind", title: "Payroll Specialist" });
+    await cv.save({ ...base, experience: [long] }, (await cv.get()).version);
+    const { runId, docId } = await open();
+    await repo().saveScore(jobId, "base", null, computeMatchScore({ job: wanted, cvSeniority: "mid", keptInferred: new Set(), labels: [
+      { ref: "r0", kind: "requirement", status: "met", evidence: quoted.join(" | "), inferred: false },
+      { ref: "r1", kind: "requirement", status: "missing", evidence: "", inferred: false },
+      { ref: "k:Trello", kind: "keyword", status: "missing", evidence: "", inferred: false },
+    ] }));
+    // The steps left the tool in the role's fifth line: the person ticked that role, and its writer named the tool there.
+    const written = await tailored(docId);
+    const content = structuredClone(written.content);
+    content.experience[0]!.bullets[4]!.text = "Kept the team's weekly plan in Trello";
+    expect(await repo().saveTailoredCv(docId, written.version, { content, review: {}, score: null })).toBe("ok");
+    await repo().updateRun(runId, { questions: [trello], answers: [{ questionId: "trello", value: "Yes", via: "option", use: "used", roleIds: [long.id] }] });
+
+    expect((await finish(runId)).status).toBe(200);
+    const doc = await tailored(docId);
+    expect(doc.content.experience[0]!.bullets.map((line) => line.text)).toEqual(quoted);
+    expect(await skills(docId)).toEqual(["Excel", "Trello"]);
+    expect(doc.score!.labels.find((label) => label.ref === "k:Trello")).toMatchObject({ status: "met" });
+  });
+
+  it("a Romanian copy gets the skill in comma-below letters, listed as a change the person can remove", async () => {
+    // The ad writes the word with a cedilla (\u0163); a Romanian CV goes out with the comma-below letter (\u021b).
+    const { runId, docId } = await open("ro", { keywords: ["Achizi\u0163ii"] });
+    await repo().updateRun(runId, { questions: [row("buying", { text: "Did you do the buying?", skill: "Achizi\u0163ii", gap: "k:Achizi\u0163ii", gaps: ["k:Achizi\u0163ii"] })],
+      answers: [{ questionId: "buying", value: "Yes", via: "option", use: "used", roleIds: [newer.id] }] });
+    expect((await finish(runId)).status).toBe(200);
+    expect(await skills(docId)).toEqual(["Excel", "Achizi\u021bii"]);
+    const doc = await tailored(docId);
+    expect(doc.review).toMatchObject({ skills: { "new-skill:Achizi\u021bii": { kept: true, text: "Achizi\u021bii" } } });
+    expect(doc.score!.labels.find((label) => label.kind === "keyword")).toMatchObject({ status: "met" });
+  });
+
+  it("does not put back a skill the person removed when a role is tailored again; a copy that starts over gets it again", async () => {
+    const { runId, docId } = await open();
+    await repo().updateRun(runId, { questions: [trello] });
+    expect((await post(`/v1/tailor-runs/${runId}/answers`, { answers: [used] })).status).toBe(200);
+    expect((await finish(runId)).status).toBe(200);
+    expect(await skills(docId)).toEqual(["Excel", "Trello"]);
+
+    // Removed on the final page.
+    const removed = await app.request(`/v1/tailored/${docId}/review`, { method: "PATCH", headers: { authorization: "Bearer token-a", "content-type": "application/json" },
+      body: JSON.stringify({ section: "skills", key: "new-skill:Trello", action: "remove", version: (await tailored(docId)).version }) });
+    expect(removed.status).toBe(200);
+    expect(await skills(docId)).toEqual(["Excel"]);
+
+    // The roles are tailored again: a new run over the same copy, and the same yes is sent once more.
+    const again = await (await post(`/v1/tailored/${docId}/retailor`, { sections: ["experience"] })).json() as { run: { id: string } };
+    await repo().updateRun(again.run.id, { questions: [trello] });
+    expect((await post(`/v1/tailor-runs/${again.run.id}/answers`, { answers: [used] })).status).toBe(200);
+    expect((await finish(again.run.id)).status).toBe(200);
+    expect(await skills(docId)).toEqual(["Excel"]);
+
+    // The copy starts over (the tone changed): the new run keeps the answers, and the yes is on the copy again.
+    const restarted = await (await post(`/v1/tailor-runs/${again.run.id}/steering`, { tone: "warm" })).json() as { run: { id: string } };
+    expect(await skills(docId)).toEqual(["Excel"]);
+    expect((await finish(restarted.run.id)).status).toBe(200);
+    expect(await skills(docId)).toEqual(["Excel", "Trello"]);
+  });
+
+  it("a copy in another language gets the language under its own name for it, and the tool under the ad's name", async () => {
+    const { runId, docId } = await open("ro");
+    await repo().updateRun(runId, { questions: [german, trello] });
+    expect((await post(`/v1/tailor-runs/${runId}/answers`, { answers: [picked, used] })).status).toBe(200);
+    expect((await finish(runId)).status).toBe(200);
+    const doc = await tailored(docId);
+    expect(doc.language).toBe("ro");
+    expect(doc.content.languages).toEqual([{ id: expect.any(String), name: "Germană", level: "C1" }]);
+    expect(await skills(docId)).toEqual(["Excel", "Trello"]);
+    // The roles ticked are the Base CV's: the copy keeps their ids, so the stored answer names a role of both.
+    expect((await repo().getRun(runId))!.answers).toContainEqual(used);
+    expect(doc.content.experience.map((item) => item.id)).toEqual([newer.id, older.id]);
   });
 });

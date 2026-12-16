@@ -96,6 +96,12 @@ describe("account export", () => {
   it("includes the person's verdicts on similar pairs", () => {
     expect(USER_TABLES).toContain("similar_pairs");
   });
+
+  it("includes the person's kept answers, right after the similar pairs, and not the prepared questions the app rebuilds", () => {
+    const tables: readonly string[] = USER_TABLES;
+    expect(tables.indexOf("answer_bank")).toBe(tables.indexOf("similar_pairs") + 1);
+    expect(tables).not.toContain("question_drafts");
+  });
 });
 
 describe("account deletion", () => {
