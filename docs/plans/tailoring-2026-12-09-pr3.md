@@ -886,6 +886,35 @@ Acceptance tests (`questions-trial.test.ts`, a stand-in model):
   differs; a bar 0.04 below the control fails and 0.03 passes.
 - Loading `run.ts` makes no model call.
 
+Rulings made while building (16 Dec):
+- The questions are asked in the CV's language (`cv.locale`), in both wordings.
+- The start asked for: "Did you" or "Have you" in English, "Ai" in Romanian (a whole word, letter case aside). A
+  language neither prompt gives a start for is held to the 12 words alone.
+- What is counted: the tick-the-roles questions a person is asked. A row that comes filled in, a language's level and
+  a certificate are not questions of the wording: they are not graded and are in no share.
+- The 3 points are counted in whole questions over every pair and run together (76 of 100 against 80 of 100 fails,
+  77 passes). A wording that asked nothing has no share and passes.
+- The kept answers a run starts from are each a "No" without roles: a "No" fills its row in whatever roles the CV
+  has. A pick is read from the row's kept-answer key, and only when the row is filled in from the kept answers (a
+  row the CV's enrichment already answers names none). A name `known.json` does not hold is not judged. A kept
+  answer that should have filled a row in and did not ("missed") is reported and has no bar.
+- A requirement's row is lost when code gives the requirement a row (`rowCandidates` and `pickRows`, on the same
+  score, job, CV without its header and kept answers) and no returned row stands for it. A failed wording call is
+  listed once, as the failed call: that is how the app loses a row (the call fails and nothing is asked).
+- The grader asks the provider's stronger model when it has one (the cost table names the model, and says when a
+  model has no price), under the trial-only task name `questions_grade`, with a 120 s limit. Its message holds each
+  question's text and skill only: nothing says which wording they come from. A question the reply leaves out has no
+  answers and passes nothing; a failed grader call is a problem of the run.
+- `control.ts` is written by a script from the live commit's own file, and a test holds the fingerprint of its
+  prompt. It leaves out what the trial neither gives nor reads: the stored run and its earlier answers, the roles a
+  question suggests with their hint, the line that says why a question is asked. Its failures are not wrapped.
+- `known.json` holds only names code alone would not match (none is under a keyword's own key) and that stand in
+  none of the three prompts. A name given as the same thing is for a label that has a row when the model finds
+  nothing on the CV: a label code itself finds there never has one, so a tool the CV already lists (Postgres, Excel)
+  is kept only as a related name. Tests check all of it, and that the label of each name is one of its pair's job.
+- The share of rows without a keyword that keep one name is counted over the runs that came back, and shown for
+  both wordings. The screen gets the report without the list of questions; the file gets all of it.
+
 Out of scope: running it (a separate step after the whole-branch review, announced first).
 
 ---

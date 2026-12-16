@@ -1,0 +1,43 @@
+{
+  "en-backend-mid-match": {
+    "same": [
+      { "name": "Query optimisation", "ref": "k:query optimization" }
+    ],
+    "related": ["Stripe", "MySQL", "Postgres"]
+  },
+  "ro-contabil-match": {
+    "same": [
+      { "name": "Contabilitate furnizori", "ref": "k:contabilitatea furnizorilor" }
+    ],
+    "related": ["Contabilitate clienți", "WinMentor", "Microsoft Excel"]
+  },
+  "en-teacher-product-analyst-switch": {
+    "same": [
+      { "name": "User behaviour", "ref": "k:user behavior" },
+      { "name": "Controlled experimentation", "ref": "k:controlled experiments" }
+    ],
+    "related": ["Google Analytics", "User interviews"]
+  },
+  "en-engineering-manager-long-career": {
+    "same": [
+      { "name": "Subscription-based software", "ref": "k:subscription software" },
+      { "name": "Production ops", "ref": "k:production operations" }
+    ],
+    "related": ["Billing systems", "Kubernetes"]
+  },
+  "en-support-weak-cv": {
+    "same": [
+      { "name": "Escalation handling", "ref": "k:escalations" },
+      { "name": "Helpdesk tools", "ref": "k:helpdesk software" }
+    ],
+    "related": ["Zendesk", "Live chat"]
+  },
+  "en-chef-data-engineer-mismatch": {
+    "same": [
+      { "name": "Data modelling", "ref": "k:data modeling" },
+      { "name": "Automated testing", "ref": "k:automated tests" },
+      { "name": "Python 3", "ref": "k:Python" }
+    ],
+    "related": ["Snowflake", "Apache Airflow", "GitHub"]
+  }
+}

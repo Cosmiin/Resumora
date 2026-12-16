@@ -1,0 +1,54 @@
+# Questions trial
+
+Checks the wording of the new question rows against today's questions, on the bar of design 9
+(`docs/superpowers/specs/2026-12-09-tailoring-score-questions-design.md`): the wording ties or beats today's. Which
+rows there are and their order is code, tested by unit tests; the trial only reads what the wording call may change.
+
+- **Pairs:** the six of `eval/tailor/fixtures.json` with the keywords of `eval/score-trial/pairs.json`, plus one local
+  pair when `EVAL_REAL` names it. The questions are asked in the CV's language.
+- **Per pair:** one score (the new match score, on the recruiter view), so both wordings get the same labels. Then 5
+  runs of the new rows (`buildRows`) and 5 of today's questions (`control.ts`: the live prompt, message, reply shape
+  and keep rules, frozen at `abf8400a`), in turn, in the same hour, with nothing kept between runs.
+- **Kept answers:** each run of the new rows starts from the answers `known.json` gives the pair's person, by name:
+  some are another name or spelling of one of the job's keywords (the row may come back filled in), some are only
+  related to one (no row may). They were set by hand before any run, and none is in a prompt. A local pair has none.
+- **Grader** (`grader.ts`): one call per run and wording, on the stronger model when the provider has one, without
+  being told which wording it reads. Three yes-or-no answers per question: it asks about one thing; it can be
+  answered without knowing this job; its skill names what it asks about, as a CV would. The answers are in the
+  report as they came back, and what they add up to is worked out in code.
+
+Counted: the tick-the-roles questions a person is asked. A row that comes filled in, a language's level and a
+certificate are not questions of the wording.
+
+| Bar | Pass |
+|---|---|
+| Questions with three yeses from the grader, over all pairs and runs | new at most 3 points under today's |
+| Questions of at most 12 words that start as asked ("Did you", "Have you"; in Romanian "Ai") | new at most 3 points under today's |
+| Runs of the new rows in which a requirement's row did not come back (a failed wording call is one) | 0 |
+| Rows filled in from a kept answer that is about something else | 0 |
+
+Also reported, without a bar: the kept answers that should have filled a row in and did not, the rows without a
+keyword that came back under one name in all 5 runs, the certificates' names, every question of both wordings, and
+the calls and cost by part (prices from `eval/providers.ts`). The local pair's questions are read by hand as well.
+
+## Run it (real AI, paid)
+
+Say the number of calls and the cost to Cosmin first. With 7 pairs: 7 scores (each may add one similar check), 70
+wording calls and up to 70 grader calls; a failed call is tried once more. Run on Claude only:
+
+```
+$env:EVAL_PROVIDER = "anthropic"
+$env:EVAL_DEV_VARS = "<a checkout's apps/api/.dev.vars>"
+$env:EVAL_REAL = "<a local JSON file: { id, cv, job }>"
+npm run eval:questions
+```
+
+From `apps/api`. The keys are read as in the other trials and never printed. `EVAL_REAL` is optional: the person's
+Base CV and a job of theirs, read once from the database into a local file that is never committed. The report is
+`node_modules/.cache/eval/questions-trial.md` (outside git, since its questions can be about that CV); the screen
+gets it without the list of questions. The run fails when a bar fails.
+
+## In `npm test`
+
+`test/questions-trial.test.ts` checks the measures, `known.json`, the frozen keep rules and the run with a stand-in
+model: no provider, no cost.
