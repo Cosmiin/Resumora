@@ -467,3 +467,34 @@ through its keywords and the title rule included), the wording and the runs, the
 and the stale check, and the web screens. It did not run the tests itself; they ran here before each commit.
 This was the part's second and last whole-branch review. Tasks 12 to 14 change files of tasks 2, 4, 5 and 11.
 next: the second trial on Claude (announced to Cosmin with the first run's result: about 200 calls, under 2 dollars).
+
+## Trial on Claude, second run (16 Dec) — every bar holds
+when: 15:46 to 15:57 UTC, on head 1796e505 (tasks 1 to 14). 207 calls, none failed, $1.76, all on Sonnet 5.5 (no
+stronger model is set locally, so the grader is the writer's own model, as in the first run). All three exited 0.
+- Full run (7 pairs, 140 calls, $1.0961). Graded, on the labels both asked about (the bar): new 97/104 (93%), today
+  62/105 (59%). Over all questions (no bar): new 127/155 (82%), today 108/159 (68%); the first run had 61% against
+  67%, so the new wording now leads on the old measure too. Shape: new 155/155, today 157/159. Kept answers: 55
+  taken rightly, 0 wrongly (20 in the first run), 0 missed. No run lost a requirement's row. Same name: new 6/6,
+  today 7/11. Only the new wording asked: 30/51 (59%); only today's: 46/54 (85%).
+- Cosmin's pair alone, asked in Romanian (22 calls, $0.3698). The bar: new 55/57 (96%), today 41/57 (72%). All
+  questions: new 71/95 (75%), today 44/60 (73%). Shape: new 95/95, today 0/60 (today's questions come in English).
+  Only the new wording asked: 16/38 (42%). Same name: 3/5. Every name stayed in the ad's language.
+- Keywords (45 calls, $0.2968): 10 of 10 ads pass, 7 to 10 keywords each (two ads have 7); no keyword of the new
+  lists is the job's title or company, one in each of today's ten lists.
+today's wording is the same in both runs (67% then 68% over all questions): the control is steady.
+
+Read by hand, Cosmin's pair, every question of the five runs in each language:
+- They read right. A keyword's row asks about the keyword alone ("Did you use Zendesk?", "Ai lucrat în HR?"); no
+  question joins two things in English; the names stay in the ad's language in the Romanian runs.
+- The questions only the new wording asked and the grader failed are the lines about a kind of team or a way of
+  working (r0, r6, r9: 0 of 5 each, on "skill named" or "any job") and the team's name his job kept as a keyword
+  when it was read on 7 Dec (0 of 4 and 0 of 5). The first are asked by design (pick B) and read right ("Have you
+  worked in a startup?"). The second no wording can mend: adding the job again gives the new list.
+- Blemishes, told to Cosmin with the result:
+  1. One English run of five words every row with "use" ("Did you use HR?", "Did you use change management?"):
+     clumsy for a field or a kind of work. None of the Romanian runs does. The two examples a keyword's row has in
+     the prompt are both about a tool; a sentence on choosing the verb is a prompt change and needs its own trial.
+  2. In 3 of 5 Romanian runs the negotiation line's question adds "cu clienți sau parteneri".
+  3. In the Romanian runs two lines' names moved between two names (the line about the team: "Global operations",
+     "Operations management"; the line about little supervision: "Self-management", "Project management").
+verdict: every bar holds and the questions read right, so the part is published. Reports stay outside git.
