@@ -1,0 +1,724 @@
+# Tailoring, PR 3 of 3: questions from code, kept answers, keyword rules — implementation plan
+
+> Built with the resumora `claude-build` skill (owner's rule): one task at a time, test-first, a fresh review agent per
+> task, then a whole-branch review. Progress goes to `docs/plans/tailoring-2026-12-09-pr3.progress.md`.
+
+**Goal:** The questions before tailoring are chosen and ordered by code from the Base score (up to 20 new ones, the
+most valuable first), an answer is kept once and reused at every job, a "Yes" always leaves a trace on the job's CV,
+the keyword list holds only what a recruiter would search for, and the questions are ready when the person starts.
+
+**Architecture:** Code turns the Base score's labels into rows (use, level, holds), joins a keyword to the requirement
+that says the same thing, ranks them with the score's own formula and takes the first 20; one `tailor_questions` call
+only writes their wording. Answers go into a new owner-only table (`answer_bank`) when the screen is sent and come back
+pre-filled under "We already know". When a run finishes, code writes level, certificate and unshown "Yes" answers into
+the job's copy before the score. The job page asks the server to prepare the rows in the background
+(`question_drafts`); the run copies a draft that still matches.
+
+**Tech stack:** TypeScript, zod 4, Hono (API Worker), Supabase Postgres (migration + pgTAP), React with react-router
+and TanStack Query (web), vitest and Testing Library.
+
+**Spec:** `docs/superpowers/specs/2026-12-09-tailoring-score-questions-design.md`, sections 6.6–6.10, with 3, 7, 9, 10,
+11. Notes taken while reading the code: `docs/plans/tailoring-2026-12-09-pr3.notes.md`.
+
+## Global constraints
+
+- The score's rule stays `match/2`: no change to its weights, its prompt (`tailor_score`) or the similar check.
+- `stripHeader` before every AI call. No name, contact detail or photo reaches an AI; the wording call gets skill
+  names from the bank, never an answer's roles.
+- No new AI task: `tailor_questions` and `job_keywords` keep their names and tiers, so `log_ai_call` is untouched.
+- One new migration file, `supabase/migrations/20261216090000_answer_bank.sql`. Never edit an applied migration, never
+  `npm run db:reset`, never `supabase migration down`.
+- No secret file is opened (`.env*`, `.dev.vars`). No new npm package.
+- A prompt change raises its file's version and hash in `apps/api/src/prompts/registry.ts`. A prompt's examples use no
+  word from the trial pairs (`eval/tailor/fixtures.json`, `eval/jobs/cases`), from Cosmin's CV or from his 7 Dec job.
+- A failed model call inside a request is `ApiError(502, "ai_failed", …)`.
+- Every new string exists in `en-*.ts` and `ro-*.ts`, Romanian with ș and ț (comma below).
+- Readers first (spec 7): every new field is optional, and rows and jobs stored before this PR read as they do today.
+- The only product limit is the spec's: at most 20 new rows. Technical bounds are listed under the calls below.
+- Lint, typecheck and `npm test` pass before every push.
+
+## Review focus
+
+Failure modes the spec implies that no single task's main tests exercise, each pinned by a test in the task named:
+
+1. A browser tab opened before the deploy shows a level or certificate row as a tick-the-roles row and sends "Yes" with
+   roles: nothing is kept in the bank, nothing reaches the writers and nothing is added to the copy. Tasks 4 and 7.
+2. Tailoring starts while the background preparation is still running, after it failed, or after the CV, the ad or the
+   app's language changed: the flow waits for the request that is running, builds the rows live when no draft matches,
+   and a failure shows the error with "Try again", never an empty screen. Tasks 8 and 10.
+3. A kept "Yes" whose roles are gone (roles deleted, or the Base CV replaced): with every role gone the row is asked
+   again as new; with some gone it comes pre-filled with the roles that remain, never with an id the CV lacks. Task 5.
+4. The person removes a skill the answers added, then the run is finished again, or a role is tailored again and the
+   same "Yes" is sent once more: the skill is not put back. A restart (the copy starts over) adds it again while the
+   answer is still "Yes". Task 7.
+5. A copy in another language than the Base CV: the ticks keep the Base CV's role ids, a level answer adds the language
+   under its name in the copy's language, and a skill is added with the ad's name. Tasks 7 and 9.
+
+## Calls this plan makes (the design left them open; listed in the PR for Cosmin)
+
+- **Answers change the copy when the run finishes**, in `finishRun` before `settle` and the score, not "before the
+  roles are written" (spec 6.9): the writers read the Base CV, never the copy; `prepareRun` translates only a copy that
+  still equals its snapshot; `mergeStep` replaces `review.skills` at the skills step; a restart resets the copy. One
+  pure function, safe to run twice. Limit: it runs after the two-page fit (a download fits its file again).
+- **Answer values, with no schema change.** Level: `value` "A1"…"C2", `via: "option"`, no `use`. Holds yes:
+  `value: "Yes"`, no `use`. Any no ("I don't speak it" too): `value: "No"`, `use: "none"`. Every row has `scope: "all"`
+  and `section: "experience"`, as today.
+- **Level and holds answers never reach a writer**: `passProposals` and the ticked list take only `kind === "skill"`
+  rows. Without this a level answer would read as "Yes, in the roles ticked".
+- **A known row carries its answer on the question** (`known`, `from`, `prefill`, `bankKey`), not in `run.answers`:
+  the flow skips the screen when every question has an answer, and a pre-fill must be seen before it is sent.
+- **Rows are chosen in code, then worded.** A requirement's use row that does not come back from the wording call
+  fails the call (502, "Try again"), as the scorer does for a requirement; a keyword's row that does not come back
+  uses its term as its text. A row found answered after wording (`answeredBy`, or its skill is a bank key) moves to
+  "We already know"; its place among the 20 is not refilled.
+- **A keyword joins a requirement's row only when it is the one keyword of the job standing in that line** (then the
+  two say the same thing: "Experience with Power BI" and "Power BI"). A line that lists several keywords keeps its own
+  row and each keyword its own, so a "Yes" never claims a tool the person did not tick. A row carries at most one
+  keyword. This narrows the spec's grouping (6.7).
+- **A keyword that is a language's name** ("English") is never a use row: it joins that language's level row, gives a
+  level row of its own when the CV lacks the language, and gives no row when the CV lists it.
+- **A use row with a keyword has that keyword's term as its `skill`** (set by code); only a row without a keyword gets
+  its `skill` from the wording call. The Skills fallback adds that `skill`.
+- **Bank keys.** Use: `sameSkill(skill)`. Level: `lang:<folded English name>`. Holds: `cert:<sameSkill(name)>`.
+- **A certificate is named by the wording call**, kept only when the name stands in the requirement's line
+  (`hasTerm`); without one, the row's joined keyword is the name; without either there is no row (the final page names
+  the requirement, as today). The spec's "holds rows need no AI" would put the ad's sentence in the CV's certificates.
+- **A level answer never lowers a level the CV shows**: it sets the level when the copy's entry has none readable or a
+  lower one, and adds the language when the copy lacks it.
+- **Enrichment pre-fill** reads a role's `facts.items` and the answers of its notes without `jobId` that do not start
+  with a no. The bank wins over it.
+- **One-time import**: with an empty bank, the person's 200 newest earlier runs with answers are read, the newest
+  answer per key kept; a stored "something similar" reads as no.
+- **A Base score is also worked out again when the job's requirement lines or keywords changed since it was read**
+  (before: only when the CV changed). The rows name the job's lines by their place, so a score of other lines would ask
+  about the wrong ones. One score call after a job edit.
+- **The other form of a keyword is kept only when it stands on the ad's page** as a whole word, at most 4 per keyword.
+- **The draft** is written in the app's language (the `x-interface-language` header, as today's questions), is tied to
+  the Base score's `cvHash` and a hash of the ad's lines and keywords (`ad_hash`, a column the spec does not name), is
+  kept after use, and is matched by the run's first questions call. Its known rows are worked out again from the bank
+  and the CV when it is used. The server prepares nothing for a job that already has a tailored CV.
+- **Technical bounds**: 120 answers a request (was 12); the 1000 newest bank rows are read; a known row has no limit.
+- **Old tabs during the deploy**: an answer of another kind than its row is ignored (review focus 1).
+- **Trial bars** (Task 11): the new wording ties or beats today's when its share is at most 3 points lower; no run
+  loses a requirement's row; no `answeredBy` names a skill that is not the same one. The keywords trial gets a
+  same-hour control with today's prompt.
+- **Not changed**: `askAcross`, the per-role `askQuestions`, the line ranking (`relevance`) and the changes list keep
+  reading a keyword's term only; an added level or certificate has no entry in "What changed" (it shows in the gains
+  and can be changed through the answers or the editor).
+
+---
+
+## Task 1: Shared: the row's fields, keyword forms, language gaps and names, the points of a row
+
+Goal: The shared package can describe every row PR 3 builds and answer the three questions code needs: which
+languages a requirement still asks for, what a language is called on a CV, and what a set of labels is worth.
+
+Scope:
+- files: `packages/shared/src/tailor.ts`, `packages/shared/src/jobs.ts`, `packages/shared/src/languages.ts`,
+  `packages/shared/src/tailor-insights.ts`, `packages/shared/src/recruiter-view.ts`, `packages/shared/src/index.ts`,
+  `packages/shared/src/tailor.test.ts`, `packages/shared/src/jobs.test.ts`, `packages/shared/src/languages.test.ts`,
+  `packages/shared/src/tailor-insights.test.ts`, `packages/shared/src/recruiter-view.test.ts`
+- new_files: none
+- deps: none
+- size: ~200 lines plus tests
+
+Interfaces (produced; used by Tasks 2–10):
+- `QuestionSchema` gains, all optional: `gaps: string[]` (every label the row stands for, the main one first, equal to
+  `gap`), `known: boolean`, `from: "bank" | "enrich"`, `prefill: { value: string; roleIds?: string[] }` ("Yes" with
+  the roles, "No", or a level), `group: "technical" | "professional"`, `bankKey: string`, `language: string` (a level
+  row's language, its English name).
+- `JobExtractionSchema` gains `keywordForms?: Record<string, string[]>` (key: a keyword exactly as in `keywords`, at
+  most 80 letters; value: at most 4 forms of at most 80 letters), and `formsOf(job, term): string[]` (the other forms
+  of that keyword; `[]` when the job has none).
+- `LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const`, `type Level`.
+- `languageGaps(text: string, languages: readonly { name: string; level: string }[]): string[]`: the languages the
+  text names that the CV does not show at the level asked (no entry, a lower level, or a level that cannot be read),
+  as English names in the text's order. Empty when the text names no language or the CV shows each one.
+- `languageName(english: string, locale: Locale): string | null`: the name a CV in that language writes ("English",
+  "ro" → "Engleză"), for the 31 languages `languagesIn` knows in the 6 locales, with their diacritics.
+- `languageOf(text: string): string | null`: the English name when the whole text is one language's name in any of
+  the 6 locales, letter case and accents aside ("engleză" → "English"); null for anything longer.
+- `raisedBy(score: MatchScore, job: JobExtraction, refs: readonly string[]): number`: what the total gains when every
+  label in `refs` is fully shown at once, by the score's formula (the cap included).
+- `adHash(job: Pick<JobExtraction, "requirements" | "keywords" | "keywordForms">): string`: 16 hex characters over each
+  requirement's text, kind and category, the keywords and their forms.
+
+Rules:
+- `languageGaps` reads each language as `languageVerdict` does (same clause levels, same "or" between languages): a
+  requirement the rule calls met gives no gap; for "A or B" with neither met, both are gaps.
+- `raisedBy` follows `raiseSteps`: a requirement label counts only while the score read the job's lines as they are; a
+  ref the score lacks adds nothing; a label already fully shown adds nothing.
+- `QuestionSchema` and `JobExtractionSchema` stay non-strict; nothing new is required.
+
+Acceptance tests:
+- `languages.test.ts`: for each of the 31 languages and 6 locales, `languagesIn(languageName(name, locale)!)` equals
+  `[name]`; `languageName("Klingon", "ro")` is null; `languageOf("Limba engleză")` is null and `languageOf("ENGLEZA")`
+  is "English"; `languageGaps("Fluent English (C1) and German", [{ name: "English", level: "B2" }])` is
+  `["English", "German"]`; with English at C1 it is `["German"]`; `languageGaps("English or German", [])` is both and
+  with German listed it is `[]`; a CV entry "Engleză — avansat" (no level read) against "English B2" is a gap;
+  `languageGaps("Team player", [])` is `[]`.
+- `tailor-insights.test.ts`: `raisedBy(score, job, [step.ref])` equals `step.points` for every step of `raiseSteps`;
+  for a must-have that caps the score, its ref alone gives the cap's lift; two refs give at least the larger of the
+  two alone; an unknown ref gives 0; with `requirementTexts` changed, a requirement ref gives 0 and a keyword ref its
+  points.
+- `tailor.test.ts`: a question with every new field parses and keeps them; a question stored today parses unchanged;
+  a run with `kind: "level"` and `kind: "holds"` rows parses.
+- `jobs.test.ts`: a job with `keywordForms` parses and keeps it; a job without parses; a form of 81 letters is
+  refused; `formsOf(job, "BI")` gives its forms and `[]` for an unknown term.
+- `recruiter-view.test.ts`: `adHash` is the same for the same lines and keywords, and changes when a line's text, kind
+  or category, a keyword, or a form changes; it does not read the job's title or summary.
+
+Out of scope: any use of these in the API or the web.
+
+## Task 2: Keywords a recruiter would search for, with their other form; a score follows a job edit
+
+Goal: `job_keywords` lists tools, methods, standards, certifications, hard skills and domain terms, never the job's
+title, a team or a company; two forms of one term are one keyword; the score counts either form; and a Base score is
+worked out again when the job's lines or keywords were edited.
+
+Scope:
+- files: `apps/api/src/jobs/prompts.ts`, `apps/api/src/jobs/process.ts`, `apps/api/src/tailor/score.ts`,
+  `apps/api/src/tailor/base-score.ts`, `apps/api/src/jobs/routes.ts`, `apps/api/src/prompts/registry.ts`,
+  `apps/api/eval/keywords/run.eval.ts`, `apps/api/test/jobs-process.test.ts`, `apps/api/test/process.test.ts`,
+  `apps/api/test/tailor-base-score.test.ts`, `apps/api/src/tailor/score.test.ts`
+- new_files: `apps/api/eval/keywords/control.ts`
+- deps: Task 1
+- size: ~140 lines plus tests
+
+Interfaces (produced; used by Tasks 5, 6, 8):
+- The model's reply: `{ keywords: [{ term: string; also: string[] }] }` (at most 30 entries, 4 forms each, 80 letters).
+- `processJob` returns `keywords` as today and `keywordForms` when at least one keyword has a form.
+- `readsJob(score: MatchScore, job: JobExtraction): boolean` (score.ts): the score is `match/2`, read the job's
+  requirement lines as they are, and its keyword labels are the job's keywords (letter case aside, each once).
+- `isStale(score, hash, job)` (base-score.ts): also true when `readsJob` is false.
+
+Rules:
+- Prompt: the role's own name is no longer asked for; never the job's title, a team's or department's name, or a
+  company's name. `term` is copied as the page writes it (1 to 4 words, as today). `also` holds the other form the page
+  itself uses for the same term (its short form beside its long one), copied exactly, and is empty when the page uses
+  one form; the two forms are never two keywords. `JOB_PROMPT_VERSION` becomes `job.v6`.
+- Code: blanks and repeats are dropped and the model's order kept, as today. An entry whose term repeats an earlier
+  term or form is dropped. A form is kept only when it is not blank, differs from its term, repeats no kept term or
+  form, and stands on the page as a whole word (`hasTerm(work.rawText, form)`). Two failed tries still save the job
+  without keywords.
+- `splitByCode` looks for `[term, ...formsOf(job, term)]`; the label keeps the ref `k:<term>` and quotes the form
+  found. Nothing else in the score changes.
+- `freshBaseScore` and the job's score routes pass the job to `isStale`. A score just worked out for a job is never
+  stale for that job (a job with a blank keyword and two keywords differing only in letter case included).
+- `eval/keywords`: the reply is parsed in its new shape. New checks, in code: no keyword equals the job's title or
+  company; every form stands on the page. `control.ts` holds today's prompt and reply shape, frozen from `abf8400a`,
+  and is run once per case in the same run; the report puts the two lists side by side with the title and company
+  hits of each. The run fails when the new list has such a hit or leaves the 8 to 20 range.
+
+Acceptance tests:
+- `process.test.ts`: `{ term: "BI", also: ["Business Intelligence"] }` on a page that writes both gives
+  `keywords: ["BI"]` and `keywordForms: { BI: ["Business Intelligence"] }`; a form the page lacks is dropped; a later
+  entry "Business Intelligence" is dropped; a form equal to its term is dropped; with no form at all `keywordForms` is
+  absent; both tries failing saves the job without keywords.
+- `jobs-process.test.ts`: `JOB_PROMPT_VERSION` is `job.v6`; the prompt asks for no job title, team or company name.
+- `score.test.ts`: a CV that writes only "Business Intelligence" meets `k:BI` by code, quoting it, and the keyword is
+  not sent to the model; without the form it is asked as today.
+- `tailor-base-score.test.ts`: a fresh score whose `requirementTexts` differ from the job's lines is stale and is
+  worked out again; one whose keyword labels are not the job's keywords is stale; a score just made for the job is not
+  (blank and repeated keywords included).
+- `prompt-registry.test.ts` passes with `jobs/prompts.ts` at version 3 and its new hash.
+
+Out of scope: running the keywords trial (after the whole-branch review, announced first); `relevance`,
+`keywordsGained` and `keywordInsights` (they keep reading the term).
+
+## Task 3: Tables and stores for the answer bank and the question drafts
+
+Goal: Two owner-only tables exist, with stores in the Supabase and the memory repo, and the bank is part of the
+account export.
+
+Scope:
+- files: `apps/api/src/tailor/repo.ts`, `apps/api/src/tailor/supabase-repo.ts`, `apps/api/src/tailor/memory-repo.ts`,
+  `apps/api/src/account/repo.ts`, `apps/api/test/account.test.ts`
+- new_files: `supabase/migrations/20261216090000_answer_bank.sql`, `supabase/tests/database/answer_bank.test.sql`,
+  `apps/api/src/tailor/answer-bank.ts`, `apps/api/test/answer-bank-store.test.ts`
+- deps: Task 1
+- size: ~250 lines plus tests
+
+Interfaces (produced; used by Tasks 4–8):
+- `answer-bank.ts`: `type BankRow = { key: string; kind: "use" | "level" | "holds"; name: string;
+  answer: "yes" | "no" | Level; roleIds: string[]; jobId: string | null; updatedAt: string }`,
+  `type BankSave = Omit<BankRow, "updatedAt">`,
+  `type QuestionDraft = { cvHash: string; adHash: string; language: Locale; rows: Question[]; updatedAt: string }`,
+  `type AnsweredRun = { jobId: string; questions: Question[]; answers: Answer[]; updatedAt: string }`.
+- `TailorRepo` gains `bankRows(): Promise<BankRow[]>` (newest first, at most 1000),
+  `saveBankRows(rows: readonly BankSave[]): Promise<void>` (one row per key: a key the person has is replaced; a key
+  named twice in one call keeps its last row), `questionDraft(jobId): Promise<QuestionDraft | null>`,
+  `saveQuestionDraft(jobId, draft: Omit<QuestionDraft, "updatedAt">): Promise<void>` (one draft per job, replaced),
+  `answeredRuns(): Promise<AnsweredRun[]>` (the person's runs that have answers, newest first, at most 200).
+
+Rules:
+- `answer_bank`: `id uuid` primary key, `user_id uuid not null default auth.uid()` referencing `auth.users` on delete
+  cascade, `key text` (1 to 200 letters), `kind text` in ('use', 'level', 'holds'), `name text` (1 to 200 letters),
+  `answer text`, `role_ids jsonb not null default '[]'` (an array), `job_id uuid` referencing `public.jobs` on delete
+  set null, `updated_at timestamptz not null default now()`, `unique (user_id, key)`, an index on `job_id`. One check
+  ties the answer to the kind: 'no' for any kind, 'yes' for use and holds, 'A1'…'C2' for level.
+- `question_drafts`: `id`, `user_id` as above, `job_id uuid not null` referencing `public.jobs` on delete cascade,
+  `cv_hash text` and `ad_hash text` (at most 64 letters each), `language text` in the six locales, `rows jsonb` (an
+  array), `updated_at`, `unique (user_id, job_id)`, an index on `job_id`.
+- Both: row level security on; `revoke all … from anon, authenticated`, then `grant select, insert, update, delete …
+  to authenticated`; four policies each, as `similar_pairs` has them (`user_id = auth.uid()`), and on insert and
+  update the job named must be the person's own (as `tailored_cvs` checks it; a bank row may name no job).
+- The Supabase stores go through the person's own client, so the policies apply; the queue's service-key repo gets
+  none of them. A draft whose rows no longer parse reads as none; a run whose questions or answers do not parse is
+  left out of `answeredRuns`.
+- `USER_TABLES` gains `answer_bank` after `similar_pairs`. `question_drafts` is not exported: the app rebuilds it.
+- Auth, RLS and migration changes are listed for the owner in the progress block.
+
+Acceptance tests:
+- `answer_bank.test.sql` (pgTAP, two users, as `match_v2.test.sql`): the owner inserts, reads, updates and deletes in
+  both tables; the other user reads nothing and changes nothing; `anon` is refused (42501); a second row with the same
+  key, and a second draft for the same job, are refused (23505); a wrong kind, a level for a use row, 'yes' for a
+  level row, `role_ids` that is no array, a wrong language and `rows` that is no array are refused (23514); a row
+  naming the other user's job is refused in both tables (42501); deleting a job leaves its bank rows with no job and
+  removes its draft; deleting the user removes both.
+- `answer-bank-store.test.ts`, the same cases on the memory repo and on the Supabase repo behind a stand-in PostgREST
+  (as `similar-store.test.ts` does): rows come back newest first; saving a key again replaces its answer, name and
+  roles; a key named twice in one call keeps its last row, in one request; two users never see each other's rows or
+  drafts; a draft is replaced per job; a draft whose rows do not parse reads as none; `answeredRuns` leaves out runs
+  without answers and other users' runs, and asks for no proposals.
+- `account.test.ts`: `USER_TABLES` contains `answer_bank` and not `question_drafts`.
+
+Out of scope: who reads or writes the stores (Tasks 4–8). Applying the migration to production (after the merge).
+
+## Task 4: The answer bank's rules: keys, what an answer keeps, the first import, saving on send
+
+Goal: Sending the questions screen keeps each answer once under a stable key, and a person with an empty bank gets
+the answers of their earlier runs.
+
+Scope:
+- files: `apps/api/src/tailor/answer-bank.ts`, `apps/api/src/tailor/questions.ts`, `apps/api/src/tailor/routes.ts`,
+  `apps/api/test/tailor-questions.test.ts`
+- new_files: `apps/api/test/answer-bank.test.ts`
+- deps: Tasks 1, 3
+- size: ~130 lines plus tests
+
+Interfaces (produced; used by Tasks 5–8):
+- `useKey(name: string): string`, `languageKey(english: string): string`, `certificateKey(name: string): string`.
+- `bankKeyOf(question: Question): string | null`: the row's `bankKey`; for a use row stored before the bank, its
+  skill's key; null for a row the bank does not keep.
+- `bankAnswer(question: Question, answer: Answer): { answer: BankRow["answer"]; roleIds: string[] } | null`.
+- `bankRowsOf(run: Pick<TailorRun, "jobId" | "questions">, answers: readonly Answer[]): BankSave[]`.
+- `loadBank(tailor: Pick<TailorRepo, "bankRows" | "saveBankRows" | "answeredRuns">): Promise<BankRow[]>`.
+- `MAX_ANSWERS = 120` (routes.ts).
+
+Rules:
+- `bankAnswer`, for a row with `scope: "all"`; anything else is null. A skip or an empty value is null. Use row
+  (`kind: "skill"`): `use: "used"` with at least one role is yes with those roles; `use: "none"` or `"similar"` is no;
+  anything else null. Level row: `use: "none"` is no; a value in `LEVELS` with no `use` is that level; anything else
+  null. Holds row: `use: "none"` is no; `value: "Yes"` with no `use` is yes; anything else null.
+- `bankRowsOf`: one row per answer that keeps something and has a key; `name` is the row's `skill` (use, holds) or
+  `language` (level); `jobId` is the run's job; the last answer of a key wins.
+- `saveAnswers` saves the bank rows after the run's answers. The notes it writes today are unchanged.
+- `loadBank`: the stored rows. When there are none, `bankRowsOf` over each earlier run, newest first, the first row
+  seen per key kept, saved, then read back. With no earlier answers the bank stays empty.
+- The answers route accepts up to `MAX_ANSWERS`.
+
+Acceptance tests:
+- `answer-bank.test.ts`: each line of the `bankAnswer` rules, the old-tab cases among them (a level row answered
+  "Yes" with roles, a holds row answered with `use: "used"`: null); `useKey("Power-BI")` equals `useKey("power bi")`;
+  `languageKey("English")` is `lang:english`; `bankKeyOf` of a use row stored before the bank is its skill's key;
+  `loadBank` with an empty bank and two earlier runs answering the same skill keeps the newer answer, saves it and
+  returns it; a second call imports nothing; a stored "similar" comes in as no.
+- `tailor-questions.test.ts`: sending Yes with two roles, No, a level and a skipped row keeps three bank rows and no
+  row for the skip; sending a changed answer for the same key replaces it; 120 answers are accepted and 121 refused;
+  an answer to an unknown question is still 400.
+
+Out of scope: reading the bank when rows are built (Task 5); the copy (Task 7).
+
+## Task 5: The rows, built in code: kinds, joins, what is already known, order, the 20
+
+Goal: From the Base score, the job, the CV and the bank, code decides every row: its kind, the labels it stands for,
+whether its answer is already known, and its place; at most 20 new rows.
+
+Scope:
+- files: `apps/api/src/tailor/section-pass.ts` (export `NEGATIVE` only)
+- new_files: `apps/api/src/tailor/question-rows.ts`, `apps/api/test/question-rows.test.ts`
+- deps: Tasks 1, 3, 4
+- size: ~230 lines plus tests
+
+Interfaces (produced; used by Tasks 6, 8):
+- `MAX_NEW_ROWS = 20`.
+- `type RowDraft = { kind: "skill" | "level" | "holds"; gaps: string[]; requirement?: { ref: string; text: string;
+  kind: "must" | "nice"; category: string }; term?: string; language?: string; must: boolean; points: number;
+  place: number; bankKey?: string; known?: { from: "bank" | "enrich"; value: string; roleIds?: string[] } }`.
+- `rowCandidates(input: { score: MatchScore; labels: readonly MatchLabel[]; job: JobExtraction; cv: CvContent;
+  bank: readonly BankRow[]; asked?: ReadonlySet<string> }): RowDraft[]` (`score`: the score the points are counted
+  on; `labels`: the labels to ask about; `cv`: header stripped).
+- `pickRows(rows: readonly RowDraft[], max?: number): { fresh: RowDraft[]; known: RowDraft[] }`.
+- `knownUse(bank: readonly BankRow[], key: string, cv: CvContent): RowDraft["known"] | undefined`.
+- `enrichedRoles(cv: CvContent, terms: readonly string[]): string[]`.
+
+Rules:
+- A label is asked about when it is in `labels`, not in `asked`, and not fully shown (`labelWorth(label) < 1`). A
+  requirement label counts only while `readsJob(score, job)`; a keyword label only for a keyword the job still has.
+- Kinds. A keyword whose whole term is a language's name (`languageOf`): no row when `languageGaps(term, cv.languages)`
+  is empty, else a level row for that language. Any other keyword: a use row. A requirement of category `skill`,
+  `experience` or `other`: a use row. `language`: one level row per language in `languageGaps(text, cv.languages)`,
+  none when it names no language. `certification`: a holds row. `education`: none.
+- Level rows of one language are one row; its `gaps` hold the requirement refs in the ad's order, then the keywords.
+- A keyword's use row joins a requirement's use or holds row when the keyword (its term or a form) stands in that
+  requirement's line as a whole word and no other keyword of the job does (met ones count); the first such
+  requirement in the ad's order. The joined row has `gaps: [requirement ref, keyword ref]` and the keyword as `term`.
+- `must`: one of the row's requirements is a must-have, or its term stands in the line of any must-have of the job.
+  `points`: `raisedBy(score, job, gaps)`. `place`: where `gaps[0]` stands among the score's labels.
+- Known before wording. Level row: `bankKey` is `languageKey(language)`; a bank row gives its level, or "No". Use row
+  with a term: `bankKey` is `useKey(term)`; `knownUse` gives "No" for a kept no, and "Yes" with the kept roles that
+  are still roles of the CV (`cv.experience`), or nothing when none is left; without a bank answer, `enrichedRoles`
+  for the term and its forms gives "Yes" for those roles, from "enrich". A row without a term is decided after its
+  wording (Task 6).
+- `enrichedRoles`: the ids of the CV's roles where one of the terms stands as a whole word in one of the role's
+  `facts.items`, or in the answer of one of its notes that has no `jobId` and does not start with a no (`NEGATIVE`).
+- `pickRows`: rows without `known` in the order points (highest first), then must-haves, then `place`, cut to `max`;
+  rows with `known` in the same order, uncut.
+
+Acceptance tests (`question-rows.test.ts`, fixtures of its own: a job with must and nice requirements of all six
+categories and 14 keywords, a CV with three roles):
+- 26 open candidates give 20 new rows in points order, with the English level row first when a missing must-have
+  "Fluent English" caps the score (spec 9).
+- "Experience with Power BI" (not shown) and the keyword "Power BI" are one row with both refs and the term; a line
+  naming two keywords gives three rows, none with two keywords; a keyword standing in two lines joins the first.
+- A keyword met on the CV still counts as "another keyword in the line".
+- A keyword "English" with a language requirement naming English is one level row with both refs; alone, with a CV
+  that lists English, it gives no row; alone, with a CV that lacks it, a level row.
+- "English or German" unmet gives two level rows with the same requirement ref.
+- An education requirement gives no row; a certification requirement gives a holds row, and its one keyword joins it.
+- A keyword in a must-have's line that could not join (two keywords in the line) sorts as a must-have.
+- A kept no is known "No"; a kept yes with one of two roles left is known with that role only; with none left the row
+  is new (review focus 3); a kept level is known with that level.
+- A term standing in a role's fact, or in an enrichment note's answer, is known from "enrich" for that role; a note
+  that answers "Nu, niciodată" or carries a `jobId` is not read; a kept no wins over the enrichment.
+- Labels in `asked`, met labels, a requirement label of a score that read other lines, and a keyword the job no longer
+  has give no row.
+
+Out of scope: the wording call, storing rows (Task 6); drafts (Task 8).
+
+## Task 6: The wording call, and the run's questions built from the rows
+
+Goal: One `tailor_questions` call writes the wording of the new rows chosen by code; `askGaps` returns the new rows in
+order and the known rows after them, for the first round and for the second one after a lower match.
+
+Scope:
+- files: `apps/api/src/tailor/question-prompts.ts`, `apps/api/src/tailor/questions.ts`,
+  `apps/api/src/tailor/routes.ts`, `apps/api/src/prompts/registry.ts`, `apps/api/test/tailor-questions.test.ts`,
+  `apps/api/test/skill-name.test.ts`
+- new_files: none
+- deps: Tasks 1, 4, 5
+- size: ~240 lines plus tests
+
+Interfaces (produced; used by Tasks 8, 11):
+- `rowsSystemPrompt: string` and `rowsUserMessage(input: { cv: CvContent; job: JobExtraction; rows: Array<RowDraft &
+  { row: string }>; known: string[]; questionLanguage: Locale }): string` (they replace `gapSystemPrompt` and
+  `gapUserMessage`, which go).
+- The reply: `{ rows: [{ row: string; text: string | null; skill: string | null;
+  group: "technical" | "professional" | null; roleIds: string[]; hint: string | null; answeredBy: string | null;
+  name: string | null }] }` (`skill` at most 80 letters, `name` at most 120).
+- `buildRows(deps: { model: ModelDeps; tailor: TailorRepo }, input: { userId: string; job: JobExtraction;
+  cv: CvContent; base: MatchScore; fallen?: readonly MatchLabel[]; language: Locale; adText?: string | null;
+  asked?: ReadonlySet<string> }): Promise<Question[]>` (`fallen`: the second round, after a lower match).
+- `askGaps` keeps its signature and what it stores on the run.
+
+Rules:
+- `buildRows`: no roles on the CV gives no rows. The bank comes from `loadBank`. Candidates and the pick are Task 5's:
+  the first round asks about the Base score's labels and counts points on it; with `fallen` it asks about those labels
+  and counts points on the Base score with them in place of its own, marks each row `supplement`, and drops the known
+  rows before the pick. The call (`maxOutputTokens` 6000) is made only when a picked new row is a use row or a holds
+  row; it gets the CV's roles with their lines (as today), the rows (each with its id, its requirement,
+  its term, and "use" or "certificate"), the names of the bank's use rows, and the job's title, summary and
+  responsibilities.
+- The prompt asks, per row and with every row returned once under its id: for a use row a `text` of at most 12 words
+  that starts with "Did you" or "Have you" (their natural form in the question's language, informal), about the tool
+  or skill itself so the answer holds for any job (no years, level, employer or "this role"), naming the row's term
+  exactly when it has one; a `skill` for a row without a term (`skillNameRule`, in the ad's language); its `group`
+  (`SKILL_GROUP_RULE`); `roleIds` and a `hint` copied from those roles' lines, as today; `answeredBy`, one of the
+  known names copied exactly when it is the same tool or skill under another name, never a related one. For a
+  certificate row only `name`: the certificate's own name as the line writes it, copied exactly, the first when the
+  line names several, null when it names none.
+- After the call. A reply row with an unknown or repeated id is dropped. A use row with a requirement that is missing,
+  or has no text, or has neither a term nor a skill, fails the call. A use row with only a keyword that is missing or
+  has no text uses its term as its text. `skill` is the term when the row has one. `roleIds` keeps roles of the CV;
+  `hint` is kept only when it stands in a line of one of them, and only with `roleIds` (as today).
+- Known after wording, for a use row without a term: `answeredBy`, kept only when it is one of the names sent, makes
+  the row known with that bank row's key and answer (through `knownUse`); else `bankKey` is `useKey(skill)` and a bank
+  row of that key makes it known; else `enrichedRoles` for the skill. A use row with a term takes `answeredBy` the
+  same way when it is still new.
+- A holds row: its name is the reply's `name` when it stands in the requirement's line (`hasTerm`), else the row's
+  term, else the row is dropped. `skill` and `text` are the name; `bankKey` is `certificateKey(name)`; a bank row
+  makes it known ("Yes" or "No").
+- A level row needs no call: `skill` and `text` are `languageName(language, questionLanguage)` (the English name when
+  the table lacks one), `options` are `LEVELS`, `language` is set.
+- Every row: a new id, `section: "experience"`, `roleId: null`, `scope: "all"`, `gap: gaps[0]`, `gaps`, `reason` (the
+  requirement's line, else the term or the language), `bankKey`, `group` when given, and `known`, `from` and `prefill`
+  for a known row; then `withWhy`. New rows first in their order, known rows after.
+- `askGaps`: the guards of today (a second supplement gives none; stored all-roles rows are returned as they are).
+  `asked` holds every ref of the non-flag rows already on the run (`gaps`, else `gap`), in both rounds. The rows are
+  added to the run's questions.
+- `MAX_GAP_QUESTIONS` goes; `registry.ts` gets `tailor/question-prompts.ts` at version 2 with its new hash and the
+  checks of `tailor_questions` as they are now.
+
+Acceptance tests (`tailor-questions.test.ts`, a stand-in model):
+- 26 candidates: the model is sent 20 rows or fewer and no known row; the run stores the new rows in points order,
+  then the known ones.
+- A keyword kept in the bank is not sent to the model and comes back known with its answer and roles (spec 9: a
+  banked Yes is not asked again); with only known and level rows no call is made.
+- A requirement row missing from the reply is 502 `ai_failed` and nothing is stored; a keyword row missing from the
+  reply is stored with its term as text and skill.
+- `answeredBy` naming a sent name makes the row known with that row's key; a name that was not sent is ignored; a
+  requirement row whose worded skill is a bank key is known.
+- A certificate row takes the reply's name when the line holds it, the joined keyword when not, and is dropped with
+  neither; its bank row makes it known.
+- A level row has the six levels as options, its language, and its name in the question's language.
+- A hint that stands in none of the named roles' lines is dropped with its roles; a role id the CV lacks is dropped.
+- The supplement asks only about fallen labels not asked before, shows no known row, and is asked once.
+- The message sent to the model holds no name, email, phone or photo of the CV's header.
+- `skill-name.test.ts` and the "Did you / Have you" check read `rowsSystemPrompt`.
+
+Out of scope: drafts (Task 8); the screen (Task 9); the trial (Task 11).
+
+## Task 7: Answers written into the job's copy at the finish; level and holds answers kept from the writers
+
+Goal: When a run finishes, a level answer, a held certificate and a "Yes" that is not on the CV are on the job's copy
+before it is scored. Never on the Base CV.
+
+Scope:
+- files: `apps/api/src/tailor/write-step.ts`, `apps/api/src/tailor/section-pass.ts`,
+  `apps/api/test/tailor-write-step.test.ts`, `apps/api/test/tailor-section.test.ts`
+- new_files: `apps/api/src/tailor/apply-answers.ts`, `apps/api/test/apply-answers.test.ts`
+- deps: Tasks 1, 4
+- size: ~150 lines plus tests
+
+Interfaces (produced):
+- `applyAnswers(doc: Pick<TailoredCv, "content" | "review" | "baseSnapshot" | "language">,
+  run: Pick<TailorRun, "questions" | "answers">, job: JobExtraction): { content: CvContent; review: Review;
+  changed: boolean }`: pure; the same input twice gives `changed: false` the second time.
+
+Rules:
+- It reads each answer through `bankAnswer`, so an answer of another kind than its row does nothing.
+- Level: the copy's entry of that language (`languagesIn(entry.name)`) gets the level when it shows none that can be
+  read or a lower one; without an entry one is added, named `languageName(language, doc.language)` (the English name
+  when the table lacks one), while the list has room (`MAX_ITEMS`). A no does nothing.
+- Holds yes: the certificate is added with the row's `skill` as its name, no issuer and no date, unless a certificate
+  of the copy already holds that name (`hasTerm`), while the list has room.
+- Use yes, for a row that has a keyword or a requirement of category `skill` among its `gaps`: when the row's `skill`
+  (with its keyword's forms) stands nowhere on the copy as a recruiter gets it (`recruiterView` with the copy's review
+  and snapshot, then `visibleTexts`), it goes to the skills list of the row's `group` (technical without one) with
+  the review entry `skills["new-skill:<skill>"] = { kept: true, inferred: false, reviewed: false, text: skill }`.
+  When that entry exists and is not kept, nothing is added (the person removed it). When it exists as a kept guess,
+  it stops being a guess. When the skill is already in a skills list but not on the recruiter's page, nothing is
+  added (the person hid it).
+- `finishRun` applies the answers after the "already done" answer and before `settle`, saves the copy when either
+  changed it (with the review), and scores what was saved.
+- `passProposals`: an all-roles answer of a row that is not `kind: "skill"` gives the writers nothing; the ticked list
+  takes only `kind: "skill"` rows.
+
+Acceptance tests:
+- `apply-answers.test.ts`: a level for a language the copy lacks adds it under its name in the copy's language (a
+  Romanian copy gets "Engleză"); a lower or unreadable level is raised; a higher one is left; "No" adds nothing; a
+  held certificate is added once; a "Yes" whose skill no line shows lands in Skills with its review entry (spec 9),
+  in the professional list for that group; a "Yes" whose skill a line of the copy shows adds nothing; a row about an
+  activity (`experience`, no keyword) adds nothing; a removed entry is not put back; a kept guess of the same name
+  becomes a kept fact; a second run of the function changes nothing; the Base snapshot and the input are untouched;
+  a level row answered "Yes" with roles and a holds row answered with `use: "used"` change nothing (review focus 1).
+- `tailor-write-step.test.ts`: a finished run with a level answer and an unshown "Yes" saves a copy that has both and
+  a score that counts them; finishing it again scores nothing and changes nothing; after the person removed the
+  added skill, a later run over one role that sends the same "Yes" again does not put it back, and a restart (the
+  copy starts over) does (review focus 4); a copy in
+  another language keeps the Base CV's role ids in its answers and gets the skill under the ad's name (review focus 5).
+- `tailor-section.test.ts`: a level answer and a holds answer are in no writer's message; a use answer still is.
+
+Out of scope: listing an added language or certificate under "What changed".
+
+## Task 8: Question drafts: prepared from the job page, copied into the run while they match
+
+Goal: The server can prepare a job's rows ahead of tailoring, and a run's first questions call uses a draft that
+still matches the CV, the ad and the app's language.
+
+Scope:
+- files: `apps/api/src/tailor/questions.ts`, `apps/api/src/tailor/question-rows.ts`, `apps/api/src/tailor/routes.ts`,
+  `apps/api/test/tailor-questions.test.ts`, `apps/api/test/question-rows.test.ts`
+- new_files: none
+- deps: Tasks 3, 5, 6
+- size: ~120 lines plus tests
+
+Interfaces (produced; used by Task 10):
+- `POST /v1/jobs/:id/questions` answers `{ ok: true }`. 404 `job_not_found` for an unknown job, 409 `job_not_ready`
+  for one without a reading.
+- `prepareQuestions(deps: { model: ModelDeps; tailor: TailorRepo }, input: { userId: string; jobId: string;
+  job: JobExtraction; cv: CvContent; base: MatchScore; language: Locale; adText?: string | null }): Promise<void>`.
+- `refreshKnown(rows: readonly Question[], input: { bank: readonly BankRow[]; cv: CvContent; job: JobExtraction }):
+  Question[]`.
+
+Rules:
+- The route reads the job's fresh Base score (`freshBaseScore`), then `prepareQuestions`. The language is the app's
+  (`interfaceLanguage`), else the CV's.
+- `prepareQuestions` does nothing when the score has no `cvHash`, when the job has a tailored CV in any language, or
+  when the job's draft has the same `cvHash`, `adHash` and language. Else it builds the rows (`buildRows`, first
+  round) and saves the draft. A failed call is 502 and saves nothing.
+- `askGaps`, first round only: a draft with the Base score's `cvHash`, the job's `adHash` and the question's language
+  gives its rows through `refreshKnown`, with no model call; else the rows are built live. The draft stays.
+- `refreshKnown`: each row's known state is worked out again from its `bankKey` (bank), then from the enrichment for
+  a use row (its skill and its keyword's forms): a row the bank now answers becomes known, one it no longer answers
+  becomes new. New rows keep their order, rows that became new come after them, and the new rows are cut to 20; the
+  known rows follow.
+
+Acceptance tests:
+- `tailor-questions.test.ts`: the route builds and saves a draft with one model call, and a second request makes
+  none; a job with a tailored CV gets no draft; a run's first questions call with a matching draft makes no model
+  call and stores the draft's rows; a draft with another `cvHash`, another `adHash` (a requirement edited) or another
+  language is not used and the rows are built live (review focus 2); the supplement never reads a draft; an unknown
+  job is 404; a failing model is 502 and leaves no draft.
+- `question-rows.test.ts`: `refreshKnown` moves a row to known when the bank has its key since the draft, with the
+  roles the CV still has; moves a known row back to new when its enrichment note is gone; keeps at most 20 new rows.
+
+Out of scope: the web's request (Task 10).
+
+## Task 9: The questions screen: one list, level and certificate rows, "We already know"
+
+Goal: Every new row is open on one screen, the most valuable on top; under them a folded "Deja știm (N)" with each
+known answer and "Schimbă"; a language is answered with a level and a certificate with yes or no.
+
+Scope:
+- files: `apps/web/src/tailor/GapQuestions.tsx`, `apps/web/src/tailor/TailorFlow.tsx`,
+  `apps/web/src/i18n/en-tailor.ts`, `apps/web/src/i18n/ro-tailor.ts`, `apps/web/src/styles/tailor.css`,
+  `apps/web/src/tailor/gap-questions.test.tsx`, `apps/web/src/tailor/three-screens.test.tsx`,
+  `apps/web/src/tailor/lower-match.test.tsx`
+- new_files: none
+- deps: Task 1
+- size: ~260 lines plus tests
+
+Rules:
+- New rows (`!question.known`) are all shown, in the order received; `tailor.gaps.showMore` and the six-row fold go.
+  The title counts the new rows. With no new row the title is "We already know your answers for this job" /
+  „Știm deja răspunsurile tale pentru acest job" and the lead "Check them below, then tailor your CV." / „Verifică-le
+  mai jos, apoi adaptează CV-ul."
+- A use row is as today (the text, the why line, the hint, the roles, "No").
+- A level row: "{language}: what is your level?" / „{language}: ce nivel ai?" with `question.skill`; one button per
+  option (A1…C1, "C2 / native" / „C2 / nativ") and "I don't speak it" / „Nu o vorbesc". One choice at a time.
+- A holds row: "Do you hold {name}?" / „Ai certificarea {name}?" with "Yes" / „Da" and "No" / „Nu".
+- "We already know ({n})" / „Deja știm ({n})": a button that opens and closes the list (`aria-expanded`), closed at
+  first, with the line "Your earlier answers, filled in for this job. Change any that is no longer true." /
+  „Răspunsurile tale de până acum, completate pentru acest job. Schimbă-le pe cele care nu mai sunt adevărate."
+  Each known row shows its name (`skill`, else `text`), its answer ("Yes, in: {roles}" / „Da, în: {roles}", "No",
+  the level, or "I don't speak it") and "Change" / „Schimbă", which opens the row in place as a row of its kind with
+  the answer filled in. A row from the enrichment adds "from your CV's enrichment" / „din îmbogățirea CV-ului".
+- A row's first state: the run's own answer to it when there is one, else its `prefill`, else empty.
+- Sending: one answer per row. Use: as today. Level: `{ value: <level>, via: "option" }`, or
+  `{ value: "No", via: "option", use: "none" }`. Holds: `{ value: "Yes", via: "option" }` or the same no. A new row
+  left untouched is a skip. A known row left as it is sends its answer.
+- `TailorFlow`: after a lower match, an answer counts as something new when it is a tick, a level or a held
+  certificate (`nothingNew`).
+- The second round (lower match) keeps its title, lead and buttons.
+
+Acceptance tests:
+- `gap-questions.test.tsx`: eight new rows are all visible with no "show more"; a level row sends the level picked,
+  and "I don't speak it" sends the no; a holds row sends yes without `use`; the known list is closed, opens on its
+  button, shows each answer in words with the role names, and marks the enrichment's; an unchanged known row is sent
+  with its answer and roles; "Schimbă" opens it filled in and the changed answer is sent; a known "Yes" whose row the
+  run already answered "No" shows "No"; with only known rows the other title shows and the send button works; role
+  ids sent are the ones received, for a CV whose shown role names are translated (review focus 5).
+- `three-screens.test.tsx`: a run whose rows are all known still shows the screen before tailoring; sent answers
+  reach `sendAnswers` with the known ones.
+- `lower-match.test.tsx`: a level answer alone counts as something new.
+- Every new key exists in both `en-tailor.ts` and `ro-tailor.ts`; `tailor.gaps.showMore` is in neither.
+
+Out of scope: the final page; the background request (Task 10).
+
+## Task 10: The job page prepares the questions; the flow waits for a preparation that is running
+
+Goal: Opening an untailored job with a ready Base score starts the preparation once, and starting to tailor waits
+for it instead of asking twice.
+
+Scope:
+- files: `apps/web/src/tailor/tailor-api.ts`, `apps/web/src/jobs/JobPage.tsx`, `apps/web/src/tailor/TailorFlow.tsx`,
+  `apps/web/src/jobs/job-page.test.tsx`, `apps/web/src/tailor/three-screens.test.tsx`
+- new_files: `apps/web/src/tailor/tailor-api.test.ts`
+- deps: Task 8
+- size: ~60 lines plus tests
+
+Interfaces (produced):
+- `prepareQuestions(jobId: string, key: string): Promise<void>`: one request per job and key, remembered while the
+  page lives; a failed one is forgotten.
+- `preparedQuestions(jobId: string): Promise<void> | undefined`: the request made for that job, if any.
+
+Rules:
+- `JobPage`: once the job is ready, its score answer has a Base score that is not stale, the job has no tailored CV
+  (`tailoredCvId` is null) and this browser has no open run for it, it calls `prepareQuestions` with the job's id and,
+  as the key, the Base score's hash with the job's version (an edited job is prepared again), and ignores its
+  failure. A Base score without a hash prepares nothing. Nothing on the page shows or waits for it.
+- `TailorFlow.ask`: before asking for the run's questions it waits for `preparedQuestions(jobId)` when there is one,
+  whatever its outcome. It never starts a preparation itself.
+
+Acceptance tests:
+- `tailor-api.test.ts`: two calls with the same job and key make one request; another key makes a new one; a failed
+  request is asked again on the next call; `preparedQuestions` is undefined for a job never prepared.
+- `job-page.test.tsx`: the request goes out once for a ready, untailored job with a fresh Base score; not while the
+  score is stale or being worked out; not for a tailored job; not with an open run; a failing request leaves the page
+  as it is.
+- `three-screens.test.tsx`: with a preparation still running, the questions are asked only after it ends; with one
+  that failed, they are asked at once and the screen shows them (review focus 2); with none, as today.
+
+Out of scope: any waiting state on the job page.
+
+## Task 11: The questions trial: the new wording against today's, in the same hour
+
+Goal: One command measures the new wording against today's prompt on the same gaps, and fails when a bar fails.
+
+Scope:
+- files: `apps/api/package.json` (the script `eval:questions`)
+- new_files: `apps/api/eval/questions-trial/README.md`, `apps/api/eval/questions-trial/run.ts`,
+  `apps/api/eval/questions-trial/run.eval.ts`, `apps/api/eval/questions-trial/control.ts`,
+  `apps/api/eval/questions-trial/grader.ts`, `apps/api/eval/questions-trial/known.json`,
+  `apps/api/test/questions-trial.test.ts`
+- deps: Task 6
+- size: ~330 lines plus tests
+
+Rules:
+- Pairs: the six of `eval/tailor/fixtures.json` with the keywords of `eval/score-trial/pairs.json`, and one local pair
+  when `EVAL_REAL` names it (never committed). Each pair is scored once (`scoreMatch`), so both arms word the same
+  gaps; then 5 runs an arm, nothing kept between runs.
+- New arm: `buildRows` with a bank made from `known.json` (per pair: names that are another name of one of its gaps,
+  with the ref they cover, and names that are only related). Control arm: `control.ts`, today's prompt, message,
+  reply shape and keep rules, frozen from `abf8400a`, on the same labels.
+- `grader.ts`: one call per run and arm; per question three yes-or-no answers: it asks about one thing; it can be
+  answered without knowing this job (no years, level, employer, "this role"); its skill names what it asks about, as
+  a CV would. The raw answers are kept in the report; the verdicts are computed in code.
+- Measures, in `run.ts` (loading it calls no model): the share of use questions of at most 12 words that start as
+  asked for their language; the share that pass all three graded answers; the runs of the new arm in which a
+  requirement's row did not come back; the `answeredBy` picks against `known.json` (right, wrong, missed); the share
+  of rows without a keyword whose skill key is the same in all 5 runs (reported, no bar); the certificate names.
+- Bars: graded share new ≥ control − 0.03; shape share new ≥ control − 0.03; no run lost a requirement's row; no
+  wrong `answeredBy`. The run exits non-zero when one fails.
+- The report goes to `node_modules/.cache/eval/questions-trial.md` (outside git: it can quote the real CV), with every
+  question of both arms per pair, the calls made and their cost.
+- About 155 calls a run (14 to score, 70 to word, 70 to grade).
+
+Acceptance tests (`questions-trial.test.ts`, a stand-in model):
+- The measures on hand-made runs: a 13-word question and one starting with "Which" fail the shape; the graded share
+  counts a question only when all three answers are yes; a run missing a requirement's row is counted; a pick of a
+  related name counts as wrong and fails its bar; the skill-key share is 1 for five equal skills and less when one
+  differs; a bar 0.04 below the control fails and 0.03 passes.
+- Loading `run.ts` makes no model call.
+
+Out of scope: running it (a separate step after the whole-branch review, announced first).
+
+---
+
+## After the tasks
+
+1. Whole-branch review (Opus, high) on the combined briefs; at most two rounds.
+2. Push, draft PR with the calls above; CI green.
+3. The pgTAP file runs on the local stack when Docker runs (`docker exec -i supabase_db_resumora psql`, inside
+   `begin … rollback`, never `db:reset`); if the stack can't run, say so in the PR.
+4. The new screen is looked at in a browser, in English and in Romanian, through a temporary preview page with a
+   stand-in API (never committed), before anything ships.
+5. The trials (Task 11, and `eval:keywords` of Task 2), on Claude only: tell Cosmin the number of calls and the cost
+   first, then run; publish only if every bar holds and the real pair's questions read right by hand. Weak output is
+   shown to him before anything ships.
+6. Merge; `supabase db push` (the migration first: the new API reads and writes both tables); deploy the API, then the
+   site; confirm `/health`, the version at 100%, the live `index-*.js` and, signed in through Cosmin's Chrome, that
+   his job page loads and its preparation request answers; tell Cosmin. No question is answered on his account.
+7. Update `Resumora-rezumat*.md` and the project memory.
