@@ -428,6 +428,24 @@ categories and 14 keywords, a CV with three roles):
 - Labels in `asked`, met labels, a requirement label of a score that read other lines, and a keyword the job no longer
   has give no row.
 
+Rulings made while building (16 Dec):
+- `rowCandidates` gives the requirements' rows in the ad's order, then the rows of the keywords that joined none, in
+  the ad's keyword order. The ranking is `pickRows`' alone.
+- A keyword's ref is compared whatever its letter case (in `asked`, for `place`, and for "a keyword the job still
+  has"), as the scorer does. The job's keywords count once each whatever their letter case, in their first spelling.
+- A level row also carries `requirement` (its first requirement in the ad's order) and `term` (its first keyword), so
+  the wording step can name what it stands for, and its `must` is read from them like any other row's.
+- A kept answer is read only from a bank row of the row's own kind: `use` for a tick-the-roles row, `level` for a
+  level row.
+- A kept yes whose roles have all left the CV gives nothing, and the row is new. When the enrichment names the tool in
+  a role that is still on the CV, the row comes pre-filled from the enrichment instead, as it would with no kept
+  answer: the design's enrichment rule (6.8) sets no condition on the bank. A kept no still wins over the enrichment.
+- The kept roles of a yes come back in the CV's order.
+- A certificate's row gets no `bankKey` and nothing known here, also when a keyword joined it: its key is the
+  certificate's name, set after the wording (Task 6).
+- The two level rows of one "English or German" line each count that line's full points. A row worth 0 points alone
+  (behind a cap that another must-have holds) is still a row.
+
 Out of scope: the wording call, storing rows (Task 6); drafts (Task 8).
 
 ## Task 6: The wording call, and the run's questions built from the rows

@@ -1,0 +1,179 @@
+// The questions before a tailoring, decided by code (design 2026-12-09, 6.7 and 6.8): from the Base score's labels, the
+// job, the CV and the person's kept answers, which rows there are, what each stands for, whether its answer is already
+// known, and which of them are asked. A model only writes their wording afterwards.
+import {
+  formsOf, hasTerm, labelWorth, languageGaps, languageOf, raisedBy,
+  type CvContent, type JobExtraction, type MatchLabel, type MatchScore,
+} from "@resumora/shared";
+import { languageKey, skillKey, type BankRow } from "./answer-bank.ts";
+import { readsJob } from "./score.ts";
+import { NEGATIVE } from "./section-pass.ts";
+
+/** The new rows one questions screen asks at most (design 6.7). A row whose answer is already known does not count. */
+export const MAX_NEW_ROWS = 20;
+
+/**
+ * A row before it has its wording. skill: tick the roles a tool or skill was used in, or No. level: a language, with a
+ * level to pick. holds: a certificate, yes or no.
+ */
+export type RowDraft = {
+  kind: "skill" | "level" | "holds";
+  /** The labels the row stands for: its requirements in the ad's order, then its keyword. */
+  gaps: string[];
+  /** The row's requirement; the first one when a language is asked for in several lines. */
+  requirement?: { ref: string; text: string; kind: "must" | "nice"; category: string };
+  /** The row's keyword, as the job spells it. */
+  term?: string;
+  /** A level row's language, by its English name. */
+  language?: string;
+  /** One of its requirements is a must-have, or its keyword stands in a must-have's line. */
+  must: boolean;
+  /** What the match gains once everything the row stands for is fully shown, by the score's own formula. */
+  points: number;
+  /** Where the row's first label stands among the score's labels: the ad's order. */
+  place: number;
+  /** The key the row's answer is kept under, when code can tell it before the wording. */
+  bankKey?: string;
+  /** The answer is already known: from the person's kept answers, or from what they said while enriching the CV. */
+  known?: { from: "bank" | "enrich"; value: string; roleIds?: string[] };
+};
+
+/** A label's name as the score compares them: a keyword whatever its letter case. */
+const refKey = (ref: string) => (ref.startsWith("k:") ? ref.toLowerCase() : ref);
+const termKey = (term: string) => term.trim().toLowerCase();
+
+/**
+ * What the person's kept answers say about a tool or skill: "No" for a kept no, "Yes" with the kept roles that are
+ * still roles of the CV (in the CV's order). Nothing when no answer is kept under the key, or when every role of a
+ * kept yes has left the CV: then the row is asked again as new.
+ */
+export function knownUse(bank: readonly BankRow[], key: string, cv: CvContent): RowDraft["known"] | undefined {
+  const kept = bank.find((row) => row.key === key && row.kind === "use");
+  if (kept?.answer === "no") return { from: "bank", value: "No" };
+  if (kept?.answer !== "yes") return undefined;
+  const roleIds = cv.experience.map((role) => role.id).filter((id) => kept.roleIds.includes(id));
+  return roleIds.length > 0 ? { from: "bank", value: "Yes", roleIds } : undefined;
+}
+
+/**
+ * The CV's roles in which the enrichment already names a tool or skill, under any of `terms`, as a whole word: in one
+ * of the role's facts, or in the answer of one of its enrichment notes. A note written for a job is not read, nor one
+ * that answers no.
+ */
+export function enrichedRoles(cv: CvContent, terms: readonly string[]): string[] {
+  const names = (text: string) => terms.some((term) => hasTerm(text, term));
+  return cv.experience.filter((role) => (role.facts?.items ?? []).some(names)
+    || role.notes.some((note) => note.jobId === undefined && !NEGATIVE.test(note.answer) && names(note.answer))).map((role) => role.id);
+}
+
+type Line = NonNullable<RowDraft["requirement"]>;
+type Keyword = { ref: string; term: string };
+/** A row being put together. `sole`: the one keyword of the job standing in a requirement's line, when there is exactly one. */
+type Open = { kind: RowDraft["kind"]; lines: Line[]; keywords: Keyword[]; language?: string; sole?: string | null };
+
+/**
+ * Every row there is to ask: the requirements' rows in the ad's order, then the rows of the keywords that joined none.
+ * `labels` are asked about, each unless it is in `asked` or fully shown; the points are counted on `score` (the Base
+ * score; after a lower match, the Base score with the fallen labels in place of its own). `cv` is the Base CV with its
+ * header stripped.
+ *
+ * A requirement counts only while the score reads the job's lines as they are (`readsJob`), a keyword only while the
+ * job still has it. A tool, skill, experience or other requirement and a keyword get a tick-the-roles row; a
+ * certificate a yes-or-no row; a language requirement one level row per language it still asks for (`languageGaps`),
+ * and all the lines and keywords of one language share its row; a keyword that is a language's name is never a
+ * tick-the-roles row (no row at all when the CV lists the language); education gets none.
+ *
+ * A keyword's row joins a requirement's tick-the-roles or yes-or-no row when it is the one keyword of the job (shown
+ * on the CV or not) standing in that line, under its term or one of its forms: the first such line. Then the two say
+ * the same thing, and a line that lists several tools keeps its own row beside theirs.
+ *
+ * Known before the wording: a level row by its language's key, a row with a keyword by that keyword's key (the kept
+ * answer first, then the enrichment). A requirement's row without a keyword and a certificate's row are decided once
+ * they are worded.
+ */
+export function rowCandidates(input: {
+  score: MatchScore; labels: readonly MatchLabel[]; job: JobExtraction; cv: CvContent; bank: readonly BankRow[]; asked?: ReadonlySet<string>;
+}): RowDraft[] {
+  const { score, job, cv, bank } = input;
+  // The job's own keywords as it spells them, once each whatever their letter case, in the ad's order.
+  const terms = new Map<string, string>();
+  for (const term of job.keywords ?? []) if (term.trim() && !terms.has(termKey(term))) terms.set(termKey(term), term);
+  const formsFor = (term: string) => [term, ...formsOf(job, term)];
+  const stands = (text: string, term: string) => formsFor(term).some((form) => hasTerm(text, form));
+  const soleKeyword = (text: string) => {
+    const inLine = [...terms.values()].filter((term) => stands(text, term));
+    return inLine.length === 1 ? inLine[0]! : null;
+  };
+  const asked = new Set([...(input.asked ?? [])].map(refKey));
+  const open = input.labels.filter((label) => !asked.has(refKey(label.ref)) && labelWorth(label) < 1);
+
+  const rows: Open[] = [];
+  const levelRow = (language: string): Open => {
+    let row = rows.find((one) => one.kind === "level" && one.language === language);
+    if (!row) rows.push(row = { kind: "level", lines: [], keywords: [], language });
+    return row;
+  };
+
+  const sameAd = readsJob(score, job);
+  const lines = open.flatMap((label): Line[] => {
+    const requirement = label.kind === "requirement" && sameAd ? job.requirements[Number(label.ref.slice(1))] : undefined;
+    return requirement ? [{ ref: label.ref, text: requirement.text, kind: requirement.kind, category: requirement.category }] : [];
+  }).sort((a, b) => Number(a.ref.slice(1)) - Number(b.ref.slice(1)));
+  for (const line of lines) {
+    if (line.category === "language") for (const language of languageGaps(line.text, cv.languages)) levelRow(language).lines.push(line);
+    else if (line.category !== "education") {
+      rows.push({ kind: line.category === "certification" ? "holds" : "skill", lines: [line], keywords: [], sole: soleKeyword(line.text) });
+    }
+  }
+
+  const order = [...terms.keys()];
+  const keywords = open.flatMap((label): Keyword[] => {
+    const term = label.kind === "keyword" ? terms.get(termKey(label.ref.slice(2))) : undefined;
+    return term ? [{ ref: label.ref, term }] : [];
+  }).sort((a, b) => order.indexOf(termKey(a.term)) - order.indexOf(termKey(b.term)));
+  for (const keyword of keywords) {
+    const language = languageOf(keyword.term);
+    if (language) {
+      if (languageGaps(keyword.term, cv.languages).length > 0) levelRow(language).keywords.push(keyword);
+      continue;
+    }
+    // The first line, in the ad's order, that names this keyword and no other: the two say the same thing.
+    const says = rows.find((row) => row.sole === keyword.term);
+    if (says) says.keywords.push(keyword);
+    else rows.push({ kind: "skill", lines: [], keywords: [keyword] });
+  }
+
+  const inMust = new Set([...terms.values()].filter((term) => job.requirements.some((line) => line.kind === "must" && stands(line.text, term))));
+  const placeOf = (ref: string) => {
+    const at = score.labels.findIndex((label) => refKey(label.ref) === refKey(ref));
+    return at < 0 ? score.labels.length : at;
+  };
+  return rows.map((row): RowDraft => {
+    const gaps = [...row.lines.map((line) => line.ref), ...row.keywords.map((keyword) => keyword.ref)];
+    const term = row.keywords[0]?.term;
+    const draft: RowDraft = {
+      kind: row.kind, gaps, ...(row.lines[0] ? { requirement: row.lines[0] } : {}), ...(term ? { term } : {}), ...(row.language ? { language: row.language } : {}),
+      must: row.lines.some((line) => line.kind === "must") || (!!term && inMust.has(term)),
+      points: raisedBy(score, job, gaps), place: placeOf(gaps[0]!),
+    };
+    if (row.kind === "level" && row.language) {
+      const bankKey = languageKey(row.language);
+      const kept = bank.find((one) => one.key === bankKey && one.kind === "level" && one.answer !== "yes");
+      return { ...draft, bankKey, ...(kept ? { known: { from: "bank" as const, value: kept.answer === "no" ? "No" : kept.answer } } : {}) };
+    }
+    const bankKey = row.kind === "skill" && term ? skillKey(term) : "";
+    if (!bankKey || !term) return draft;
+    const roleIds = enrichedRoles(cv, formsFor(term));
+    const known = knownUse(bank, bankKey, cv) ?? (roleIds.length > 0 ? { from: "enrich" as const, value: "Yes", roleIds } : undefined);
+    return { ...draft, bankKey, ...(known ? { known } : {}) };
+  });
+}
+
+/**
+ * The rows as they are shown: the new ones (no known answer) and the known ones, each with the most points first, then
+ * the must-haves, then the ad's order. The new ones are cut to `max`; the known ones never are.
+ */
+export function pickRows(rows: readonly RowDraft[], max = MAX_NEW_ROWS): { fresh: RowDraft[]; known: RowDraft[] } {
+  const ordered = [...rows].sort((a, b) => b.points - a.points || Number(b.must) - Number(a.must) || a.place - b.place);
+  return { fresh: ordered.filter((row) => !row.known).slice(0, max), known: ordered.filter((row) => row.known) };
+}

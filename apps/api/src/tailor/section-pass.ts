@@ -138,7 +138,7 @@ export function withoutClaims(p: Proposal): Proposal[] {
 }
 
 /** An answer that says no ("No", "Nu", "Never") confirms nothing. */
-const NEGATIVE = /^\s*(no|nu|not|never|none|nope|niciodat|n-am)\b/i;
+export const NEGATIVE = /^\s*(no|nu|not|never|none|nope|niciodat|n-am)\b/i;
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 /** One ending off a word, or the word itself when nothing more comes off. Never below three letters. */
 function fold(word: string): string {
