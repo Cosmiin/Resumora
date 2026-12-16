@@ -762,6 +762,32 @@ Acceptance tests:
 - `lower-match.test.tsx`: a level answer alone counts as something new.
 - Every new key exists in both `en-tailor.ts` and `ro-tailor.ts`; `tailor.gaps.showMore` is in neither.
 
+Rulings made while building (16 Dec):
+- A stored answer is read by its row's kind: a tick (`use: "used"`) only on a row with roles to tick, by its roles
+  and whatever its `value` says (as the server reads it); a level only when it is one of the row's own options; a
+  certificate only from "Yes"; `use: "none"` and the older "similar" as "No". Anything else is no answer: a tick an
+  older screen sent for a language or a certificate is not shown and not sent again (review focus 1, the web's side).
+- A skip the run holds for a row is the run's own answer: the row opens with nothing picked, also when an answer is
+  known for it. The person took that answer back in this run (or an older screen sent the skip); showing the known
+  answer again would send it on a visit made to change another row.
+- A known row with nothing to send (the run's skip, or a kept yes none of whose roles the CV has) is shown open, as
+  a row of its kind, inside the folded list. It stays open while it is answered, as a row "Change" opened does; only
+  "Change" moves the keyboard to a row.
+- A yes none of whose roles is on the CV is sent as a skip. The screen sent "Yes" with no roles before; the server
+  read nothing from that either.
+- The enrichment's mark shows while the answer on the line is the one the enrichment gave. Once the run's own answer
+  differs, the line is the person's own and carries no mark. The Rules said "A row from the enrichment adds" it.
+- A level, or a certificate's yes or no, picked a second time leaves the row untouched, as a ticked role and "No" do.
+- "Change" moves the keyboard to the row it opened, because its own button is gone with the line. The Rules do not
+  name this.
+- The line under "We already know (n)" shows while the list is folded too: it says what the folded answers are, and
+  they are sent with the new ones.
+- The roles of a known yes are named by title and company (`roleName`, as on the final page), joined by "; ".
+- Something new after a lower match (`nothingNew`) is a tick, or an answer picked without `use`: a level or a held
+  certificate. A "no" and a row left untouched are not.
+- Left as it is, for the local look and the whole-branch review: a tool's or skill's row that was known before the
+  wording has its term as `text` (Tasks 6 and 8), so "Change" opens it under that term alone, with the roles to tick.
+
 Out of scope: the final page; the background request (Task 10).
 
 ## Task 10: The job page prepares the questions; the flow waits for a preparation that is running

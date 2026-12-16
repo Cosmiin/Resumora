@@ -118,6 +118,36 @@ describe("tailoring in three screens", () => {
     expect(screen.queryByRole("navigation", { name: "Tailoring steps" })).toBeNull();
   });
 
+  it("shows the questions before tailoring also when every answer is already known, and sends the known answers", async () => {
+    const user = userEvent.setup();
+    const kanban: TailorQuestion = { ...gap("q3", "Kanban"), known: true, from: "bank", prefill: { value: "Yes", roleIds: ["r2"] } };
+    const jira: TailorQuestion = { ...gap("q4", "Jira"), known: true, from: "bank", prefill: { value: "No" } };
+    vi.mocked(askGaps).mockResolvedValue([kanban, jira]);
+    renderFlow();
+    expect(await screen.findByRole("heading", { name: "We already know your answers for this job" })).toBeInTheDocument();
+    // Nothing is written before the person has seen what is sent for them.
+    expect(writeStep).not.toHaveBeenCalled();
+    expect(sendAnswers).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Tailor my CV" }));
+    expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+    expect(sendAnswers).toHaveBeenCalledWith("run1", [
+      { questionId: "q3", value: "Yes", via: "option", use: "used", roleIds: ["r2"] },
+      { questionId: "q4", value: "No", via: "option", use: "none" },
+    ]);
+  });
+
+  it("sends the known answers with the new ones", async () => {
+    const user = userEvent.setup();
+    const kanban: TailorQuestion = { ...gap("q3", "Kanban"), known: true, from: "bank", prefill: { value: "Yes", roleIds: ["r2"] } };
+    vi.mocked(askGaps).mockResolvedValue([kissflow, zendesk, kanban]);
+    renderFlow();
+    expect(await screen.findByRole("heading", { name: "The job asks for 2 things your CV doesn't show" })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("group", { name: "Did you use KissFlow?" })).getByRole("button", { name: /Business Analyst/ }));
+    await user.click(screen.getByRole("button", { name: "Tailor my CV" }));
+    expect(await screen.findByRole("heading", { name: "Tailoring is done" })).toBeInTheDocument();
+    expect(sendAnswers).toHaveBeenCalledWith("run1", [used, skipped, { questionId: "q3", value: "Yes", via: "option", use: "used", roleIds: ["r2"] }]);
+  });
+
   it("goes straight to the wait when the job asks for nothing the CV doesn't show", async () => {
     vi.mocked(askGaps).mockResolvedValue([]);
     renderFlow();
