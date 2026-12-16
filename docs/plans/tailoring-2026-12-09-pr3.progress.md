@@ -49,3 +49,40 @@ texts and the keywords). Rulings, also written into the plan's Task 2 section:
   has no keyword part, and the comment now says so.
 - Noted for Task 10 (web): the job page asks for a fresh score once per page open, so a job edited on the page shows
   its new score on the next open unless the page refetches the score after a save.
+
+## Task 3: Tables and stores for the answer bank and the question drafts — done
+session: project thread · builder: claude
+commit: a0169374 (base 5c97c847) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: the migration is applied to the local stack only. Production gets it after the merge, with `supabase db push`
+before the API is deployed (the account export reads `answer_bank`, so the table has to be there first).
+For the owner (auth, RLS, migration):
+- One new migration, `supabase/migrations/20261216090000_answer_bank.sql`: two new tables, `public.answer_bank` and
+  `public.question_drafts`. Nothing that exists is altered.
+- Both tables: row level security on; `anon` has no privilege (revoked); `authenticated` has select, insert, update
+  and delete; four policies each on `user_id = auth.uid()`, and on insert and update the job a row names must be the
+  person's own (a kept answer may name no job). Rows go with the account (`user_id` cascades). Deleting a job removes
+  its prepared questions and leaves its answers, which then name no job.
+- No change to the auth code (`apps/api/src/auth*`) or to any existing table, grant or policy.
+- The account export now includes `answer_bank`. `question_drafts` is not exported: the app rebuilds it.
+Checks: `npm run db:test` on the local stack after `supabase migration up`: 19 files, 340 tests, pass (the new file
+has 53). Before that the new file ran together with the migration in one transaction that was rolled back, and two
+broken copies of the migration were tried the same way: without the job check in the policies 7 of the 53 fail,
+without the answer check and the revoke 8 fail.
+Rulings:
+- `answer-bank.ts` also holds what both repos share: the readers `readBankRow`, `readDraft` and
+  `readAnsweredRun`, the limits `BANK_LIMIT` (1000) and `RUNS_LIMIT` (200), and `bankRowFits`.
+- A kept answer the app can no longer read (a kind or an answer it does not know) is left out of `bankRows`, as the
+  brief says for drafts and runs; the others still come back.
+- A run with an empty list of answers counts as a run without answers and is left out of `answeredRuns`.
+- The memory store refuses a row the table would refuse (`bankRowFits`: a key and a name of 1 to 200 letters, an
+  answer that fits its kind) and then keeps nothing of that save, so a later task's test on the memory store fails
+  where production would. The store test's stand-in PostgREST applies the same checks, written out a second time.
+- The store test's stand-in keeps each person's rows apart by the request's token, in place of row level security;
+  the policies themselves are tested by pgTAP only.
+- pgTAP beyond the brief's list: the one-statement save the stores use (`insert … on conflict … do update`) on both
+  tables, also refused when it names another person's job; a row handed to another person; the length of a key, a
+  name and a hash.
+- `updatedAt` is the text the store gives: the database's own (`…+00:00`) from Supabase, an ISO text ending in `Z`
+  from the memory store. Later tasks compare moments with `Date.parse`, never as text.
+- Noted for Task 4: the model's `skill` can be longer than the table's 200 letters, so `bankRowsOf` leaves out a row
+  that does not fit (`bankRowFits`): one odd row never fails the save of the others.
