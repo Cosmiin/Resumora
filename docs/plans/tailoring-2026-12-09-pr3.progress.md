@@ -272,3 +272,37 @@ Rulings, also written into the plan's Task 10 section:
 - Not looked at in the browser: nothing on the page shows the request (the task's own rule), so there is nothing to
   see before the signed-in check on the live site, where the questions screen has to open without a wait.
 - No change to auth, RLS or a migration, and no new package.
+
+## Task 11: The questions trial: the new wording against today's, in the same hour — done
+session: project thread · builder: claude
+commit: 47d7d08a (base 0b9f3604) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: the trial itself has not run. It is paid (about 155 calls on Claude), comes after the whole-branch review, and
+its number of calls and cost are told to Cosmin first.
+Rulings, also written into the plan's Task 11 section:
+- The questions are asked in the CV's language, in both wordings. The start asked for is "Did you" or "Have you" in
+  English and "Ai" in Romanian; another language is held to the 12 words alone.
+- Counted: the tick-the-roles questions a person is asked. A row that comes filled in, a language's level and a
+  certificate are not graded and are in no share.
+- The 3 points are counted in whole questions over every pair and run together; a wording that asked nothing passes.
+- The kept answers a run starts from are each a "No" without roles. A pick is read from the row's kept-answer key,
+  only for a row filled in from the kept answers; a name the file does not hold is not judged; a kept answer that
+  should have filled a row in and did not is reported and has no bar.
+- A requirement's row is lost when code gives the requirement a row and no returned row stands for it; a failed
+  wording call is listed once, as the failed call.
+- The grader asks the provider's stronger model when it has one, under the trial-only task name
+  `questions_grade`; its message holds each question's text and skill only.
+- `control.ts` is written by a script from the live commit's own file, and a test holds the fingerprint of its
+  prompt. It leaves out the stored run and its earlier answers, the suggested roles and the "why" line.
+- `known.json`: no name is under a keyword's own key or in a prompt; a name given as the same thing is for a label
+  that has a row when the model finds nothing on the CV. Found while building: two names (Postgres, Microsoft Excel)
+  were for labels code itself finds on the CV, so they could never fill a row in; they are now related names only.
+- Size: 590 lines beside the tests, against the ~330 the plan foresaw (under twice): the report's tables and the
+  frozen prompt and message of today's questions are the difference.
+- Beside the tests (20 new, in `questions-trial.test.ts`): 95 deliberate mistakes were put into `run.ts`,
+  `control.ts`, `grader.ts` and `known.json` one at a time (a script outside the repository), and the tests
+  catch every one. One slipped through the first run: a requirement whose row a kept answer fills in before any
+  wording was not counted among the requirements with a row. A test now holds it.
+- Seen while building, for the reading of the trial: in the support pair the keyword "customer support" shares its
+  row with the line about leading a support team, and the row is named by the keyword. The grader's "skill named"
+  answer is the measure that shows whether such a row's question and name still fit.
+- No change to auth, RLS or a migration, and no new package. Nothing of the app's own code is touched.
