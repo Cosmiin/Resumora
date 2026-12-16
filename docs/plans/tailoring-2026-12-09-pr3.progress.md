@@ -437,3 +437,25 @@ them. "campaign" stands in one of the keyword trial's ads and was left out.
 checks: the tests that hold the prompt to its sentences, 4 of 4 (2 new, 2 changed), and each of the 17 new or
 changed sentences was taken out in turn: a test fails every time; `prompt-registry.test.ts` passes at version 3;
 typecheck, lint and `npm test` pass (707; 1503 and 4 skipped; 229; 1306). No change to auth, RLS or a migration.
+
+## Task 14: The trials' bars: the wordings are compared on the labels both asked about; a short ad's keyword list — done
+session: project thread · builder: claude
+commit: 67b05f2f (base f91314df) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none. Both bars were changed after the first run and before the second, and Cosmin is told so with the result.
+what the trials do now:
+- Questions: `shared(fresh, today)` gives, run by run, each wording's questions about a label the other wording asked
+  about too. The graded bar is on those (new at most 3 points under today's, over every pair and run together). The
+  share over all questions stays in the first table without a bar; a second table, "Graded, by the labels asked
+  about", gives per pair and for all pairs the share both asked about and the share only one wording asked.
+- The shape bar (every question), the lost rows, the wrong kept answers and the failed calls are as before.
+- Keywords: `countProblem` fails a list of more than 20 keywords or fewer than 5. The prompt still asks for 8 to 20.
+why the graded bar moved: the design's bar is on the wording (section 9); code chooses the new rows, the hard lines
+included, and today's prompt chooses its own questions, so one share over all questions measured that choice too.
+limits: the questions only the new wording asks have no bar; they are read by hand on the local pair. When the two
+wordings share no label in any run the graded bar has nothing to compare and passes, as a wording that asked nothing
+did before; the report shows how many questions each share stands on. The floor of 5 keywords is the trial's own
+line, a judgement (two of its ten ads have 7 terms worth searching), not a rule of the app.
+checks: the trials' own tests, 31 of 31 (4 new, 2 changed); 30 deliberate mistakes in the measures, the report's two
+tables and the keyword count were made in turn, and a test fails for each; typecheck, lint and `npm test` pass
+(707; 1507 and 4 skipped; 229; 1306). `run.eval.ts` is the paid trial's own file: its two changed lines are held by
+the type check and were read. No change to the app's code, to auth, RLS or a migration.
