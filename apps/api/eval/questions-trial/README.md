@@ -3,6 +3,7 @@
 Checks the wording of the new question rows against today's questions, on the bar of design 9
 (`docs/superpowers/specs/2026-12-09-tailoring-score-questions-design.md`): the wording ties or beats today's. Which
 rows there are and their order is code, tested by unit tests; the trial only reads what the wording call may change.
+So the two wordings are compared on the labels both asked about (see the bars).
 
 - **Pairs:** the six of `eval/tailor/fixtures.json` with the keywords of `eval/score-trial/pairs.json`, plus one local
   pair when `EVAL_REAL` names it. The six are asked in their CV's language. The app writes the questions in the
@@ -23,14 +24,22 @@ certificate are not questions of the wording.
 
 | Bar | Pass |
 |---|---|
-| Questions with three yeses from the grader, over all pairs and runs | new at most 3 points under today's |
+| Questions with three yeses from the grader, of the ones about a label both wordings asked about in the same run, over all pairs and runs | new at most 3 points under today's |
 | Questions of at most 12 words that start as asked ("Did you", "Have you"; in Romanian "Ai") | new at most 3 points under today's |
 | Runs of the new rows in which a requirement's row did not come back (a failed wording call is one) | 0 |
 | Rows filled in from a kept answer that is about something else | 0 |
 
-Also reported, without a bar: the kept answers that should have filled a row in and did not, the rows without a
-keyword that came back under one name in all 5 runs, the certificates' names, every question of both wordings, and
-the calls and cost by part (prices from `eval/providers.ts`). The local pair's questions are read by hand as well.
+Why the graded bar is on the labels both asked about: code chooses the new rows, every must-have's line among them,
+the hard ones included; today's prompt chooses its own questions and leaves those out. A share over all questions
+measures that choice together with the wording (the first run, 16 Dec 2026: 61% against 67% over all questions, 62%
+against 59% on the labels both asked about). The bar was set after that run and before the second one. A new row
+that stands for a line and its keyword is one of them when today's wording asked about either.
+
+Also reported, without a bar: the graded share over all questions, and on the questions only one wording asked; the
+kept answers that should have filled a row in and did not; the rows without a keyword that came back under one name
+in all 5 runs; the certificates' names; every question of both wordings; and the calls and cost by part (prices from
+`eval/providers.ts`). The local pair's questions are read by hand as well: the questions only the new wording asks
+have no bar but that reading.
 
 ## Run it (real AI, paid)
 

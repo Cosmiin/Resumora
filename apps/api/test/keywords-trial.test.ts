@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeModel } from "../src/tailor/fake-model.ts";
 import { jobKeywordsPrompt } from "../src/jobs/prompts.ts";
-import { nameHits, todayKeywords, todayKeywordsPrompt } from "../eval/keywords/control.ts";
+import { countProblem, nameHits, todayKeywords, todayKeywordsPrompt } from "../eval/keywords/control.ts";
 
 describe("the keywords trial's control", () => {
   it("is the keyword call as it was live before job.v6: its own prompt, a plain list, 800 tokens", async () => {
@@ -27,6 +27,20 @@ describe("the keywords trial's control", () => {
 
   it("fails as the call fails: the trial reports it", async () => {
     await expect(todayKeywords(fakeModel(() => ({}), 500).deps, "Page text:\nAn ad")).rejects.toThrow();
+  });
+});
+
+describe("countProblem", () => {
+  it("fails a list of more than 20 keywords or of fewer than 5, and nothing between", () => {
+    expect(countProblem(4)).toBe("4 keywords, expected 5 to 20");
+    expect(countProblem(0)).toBe("0 keywords, expected 5 to 20");
+    expect(countProblem(21)).toBe("21 keywords, expected 5 to 20");
+    // A short ad has fewer than the 8 terms the prompt asks for: that is no failure of the list.
+    for (const count of [5, 7, 8, 20]) expect(countProblem(count), String(count)).toBeNull();
+  });
+
+  it("leaves the prompt's own range as it is", () => {
+    expect(jobKeywordsPrompt).toContain("the 8 to 20 terms");
   });
 });
 

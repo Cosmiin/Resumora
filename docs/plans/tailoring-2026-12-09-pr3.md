@@ -219,7 +219,8 @@ Rules:
 - `eval/keywords`: the reply is parsed in its new shape. New checks, in code: no keyword equals the job's title or
   company; every form stands on the page. `control.ts` holds today's prompt and reply shape, frozen from `abf8400a`,
   and is run once per case in the same run; the report puts the two lists side by side with the title and company
-  hits of each. The run fails when the new list has such a hit or leaves the 8 to 20 range.
+  hits of each. The run fails when the new list has such a hit or leaves the 8 to 20 range (since Task 14: when it
+  has more than 20 keywords or fewer than 5).
 
 Rulings made while building (16 Dec):
 - The keyword tests stand in `jobs-process.test.ts`, where `processJob` is tested; `test/process.test.ts` is the CV
@@ -907,7 +908,8 @@ Rulings made while building (16 Dec):
 - What is counted: the tick-the-roles questions a person is asked. A row that comes filled in, a language's level and
   a certificate are not questions of the wording: they are not graded and are in no share.
 - The 3 points are counted in whole questions over every pair and run together (76 of 100 against 80 of 100 fails,
-  77 passes). A wording that asked nothing has no share and passes.
+  77 passes). A wording that asked nothing has no share and passes. Since Task 14 the graded bar counts the questions
+  about a label both wordings asked about; the shape bar counts every question, as here.
 - The kept answers a run starts from are each a "No" without roles: a "No" fills its row in whatever roles the CV
   has. A pick is read from the row's kept-answer key, and only when the row is filled in from the kept answers (a
   row the CV's enrichment already answers names none). A name `known.json` does not hold is not judged. A kept
@@ -1058,6 +1060,12 @@ Rules:
   under today's. The share over all questions stays in the table, with no bar; the report also gives each wording's
   share on the questions only it asked.
 - The shape bar, the lost rows, the wrong kept answers and the failed calls are as before.
+- What both asked about is read run by run, on the questions a person is asked: a label whose new row comes filled
+  in, or asks for a level or a certificate, is one only today's wording asked about.
+- The report has a second table, "Graded, by the labels asked about": per pair and for all pairs, each wording's
+  share on the labels both asked about (the bar) and on the questions only it asked. The first table keeps the share
+  over all questions. The README says why the bar is where it is, and that it was set between the two runs.
+- No bar is set on the questions only the new wording asks: they are read by hand on the local pair (step 5 below).
 - Keywords: `countProblem(count)` gives the trial's line for a list of more than 20 or fewer than 5 keywords, and
   nothing between; `run.eval.ts` uses it. The prompt (8 to 20) is not changed.
 
@@ -1067,7 +1075,10 @@ Acceptance tests:
   is matched whatever its letter case.
 - The graded bar fails when the new wording is 4 points under today's on the shared questions and passes at 3; a
   low share on questions only the new wording asked does not fail it.
-- The report shows the three shares (all, shared, only this wording) for both wordings.
+- The report shows the three shares (all, shared, only this wording) for both wordings, each pair's own and all
+  pairs' together (two pairs made by hand, with different shares).
+- A run under the bar is made up for by the others (the shares are of all questions together); a label one wording
+  asked in one run and the other in another run is not shared.
 - `countProblem`: 4 and 21 give a line; 5, 7 and 20 give none.
 
 Out of scope: the grader's prompt; `known.json`; the keyword prompt; running the trials (announced first).

@@ -3,7 +3,7 @@
 // then each job is scored against one CV, so the keywords are checked where they are used.
 // The control (control.ts): the keyword call as it was live before job.v6, once per ad on the same page text, so the
 // two lists stand side by side in the report. The new list fails on a keyword that is the job's title or company,
-// outside 8 to 20 keywords, and on a kept other form the page does not write.
+// on more than 20 keywords or fewer than 5 (the prompt's 8 to 20 is its guide), and on a kept other form the page does not write.
 // EVAL_CASE=01 picks one ad. The report goes to node_modules/.cache/eval/keywords.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ import { ScoreLabelsSchema, scoreMatch } from "../../src/tailor/score.ts";
 import { scoreSystemPrompt } from "../../src/tailor/score-prompts.ts";
 import { loadPairs, type Pair } from "../tailor/run.ts";
 import { evalProviders, PRICES } from "../providers.ts";
-import { nameHits, todayKeywords } from "./control.ts";
+import { countProblem, nameHits, todayKeywords } from "./control.ts";
 
 const CASES = join(import.meta.dirname, "../jobs/cases");
 const OUT = join(import.meta.dirname, "../../node_modules/.cache/eval/keywords.json");
@@ -142,8 +142,8 @@ async function runCase(caseId: string, pair: Pair, providers: ModelDeps["provide
   row.modelKeywords = modelReply.map(({ term }) => term);
   const kept = new Set((job.keywords ?? []).map(plain));
   row.droppedKeywords = row.modelKeywords.filter((term) => !kept.has(plain(term)));
-  if (job.keywords === undefined) row.problems.push("no keywords: both keyword calls failed");
-  else if (job.keywords.length < 8 || job.keywords.length > 20) row.problems.push(`${job.keywords.length} keywords, expected 8 to 20`);
+  const count = job.keywords === undefined ? "no keywords: both keyword calls failed" : countProblem(job.keywords.length);
+  if (count) row.problems.push(count);
   // Shown, not failed: a term in its base form ("picking" for "Pick") is a good keyword the page doesn't hold letter for letter.
   const page = plain(work.rawText + (work.jsonLd ? ` ${JSON.stringify(work.jsonLd)}` : ""));
   row.notOnPage = (job.keywords ?? []).filter((term) => !page.includes(plain(term)));

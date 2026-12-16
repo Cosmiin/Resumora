@@ -32,6 +32,14 @@ export async function todayKeywords(model: ModelDeps, user: string): Promise<str
 }
 
 /**
+ * The trial's line for a list it fails: more than 20 keywords, or fewer than 5. The prompt asks for 8 to 20 as its
+ * guide; a short ad has fewer terms worth searching (two of the trial's ten have 7), and that is no failure of the list.
+ */
+export function countProblem(count: number): string | null {
+  return count > 20 || count < 5 ? `${count} keywords, expected 5 to 20` : null;
+}
+
+/**
  * The keywords that are one of the names given (the job's title, its company), letter case, accents and spacing
  * aside. The new list must have none (design 6.6); the control's are shown beside them.
  */

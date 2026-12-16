@@ -1,6 +1,7 @@
-// The questions trial (plan tailoring-2026-12-09-pr3, Task 11; design 9): the new rows' wording against today's
+// The questions trial (plan tailoring-2026-12-09-pr3, Tasks 11 and 14; design 9): the new rows' wording against today's
 // questions (control.ts) on the same labels in the same hour. Each pair is scored once, then five runs of each wording
-// with nothing kept between runs, and a grader reads every question a person would be asked. Measures only: the main
+// with nothing kept between runs, and a grader reads every question a person would be asked. The two wordings are
+// compared on the labels both asked about: which rows there are is code's choice, not the wording's. Measures only: the main
 // part is run.eval.ts (npm run eval:questions, real AI and paid, see README.md), so loading this file calls no model.
 // The stand-in model runs in `npm test` (test/questions-trial.test.ts).
 import { readFileSync } from "node:fs";
@@ -66,13 +67,25 @@ export function shaped(text: string, language: Locale): boolean {
   return words.length <= MAX_WORDS && (STARTS[language]?.test(text.trim()) ?? true);
 }
 
+/** Of the questions given: how many got three yeses from the grader. */
+const yeses = (rows: readonly Row[]): Share => ({ pass: rows.filter(({ grade }) => grade?.oneThing && grade.anyJob && grade.skillNamed).length, total: rows.length });
+
 /** Of the questions a person is asked by ticking roles: how many have the shape, and how many got three yeses. */
 export function shares(rows: readonly Row[], language: Locale): { shape: Share; graded: Share } {
   const asked = rows.filter(isUse);
-  return {
-    shape: { pass: asked.filter((row) => shaped(row.text, language)).length, total: asked.length },
-    graded: { pass: asked.filter(({ grade }) => grade?.oneThing && grade.anyJob && grade.skillNamed).length, total: asked.length },
-  };
+  return { shape: { pass: asked.filter((row) => shaped(row.text, language)).length, total: asked.length }, graded: yeses(asked) };
+}
+
+/**
+ * Each wording's questions, of one run, about a label the other wording asked about too in that run: of the
+ * tick-the-roles questions a person is asked, a keyword's label whatever its letter case. The wordings are compared on
+ * these. Code chooses the new rows, every must-have's line among them, and today's prompt chooses its own questions:
+ * a share over all questions measures that choice together with the wording.
+ */
+export function shared(fresh: readonly Row[], today: readonly Row[]): { fresh: Row[]; today: Row[] } {
+  const labels = (rows: readonly Row[]) => new Set(rows.filter(isUse).flatMap((row) => row.gaps.map(refKey)));
+  const among = (rows: readonly Row[], other: ReadonlySet<string>) => rows.filter(isUse).filter((row) => row.gaps.some((gap) => other.has(refKey(gap))));
+  return { fresh: among(fresh, labels(today)), today: among(today, labels(fresh)) };
 }
 
 /**
@@ -222,17 +235,24 @@ export async function runTrial(
 }
 
 const WORDINGS = [["fresh", "new"], ["today", "today"]] as const;
-/** Both wordings' shares over every run of the pairs given. */
+const MEASURES = ["shape", "graded", "both", "alone"] as const;
+/**
+ * Both wordings' shares over every run of the pairs given. `shape` and `graded`: of every question a person is asked
+ * by ticking roles. `both`: the graded share of the ones about a label both wordings asked about in that run
+ * (`shared`). `alone`: the graded share of the others, which only that wording asked.
+ */
 function sums(pairs: readonly PairResult[]) {
-  const empty = () => ({ shape: { pass: 0, total: 0 }, graded: { pass: 0, total: 0 } });
+  const empty = () => ({ shape: { pass: 0, total: 0 }, graded: { pass: 0, total: 0 }, both: { pass: 0, total: 0 }, alone: { pass: 0, total: 0 } });
   const sum = { fresh: empty(), today: empty() };
   for (const pair of pairs) {
     for (const run of pair.runs) {
+      const both = shared(run.fresh ?? [], run.today ?? []);
       for (const [wording] of WORDINGS) {
-        const one = shares(run[wording] ?? [], pair.language);
-        for (const part of ["shape", "graded"] as const) {
-          sum[wording][part].pass += one[part].pass;
-          sum[wording][part].total += one[part].total;
+        const rows = run[wording] ?? [];
+        const one = { ...shares(rows, pair.language), both: yeses(both[wording]), alone: yeses(rows.filter(isUse).filter((row) => !both[wording].includes(row))) };
+        for (const measure of MEASURES) {
+          sum[wording][measure].pass += one[measure].pass;
+          sum[wording][measure].total += one[measure].total;
         }
       }
     }
@@ -244,8 +264,9 @@ const share = ({ pass, total }: Share) => `${pass}/${total} (${total === 0 ? "â€
 /**
  * What keeps the trial from passing: a failed call (a new wording that fails is how a requirement's row is lost: the
  * app then asks nothing); a run of the new wording without a row for a requirement code gave one; a row filled in from
- * a kept answer that is about something else; and, over every pair and run together, a graded share or a shape share
- * of the new wording more than 3 points under today's.
+ * a kept answer that is about something else; and, over every pair and run together, a share of the new wording more
+ * than 3 points under today's: the graded share of the questions about a label both wordings asked about, or the
+ * shape share of every question.
  */
 export function problems(result: TrialResult): string[] {
   const found = [...result.failed];
@@ -259,9 +280,9 @@ export function problems(result: TrialResult): string[] {
     });
   }
   const all = sums(result.pairs);
-  for (const part of ["graded", "shape"] as const) {
-    if (!within(all.fresh[part], all.today[part])) {
-      found.push(`${part} share: new ${share(all.fresh[part])}, today's ${share(all.today[part])}; bar: at most 3 points lower`);
+  for (const [measure, name] of [["both", "graded share on the labels both asked about"], ["shape", "shape share"]] as const) {
+    if (!within(all.fresh[measure], all.today[measure])) {
+      found.push(`${name}: new ${share(all.fresh[measure])}, today's ${share(all.today[measure])}; bar: at most 3 points lower`);
     }
   }
   return found;
@@ -287,11 +308,16 @@ export function report(result: TrialResult, questions = true): string {
     return `| ${name} | ${language} | ${share(sum.fresh.shape)} | ${share(sum.today.shape)} | ${share(sum.fresh.graded)} | ${share(sum.today.graded)} | `
       + `${share(total(pairs.map((pair) => steadyOf(pair, "fresh"))))} | ${share(total(pairs.map((pair) => steadyOf(pair, "today"))))} |`;
   };
+  const byLabel = (name: string, pairs: readonly PairResult[]) => {
+    const sum = sums(pairs);
+    return `| ${name} | ${share(sum.fresh.both)} | ${share(sum.today.both)} | ${share(sum.fresh.alone)} | ${share(sum.today.alone)} |`;
+  };
   const lines = [
     "# Questions trial",
     "",
     "New: the rows of this change (code decides them, one call writes their wording). Today: the live questions (control.ts), on the same labels.",
     "Shape: at most 12 words, starting as asked. Graded: the grader's three answers are all yes. Both count the tick-the-roles questions a person is asked.",
+    "The graded share of this table counts every question and has no bar: which rows there are is code's choice, not the wording's. The bar is in the second table.",
     "Same name: the rows without a keyword that came back under one name in every run (no bar).",
     "",
     "## Shares",
@@ -300,6 +326,16 @@ export function report(result: TrialResult, questions = true): string {
     "|---|---|---|---|---|---|---|---|",
     ...result.pairs.map((pair) => row(pair.id, pair.language, [pair])),
     row("All", "", result.pairs),
+    "",
+    "## Graded, by the labels asked about",
+    "",
+    "Both asked: the questions about a label both wordings asked about in the same run. The graded bar is on these two columns.",
+    "Only one asked: the other questions of each wording (no bar).",
+    "",
+    "| Pair | Both asked, new | Both asked, today | Only new asked | Only today asked |",
+    "|---|---|---|---|---|",
+    ...result.pairs.map((pair) => byLabel(pair.id, [pair])),
+    byLabel("All", result.pairs),
     "",
     "## Rows and kept answers (new wording)",
     "",

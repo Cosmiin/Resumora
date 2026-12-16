@@ -22,7 +22,7 @@ import { rowsSystemPrompt } from "../src/tailor/question-prompts.ts";
 import { askToday, todayGapPrompt } from "../eval/questions-trial/control.ts";
 import { gradeQuestions, graderSystemPrompt } from "../eval/questions-trial/grader.ts";
 import {
-  askedIn, chosen, loadKnown, lost, picks, problems, report, runTrial, shaped, shares, steady, within, type PairResult, type Row, type TrialResult,
+  askedIn, chosen, loadKnown, lost, picks, problems, report, runTrial, shaped, shared, shares, steady, within, type PairResult, type Row, type TrialResult,
 } from "../eval/questions-trial/run.ts";
 import { loadTrial } from "../eval/score-trial/run.ts";
 
@@ -152,6 +152,40 @@ describe("the questions trial (plan Task 11)", () => {
       expect(within({ pass: 3, total: 4 }, { pass: 0, total: 0 })).toBe(true);
     });
 
+    it("finds, in one run, each wording's questions about a label the other wording asked about too", () => {
+      const fresh: Row[] = [
+        // A row that stands for a line and its keyword is shared when today's wording asked about either.
+        { ...asks("r0", "Did you use Trello?", "Trello"), gaps: ["r0", "k:Trello"] },
+        { ...asks("r1", "Did you use Notion?", "Notion"), gaps: ["r1", "k:Notion"] },
+        // Only the new wording asked about this one.
+        asks("r2", "Have you run A/B tests?", "A/B testing"),
+        // A keyword's label is the same label whatever its letter case.
+        asks("k:canva", "Did you use Canva?", "Canva"),
+        // Never a question of the wording: a row that comes filled in, a language's level, a certificate.
+        asks("k:Looker", "Looker", "Looker", { asked: false, knownBy: "looker" }),
+        { gaps: ["r5"], text: "English", skill: "English", kind: "level", asked: true },
+        { gaps: ["r6"], text: "PMP", skill: "PMP", kind: "holds", asked: true },
+      ];
+      const today: Row[] = [
+        asks("r0", "Which boards did you use?", "Boards"),
+        asks("k:Notion", "Did you use Notion?", "Notion"),
+        asks("k:Canva", "Did you use Canva?", "Canva"),
+        // Only today's wording asked about these: the new one has no row for the label, or none a person is asked by ticking roles.
+        asks("r3", "Did you write copy?", "Copywriting"),
+        asks("k:Looker", "Did you use Looker?", "Looker"),
+        asks("r5", "Did you work in English?", "English"),
+        asks("r6", "Do you hold a PMP?", "PMP"),
+      ];
+      const both = shared(fresh, today);
+      expect(both.fresh.map((row) => row.gaps.join(" + "))).toEqual(["r0 + k:Trello", "r1 + k:Notion", "k:canva"]);
+      expect(both.today.map((row) => row.gaps.join(" + "))).toEqual(["r0", "k:Notion", "k:Canva"]);
+      // The very rows of the run, so their grades come along.
+      expect(both.fresh[0]).toBe(fresh[0]);
+      // A wording that asked nothing shares nothing.
+      expect(shared(fresh, [])).toEqual({ fresh: [], today: [] });
+      expect(shared([], today)).toEqual({ fresh: [], today: [] });
+    });
+
     it("names the requirements no row of a run stands for", () => {
       const rows = [asks("r0", "Did you use Trello?", "Trello"), { ...asks("r2", "Did you use Notion?", "Notion"), gaps: ["r2", "k:Notion"] }];
       expect(lost(["r0", "r1", "r2"], rows)).toEqual(["r1"]);
@@ -193,17 +227,25 @@ describe("the questions trial (plan Task 11)", () => {
     });
 
     it("fails the trial for a lost row, for a wrong pick, and for a share more than 3 points under today's", () => {
-      const graded = (pass: number, total: number) => Array.from({ length: total }, (_, index) =>
-        asks(`k:t${index}`, "Did you use Trello?", "Trello", { grade: { ...yes, oneThing: index < pass } }));
+      // `count` questions, each about a label of its own ("k:t0", "k:t1", …; with `ref` "r", lines), the first `pass` graded yes three times.
+      const graded = (pass: number, total: number, ref = "k:t") => Array.from({ length: total }, (_, index) =>
+        asks(`${ref}${index}`, "Did you use Trello?", "Trello", { grade: { ...yes, oneThing: index < pass } }));
       const pair = (over: Partial<PairResult>): PairResult => ({ id: "pair", language: "en", expected: [], runs: [], ...over });
+      const under = "graded share on the labels both asked about: new 76/100 (76%), today's 80/100 (80%); bar: at most 3 points lower";
       expect(problems(made(pair({ runs: [{ fresh: graded(77, 100), today: graded(80, 100) }] })))).toEqual([]);
-      expect(problems(made(pair({ runs: [{ fresh: graded(76, 100), today: graded(80, 100) }] })))).toEqual([
-        "graded share: new 76/100 (76%), today's 80/100 (80%); bar: at most 3 points lower",
-      ]);
-      // The shares are counted over every pair and run together.
-      expect(problems(made(pair({ runs: [{ fresh: graded(40, 50), today: graded(40, 50) }, { fresh: graded(36, 50), today: graded(40, 50) }] })))).toEqual([
-        "graded share: new 76/100 (76%), today's 80/100 (80%); bar: at most 3 points lower",
-      ]);
+      expect(problems(made(pair({ runs: [{ fresh: graded(76, 100), today: graded(80, 100) }] })))).toEqual([under]);
+      // The shares are counted over every pair and run together: a run under the bar is made up for by the others.
+      expect(problems(made(pair({ runs: [{ fresh: graded(40, 50), today: graded(40, 50) }, { fresh: graded(36, 50), today: graded(40, 50) }] })))).toEqual([under]);
+      expect(problems(made(pair({ runs: [{ fresh: graded(40, 50), today: graded(40, 50) }] }), pair({ id: "other", runs: [{ fresh: graded(36, 50), today: graded(40, 50) }] })))).toEqual([under]);
+      expect(problems(made(pair({ runs: [{ fresh: graded(50, 50), today: graded(40, 50) }, { fresh: graded(36, 50), today: graded(40, 50) }] })))).toEqual([]);
+      // The graded bar stands on the labels both wordings asked about. The questions only one of them asked measure
+      // which rows there are, and that is code's choice: a low share on them fails nothing, a high one saves nothing.
+      expect(problems(made(pair({ runs: [{ fresh: [...graded(77, 100), ...graded(0, 50, "r")], today: graded(80, 100) }] })))).toEqual([]);
+      expect(problems(made(pair({ runs: [{ fresh: [...graded(76, 100), ...graded(50, 50, "r")], today: graded(80, 100) }] })))).toEqual([under]);
+      expect(problems(made(pair({ runs: [{ fresh: graded(77, 100), today: [...graded(80, 100), ...graded(50, 50, "r")] }] })))).toEqual([]);
+      expect(problems(made(pair({ runs: [{ fresh: graded(76, 100), today: [...graded(80, 100), ...graded(0, 50, "r")] }] })))).toEqual([under]);
+      // What both asked about is read run by run: a label one wording asked in one run and the other in another is not shared.
+      expect(problems(made(pair({ runs: [{ fresh: graded(0, 10), today: [] }, { fresh: [], today: graded(10, 10) }] })))).toEqual([]);
       const which = (count: number, total: number) => Array.from({ length: total }, (_, index) =>
         asks(`k:t${index}`, index < count ? "Did you use Trello?" : "Which tools did you use?", "Trello", { grade: yes }));
       expect(problems(made(pair({ runs: [{ fresh: which(5, 10), today: which(9, 10) }] })))).toEqual([
@@ -218,6 +260,28 @@ describe("the questions trial (plan Task 11)", () => {
       };
       expect(problems(wrong)).toEqual([`pair, run 1: a kept answer was taken for something it is not about (Illustrator for "Logo design")`]);
     });
+  });
+
+  it("reports each pair's shares and all pairs' together: of every question, of the labels both asked about, of the rest", () => {
+    const pair = (id: string, fresh: Row[], today: Row[]): PairResult => ({ id, language: "en", expected: [], runs: [{ fresh, today }] });
+    const text = report(made(
+      // Both asked about Trello; only the new wording asked about the line, with two verbs.
+      pair("one", [asks("k:Trello", "Did you use Trello?", "Trello", { grade: yes }), asks("r0", "Did you plan and send things?", "Planning", { grade: { ...yes, oneThing: false } })],
+        [asks("k:trello", "Which boards did you use?", "Boards", { grade: yes })]),
+      // Both asked about the second line; only today's wording asked about the third.
+      pair("two", [asks("r1", "Did you use Notion?", "Notion", { grade: yes })],
+        [asks("r1", "Did you use Notion here?", "Notion", { grade: { ...yes, anyJob: false } }), asks("r2", "Did you use Canva?", "Canva", { grade: yes })]),
+    ));
+    for (const line of [
+      "| one | en | 2/2 (100%) | 0/1 (0%) | 1/2 (50%) | 1/1 (100%) | 1/1 (100%) | 0/0 (–) |",
+      "| two | en | 1/1 (100%) | 2/2 (100%) | 1/1 (100%) | 1/2 (50%) | 1/1 (100%) | 2/2 (100%) |",
+      "| All |  | 3/3 (100%) | 2/3 (67%) | 2/3 (67%) | 2/3 (67%) | 2/2 (100%) | 2/2 (100%) |",
+      "| one | 1/1 (100%) | 1/1 (100%) | 0/1 (0%) | 0/0 (–) |",
+      "| two | 1/1 (100%) | 0/1 (0%) | 0/0 (–) | 1/1 (100%) |",
+      "| All | 2/2 (100%) | 1/2 (50%) | 0/1 (0%) | 1/1 (100%) |",
+      "The graded bar is on these two columns.",
+      "None: every bar holds.",
+    ]) expect(text).toContain(line);
   });
 
   it("keeps, for each of the six pairs, names for labels of that pair's own job that code alone would not match", () => {
@@ -347,6 +411,11 @@ describe("the questions trial (plan Task 11)", () => {
     for (const part of [SUPPORT, "## Shares", "## Questions", `"Did you use coaching?" (skill "coaching"; one thing yes, any job yes, skill named yes)`,
       `"Which coaching did you use?"`, `known from the kept answer under "livechat"`, "## Calls and cost", "| grader | questions_grade | openai:gpt-5.4 | 4 | 0 |",
       "(no price for openai:gpt-5.4)", "| All |  | 6/6 (100%) | 0/16 (0%) | 6/6 (100%) | 16/16 (100%) | 0/0 (–) | 3/3 (100%) |",
+      // The three graded shares of each wording: of every question (the line above), of the ones about a label both asked
+      // about, and of the ones only it asked. Today's wording alone asked about the two rows a kept answer filled in and
+      // about the first line, whose own row is one of those two.
+      "## Graded, by the labels asked about", "| Pair | Both asked, new | Both asked, today | Only new asked | Only today asked |",
+      `| ${SUPPORT} | 6/6 (100%) | 10/10 (100%) | 0/0 (–) | 6/6 (100%) |`, "| All | 6/6 (100%) | 10/10 (100%) | 0/0 (–) | 6/6 (100%) |",
       `| ${SUPPORT} | 3 | 0 of 2 | 2 | 2 | 2 |`, `- ${SUPPORT}, run 2, missed: Helpdesk tools for "helpdesk software"`, "## Problems"]) {
       expect(text).toContain(part);
     }
