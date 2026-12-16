@@ -26,8 +26,16 @@ export const JobExtractionSchema = z.object({
   positionClosed: z.boolean().optional(),
   /** The terms a screening system (ATS) would most likely look for, copied from the ad. Absent on jobs read before job.v4. */
   keywords: z.array(z.string().max(80)).max(30).optional(),
+  /** Other forms the ad itself uses for a keyword ("BI": ["Business Intelligence"]), by the keyword as `keywords` spells it. */
+  keywordForms: z.record(z.string().max(80), z.array(z.string().max(80)).max(4)).optional(),
 });
 export type JobExtraction = z.infer<typeof JobExtractionSchema>;
+
+/** The other forms of one of the job's keywords; none for a keyword without any, or a job read before forms were kept. */
+export function formsOf(job: Pick<JobExtraction, "keywordForms">, term: string): string[] {
+  const forms = job.keywordForms;
+  return forms && Object.hasOwn(forms, term) ? forms[term]! : [];
+}
 
 export const JobStatusSchema = z.enum(["queued", "processing", "ready", "needs_text", "failed"]);
 export type JobStatus = z.infer<typeof JobStatusSchema>;

@@ -107,6 +107,20 @@ export function raiseSteps(score: MatchScore, job: JobExtraction): RaiseStep[] {
   return steps.sort((a, b) => b.points - a.points || rank[a.need] - rank[b.need]);
 }
 
+/**
+ * What the total gains when every label in `refs` is fully shown at once, by the score's own formula: a must-have that
+ * caps the match is worth what lifting the cap is worth. As in `raiseSteps`, a requirement counts only while the score
+ * read the job's lines as they are now; a ref the score lacks, or one already fully shown, adds nothing.
+ */
+export function raisedBy(score: MatchScore, job: JobExtraction, refs: readonly string[]): number {
+  const sameAd = readsAd(score, job);
+  const wanted = new Set(refs);
+  const counts = (label: MatchLabel) => wanted.has(label.ref)
+    && (label.kind === "keyword" || (sameAd && job.requirements[Number(label.ref.slice(1))] !== undefined));
+  const shown = score.labels.map((label) => (counts(label) ? { ...label, status: "met" as const, inferred: false } : label));
+  return totalOf(job, shown, score.cvSeniority) - totalOf(job, score.labels, score.cvSeniority);
+}
+
 /** A point the tailoring brought: the ad's thing, what it alone adds to the Base total, and the CV line that shows it. */
 export type Gain = { ref: string; text: string; points: number; quote: string | null };
 

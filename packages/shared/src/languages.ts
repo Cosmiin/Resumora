@@ -1,11 +1,15 @@
 // Languages and their levels, read by code (design 2026-12-09, 6.3.2): one rule for every language requirement, so a
 // must-have does not turn on how the model happened to read "fluent" that day (asked the same thing four times on
 // 2 Dec 2026, the model called "Engleză | Intermediar" a match for "English at B1 level or above" three times out of four).
-import type { CvContent } from "./cv.ts";
+import type { CvContent, Locale } from "./cv.ts";
 import { foldTerm, hasTerm, termAt } from "./terms.ts";
 
 /** A CEFR level as a rank: A1 is 0, C2 is 5. */
 export type LevelRank = 0 | 1 | 2 | 3 | 4 | 5;
+
+/** The levels a person picks from for a language, lowest first: each stands at its own rank. */
+export const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
+export type Level = (typeof LEVELS)[number];
 
 /**
  * Level words as ranks, folded, in the words CVs and ads use. fluent and proficient are C1, native and mother tongue
@@ -58,40 +62,46 @@ export function levelsIn(text: string, sentence = false): LevelRank[] {
   return found;
 }
 
-/** Each language under its names in English, Romanian, French, German, Spanish and Italian (folded). */
-const LANGUAGES: { name: string; names: string[] }[] = [
-  ["English", "english engleza anglais englisch ingles inglese"],
-  ["Romanian", "romanian romana roumain rumanisch rumano rumeno"],
-  ["French", "french franceza francais franzosisch frances francese"],
-  ["German", "german germana allemand deutsch aleman tedesco"],
-  ["Spanish", "spanish spaniola espagnol spanisch espanol spagnolo"],
-  ["Italian", "italian italiana italien italienisch italiano"],
-  ["Portuguese", "portuguese portugheza portugais portugiesisch portugues portoghese"],
-  ["Dutch", "dutch olandeza neerlandeza neerlandais niederlandisch neerlandes olandese"],
-  ["Polish", "polish poloneza polonais polnisch polaco polacco"],
-  ["Russian", "russian rusa russe russisch ruso russo"],
-  ["Ukrainian", "ukrainian ucraineana ukrainien ukrainisch ucraniano ucraino"],
-  ["Hungarian", "hungarian maghiara ungara hongrois ungarisch hungaro ungherese"],
-  ["Czech", "czech ceha tcheque tschechisch checo ceco"],
-  ["Slovak", "slovak slovaca slovaque slowakisch eslovaco slovacco"],
-  ["Bulgarian", "bulgarian bulgara bulgare bulgarisch bulgaro"],
-  ["Greek", "greek greaca grec griechisch griego greco"],
-  ["Turkish", "turkish turca turc turkisch turco"],
-  ["Arabic", "arabic araba arabe arabisch arabo"],
-  ["Hebrew", "hebrew ebraica hebreu hebraisch hebreo ebraico"],
-  ["Chinese", "chinese chineza chinois chinesisch chino cinese"],
-  ["Mandarin", "mandarin mandarina mandarino"],
-  ["Cantonese", "cantonese cantoneza cantonais kantonesisch cantones"],
-  ["Japanese", "japanese japoneza japonais japanisch japones giapponese"],
-  ["Korean", "korean coreeana coreen koreanisch coreano"],
-  ["Hindi", "hindi"],
-  ["Swedish", "swedish suedeza suedois schwedisch sueco svedese"],
-  ["Norwegian", "norwegian norvegiana norvegien norwegisch noruego norvegese"],
-  ["Danish", "danish daneza danois danisch danes danese"],
-  ["Finnish", "finnish finlandeza finnois finnisch finlandes finlandese"],
-  ["Serbian", "serbian sarba serbe serbisch serbio serbo"],
-  ["Croatian", "croatian croata croate kroatisch croato"],
-].map(([name, names]) => ({ name: name!, names: names!.split(" ") }));
+/** The six languages a CV or the app can be in, in the order the table below writes a language's names. */
+const NAME_LOCALES: readonly Locale[] = ["en", "ro", "fr", "de", "es", "it"];
+
+/**
+ * Each language under its names in English, Romanian, French, German, Spanish and Italian (folded), then the name a CV
+ * in each of those languages writes, in that order (`languageName`).
+ */
+const LANGUAGES: { name: string; names: string[]; shown: string[] }[] = [
+  ["English", "english engleza anglais englisch ingles inglese", "English Engleză Anglais Englisch Inglés Inglese"],
+  ["Romanian", "romanian romana roumain rumanisch rumano rumeno", "Romanian Română Roumain Rumänisch Rumano Rumeno"],
+  ["French", "french franceza francais franzosisch frances francese", "French Franceză Français Französisch Francés Francese"],
+  ["German", "german germana allemand deutsch aleman tedesco", "German Germană Allemand Deutsch Alemán Tedesco"],
+  ["Spanish", "spanish spaniola espagnol spanisch espanol spagnolo", "Spanish Spaniolă Espagnol Spanisch Español Spagnolo"],
+  ["Italian", "italian italiana italien italienisch italiano", "Italian Italiană Italien Italienisch Italiano Italiano"],
+  ["Portuguese", "portuguese portugheza portugais portugiesisch portugues portoghese", "Portuguese Portugheză Portugais Portugiesisch Portugués Portoghese"],
+  ["Dutch", "dutch olandeza neerlandeza neerlandais niederlandisch neerlandes olandese", "Dutch Neerlandeză Néerlandais Niederländisch Neerlandés Olandese"],
+  ["Polish", "polish poloneza polonais polnisch polaco polacco", "Polish Poloneză Polonais Polnisch Polaco Polacco"],
+  ["Russian", "russian rusa russe russisch ruso russo", "Russian Rusă Russe Russisch Ruso Russo"],
+  ["Ukrainian", "ukrainian ucraineana ukrainien ukrainisch ucraniano ucraino", "Ukrainian Ucraineană Ukrainien Ukrainisch Ucraniano Ucraino"],
+  ["Hungarian", "hungarian maghiara ungara hongrois ungarisch hungaro ungherese", "Hungarian Maghiară Hongrois Ungarisch Húngaro Ungherese"],
+  ["Czech", "czech ceha tcheque tschechisch checo ceco", "Czech Cehă Tchèque Tschechisch Checo Ceco"],
+  ["Slovak", "slovak slovaca slovaque slowakisch eslovaco slovacco", "Slovak Slovacă Slovaque Slowakisch Eslovaco Slovacco"],
+  ["Bulgarian", "bulgarian bulgara bulgare bulgarisch bulgaro", "Bulgarian Bulgară Bulgare Bulgarisch Búlgaro Bulgaro"],
+  ["Greek", "greek greaca grec griechisch griego greco", "Greek Greacă Grec Griechisch Griego Greco"],
+  ["Turkish", "turkish turca turc turkisch turco", "Turkish Turcă Turc Türkisch Turco Turco"],
+  ["Arabic", "arabic araba arabe arabisch arabo", "Arabic Arabă Arabe Arabisch Árabe Arabo"],
+  ["Hebrew", "hebrew ebraica hebreu hebraisch hebreo ebraico", "Hebrew Ebraică Hébreu Hebräisch Hebreo Ebraico"],
+  ["Chinese", "chinese chineza chinois chinesisch chino cinese", "Chinese Chineză Chinois Chinesisch Chino Cinese"],
+  ["Mandarin", "mandarin mandarina mandarino", "Mandarin Mandarină Mandarin Mandarin Mandarín Mandarino"],
+  ["Cantonese", "cantonese cantoneza cantonais kantonesisch cantones", "Cantonese Cantoneză Cantonais Kantonesisch Cantonés Cantonese"],
+  ["Japanese", "japanese japoneza japonais japanisch japones giapponese", "Japanese Japoneză Japonais Japanisch Japonés Giapponese"],
+  ["Korean", "korean coreeana coreen koreanisch coreano", "Korean Coreeană Coréen Koreanisch Coreano Coreano"],
+  ["Hindi", "hindi", "Hindi Hindi Hindi Hindi Hindi Hindi"],
+  ["Swedish", "swedish suedeza suedois schwedisch sueco svedese", "Swedish Suedeză Suédois Schwedisch Sueco Svedese"],
+  ["Norwegian", "norwegian norvegiana norvegien norwegisch noruego norvegese", "Norwegian Norvegiană Norvégien Norwegisch Noruego Norvegese"],
+  ["Danish", "danish daneza danois danisch danes danese", "Danish Daneză Danois Dänisch Danés Danese"],
+  ["Finnish", "finnish finlandeza finnois finnisch finlandes finlandese", "Finnish Finlandeză Finnois Finnisch Finlandés Finlandese"],
+  ["Serbian", "serbian sarba serbe serbisch serbio serbo", "Serbian Sârbă Serbe Serbisch Serbio Serbo"],
+  ["Croatian", "croatian croata croate kroatisch croato", "Croatian Croată Croate Kroatisch Croata Croato"],
+].map(([name, names, shown]) => ({ name: name!, names: names!.split(" "), shown: shown!.split(" ") }));
 
 /** Where a language first stands in `text` under any of its names, or -1. */
 const placeOf = (text: string, names: readonly string[]) => Math.min(...names.map((name) => termAt(text, name)?.start ?? Infinity));
@@ -102,7 +112,23 @@ export function languagesIn(text: string): string[] {
     .filter(({ at }) => at !== Infinity).sort((a, b) => a.at - b.at).map(({ name }) => name);
 }
 
+/**
+ * The name a CV written in `locale` gives a language ("English" in "ro" is "Engleză"), with its own letters. `english`
+ * is the language's English name, as `languagesIn` gives it; null for a language the table does not know.
+ */
+export function languageName(english: string, locale: Locale): string | null {
+  return LANGUAGES.find((language) => language.name === english)?.shown[NAME_LOCALES.indexOf(locale)] ?? null;
+}
+
+/** The language (its English name) when the whole text is one language's name, whatever its case and accents; else null. */
+export function languageOf(text: string): string | null {
+  const folded = foldTerm(text);
+  return LANGUAGES.find((language) => language.names.includes(folded))?.name ?? null;
+}
+
 type Status = "met" | "partial" | "missing";
+/** A CV's language entry, as far as the rule reads it. */
+type CvLanguage = { name: string; level: string };
 const ORDER: Status[] = ["missing", "partial", "met"];
 export type LanguageVerdict = {
   status: Status;
@@ -126,33 +152,53 @@ const EITHER = /\b(?:or|sau|ori)\b/;
  * requirement names no language: the model decides.
  */
 export function languageVerdict(requirement: string, languages: CvContent["languages"]): LanguageVerdict | null {
-  const text = foldTerm(requirement);
-  const inRow = (entry: { name: string }) => LANGUAGES.some((language) => language.names.some((name) => hasTerm(entry.name, name)));
-  const named = [
-    ...LANGUAGES.map((language) => ({ names: language.names, entries: languages.filter((entry) => language.names.some((name) => hasTerm(entry.name, name))) })),
-    // A language the table doesn't know, by the CV's own name for it.
-    ...languages.filter((entry) => entry.name.trim() && !inRow(entry)).map((entry) => ({ names: [foldTerm(entry.name)], entries: [entry] })),
-  ].map((language) => ({ ...language, at: placeOf(text, language.names) })).filter(({ at }) => at !== Infinity).sort((a, b) => a.at - b.at);
-  if (named.length === 0) return null;
-
-  const clauses = text.split(CLAUSES);
-  const everywhere = levelsIn(text, true);
-  const verdicts = named.map(({ names, entries }) => {
-    const own = clauses.filter((clause) => placeOf(clause, names) !== Infinity).flatMap((clause) => levelsIn(clause, true));
-    const asked = own.length > 0 ? own : everywhere;
-    const best = entries.map((entry) => ({ entry, rank: Math.max(-1, ...levelsIn(entry.level)) })).sort((a, b) => b.rank - a.rank)[0];
-    if (!best) return { status: "missing" as Status, best, unreadable: false };
-    if (asked.length === 0) return { status: "met" as Status, best, unreadable: false };
-    const unreadable = best.rank < 0;
-    return { status: (unreadable || best.rank < Math.min(...asked) ? "partial" : "met") as Status, best, unreadable };
-  });
-  // "or" between the first and the last language named: one of them is enough.
-  const either = EITHER.test(text.slice(named[0]!.at, named[named.length - 1]!.at));
-  const ranks = verdicts.map(({ status }) => ORDER.indexOf(status));
-  const status = ORDER[either ? Math.max(...ranks) : Math.min(...ranks)]!;
+  const read = readLanguages(requirement, languages);
+  if (!read) return null;
+  const { status, verdicts } = read;
   const evidence = status === "missing" ? null : verdicts
     .flatMap(({ best }) => (best ? [best.entry.level.trim() ? `${best.entry.name.trim()} | ${best.entry.level.trim()}` : best.entry.name.trim()] : []))
     .join(" | ");
   const noLevel = verdicts.flatMap(({ best, unreadable }) => (best && unreadable ? [best.entry.name.trim()] : []));
   return { status, evidence, noLevel };
+}
+
+/**
+ * The languages a requirement still asks for (their English names, in its order): each one it names that the CV does
+ * not show at the level asked (not listed, a lower level, or a level that can't be read), read as `languageVerdict`
+ * reads it. Empty once the requirement is met (one language of an "or" is enough), when it names no language, and for
+ * a language the table does not know.
+ */
+export function languageGaps(requirement: string, languages: readonly CvLanguage[]): string[] {
+  const read = readLanguages(requirement, languages);
+  if (!read || read.status === "met") return [];
+  return read.verdicts.flatMap(({ name, status }) => (name !== null && status !== "met" ? [name] : []));
+}
+
+/** Each language a requirement names with how the CV stands on it, in the requirement's order, and the status of the whole. */
+function readLanguages(requirement: string, languages: readonly CvLanguage[]) {
+  const text = foldTerm(requirement);
+  const inRow = (entry: { name: string }) => LANGUAGES.some((language) => language.names.some((name) => hasTerm(entry.name, name)));
+  const named = [
+    ...LANGUAGES.map((language) => ({ name: language.name as string | null, names: language.names,
+      entries: languages.filter((entry) => language.names.some((name) => hasTerm(entry.name, name))) })),
+    // A language the table doesn't know, by the CV's own name for it.
+    ...languages.filter((entry) => entry.name.trim() && !inRow(entry)).map((entry) => ({ name: null, names: [foldTerm(entry.name)], entries: [entry] })),
+  ].map((language) => ({ ...language, at: placeOf(text, language.names) })).filter(({ at }) => at !== Infinity).sort((a, b) => a.at - b.at);
+  if (named.length === 0) return null;
+
+  const clauses = text.split(CLAUSES);
+  const everywhere = levelsIn(text, true);
+  const verdicts = named.map(({ name, names, entries }) => {
+    const own = clauses.filter((clause) => placeOf(clause, names) !== Infinity).flatMap((clause) => levelsIn(clause, true));
+    const asked = own.length > 0 ? own : everywhere;
+    const best = entries.map((entry) => ({ entry, rank: Math.max(-1, ...levelsIn(entry.level)) })).sort((a, b) => b.rank - a.rank)[0];
+    if (!best) return { name, status: "missing" as Status, best, unreadable: false };
+    if (asked.length === 0) return { name, status: "met" as Status, best, unreadable: false };
+    const unreadable = best.rank < 0;
+    return { name, status: (unreadable || best.rank < Math.min(...asked) ? "partial" : "met") as Status, best, unreadable };
+  });
+  // "or" between the first and the last language named: one of them is enough.
+  const either = EITHER.test(text.slice(named[0]!.at, named[named.length - 1]!.at));
+  const ranks = verdicts.map(({ status }) => ORDER.indexOf(status));
+  return { status: ORDER[either ? Math.max(...ranks) : Math.min(...ranks)]!, verdicts };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeMatchScore, emptyCv, type CvContent, type JobExtraction, type MatchLabel } from "./index.ts";
-import { keywordInsights, keywordsGained, placeOf, pointsGained, raiseSteps } from "./tailor-insights.ts";
+import { keywordInsights, keywordsGained, placeOf, pointsGained, raisedBy, raiseSteps } from "./tailor-insights.ts";
 
 const job: JobExtraction = {
   title: "QA Engineer", company: "Nord", location: null, workMode: "unknown", employmentType: "unknown", seniority: "junior", salary: null,
@@ -87,6 +87,43 @@ describe("raiseSteps", () => {
     expect(raiseSteps(score(labels.map((item) => ({ ...item, status: "met" as const, inferred: false, evidence: "x" }))), job)).toEqual([]);
     const otherAd = { ...job, requirements: job.requirements.map((requirement, i) => (i === 1 ? { ...requirement, text: "Insomnia" } : requirement)) };
     expect(raiseSteps(now, otherAd).map((step) => step.ref)).toEqual(["k:Postman", "k:Cypress"]);
+  });
+});
+
+describe("raisedBy", () => {
+  const labels = [label("r0", "partial", "Tested forms by hand"), label("r1", "missing"), label("r2", "met", "SQL"),
+    label("k:Selenium", "met", "Selenium"), label("k:Postman", "missing"), label("k:Cypress", "met", "Cypress", true), label("k:CI/CD", "met", "CI")];
+  const now = score(labels);
+
+  it("gives one label what its raise step gives", () => {
+    const steps = raiseSteps(now, job);
+    expect(steps.length).toBeGreaterThan(0);
+    for (const step of steps) expect(raisedBy(now, job, [step.ref])).toBe(step.points);
+  });
+
+  it("counts several labels shown at once, the lifted cap included", () => {
+    const shown = (refs: string[]) => score(labels.map((item) => (refs.includes(item.ref) ? { ...item, status: "met" as const, inferred: false, evidence: "x" } : item)));
+    // The must-have that is not shown at all holds the match under the cap: its ref alone is worth lifting it.
+    expect(now.capped).toBe(true);
+    expect(raisedBy(now, job, ["r1"])).toBe(shown(["r1"]).total! - now.total!);
+    expect(raisedBy(now, job, ["r1", "k:Postman"])).toBe(shown(["r1", "k:Postman"]).total! - now.total!);
+    expect(raisedBy(now, job, ["r1", "k:Postman"])).toBeGreaterThanOrEqual(Math.max(raisedBy(now, job, ["r1"]), raisedBy(now, job, ["k:Postman"])));
+    expect(raisedBy(now, job, ["r0", "k:Cypress"])).toBe(shown(["r0", "k:Cypress"]).total! - now.total!);
+  });
+
+  it("adds nothing for a label the score lacks, one already fully shown, or no label at all", () => {
+    expect(raisedBy(now, job, ["k:Kubernetes"])).toBe(0);
+    expect(raisedBy(now, job, ["r9"])).toBe(0);
+    expect(raisedBy(now, job, ["r2", "k:Selenium"])).toBe(0);
+    expect(raisedBy(now, job, [])).toBe(0);
+  });
+
+  it("leaves requirements out once the ad's lines changed, and still counts keywords", () => {
+    const otherAd = { ...job, requirements: job.requirements.map((requirement, i) => (i === 1 ? { ...requirement, text: "Insomnia" } : requirement)) };
+    expect(raisedBy(now, otherAd, ["r1"])).toBe(0);
+    const step = raiseSteps(now, otherAd).find((item) => item.ref === "k:Postman")!;
+    expect(raisedBy(now, otherAd, ["k:Postman"])).toBe(step.points);
+    expect(raisedBy(now, otherAd, ["r1", "k:Postman"])).toBe(step.points);
   });
 });
 

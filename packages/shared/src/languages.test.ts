@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { languagesIn, languageVerdict, levelsIn } from "./languages.ts";
+import { languageGaps, languageName, languageOf, languagesIn, languageVerdict, LEVELS, levelsIn } from "./languages.ts";
 
 const lang = (name: string, level: string, id = name) => ({ id, name, level });
 
@@ -71,5 +71,96 @@ describe("languageVerdict", () => {
 
   it("leaves a requirement that names no language to the model", () => {
     expect(languageVerdict("Excellent communication skills", [lang("English", "C1")])).toBeNull();
+  });
+});
+
+const KNOWN = ["English", "Romanian", "French", "German", "Spanish", "Italian", "Portuguese", "Dutch", "Polish", "Russian", "Ukrainian",
+  "Hungarian", "Czech", "Slovak", "Bulgarian", "Greek", "Turkish", "Arabic", "Hebrew", "Chinese", "Mandarin", "Cantonese", "Japanese", "Korean",
+  "Hindi", "Swedish", "Norwegian", "Danish", "Finnish", "Serbian", "Croatian"];
+const LOCALES = ["en", "ro", "fr", "de", "es", "it"] as const;
+
+describe("LEVELS", () => {
+  it("lists the six levels a person picks from, lowest first, each read back as its own rank", () => {
+    expect(LEVELS).toEqual(["A1", "A2", "B1", "B2", "C1", "C2"]);
+    LEVELS.forEach((level, rank) => expect(levelsIn(level)).toEqual([rank]));
+  });
+});
+
+describe("languageName", () => {
+  it("gives every language the table knows a name in each of the six languages, one the table reads back", () => {
+    expect(KNOWN).toHaveLength(31);
+    for (const name of KNOWN) {
+      for (const locale of LOCALES) {
+        const shown = languageName(name, locale);
+        expect(shown, `${name} in ${locale}`).toBeTruthy();
+        expect(languagesIn(shown!), `${name} in ${locale}: ${shown}`).toEqual([name]);
+      }
+    }
+  });
+
+  it("writes the name as a CV in that language does, with its own letters", () => {
+    expect(languageName("English", "en")).toBe("English");
+    expect(languageName("English", "ro")).toBe("Engleză");
+    expect(languageName("French", "fr")).toBe("Français");
+    expect(languageName("German", "de")).toBe("Deutsch");
+    expect(languageName("Spanish", "es")).toBe("Español");
+    expect(languageName("Serbian", "ro")).toBe("Sârbă");
+    expect(languageName("Turkish", "de")).toBe("Türkisch");
+  });
+
+  it("has no name for a language the table does not know", () => {
+    expect(languageName("Klingon", "ro")).toBeNull();
+    expect(languageName("engleză", "ro")).toBeNull();
+  });
+});
+
+describe("languageOf", () => {
+  it("names the language when the whole text is one language's name, whatever its case and accents", () => {
+    expect(languageOf("ENGLEZA")).toBe("English");
+    expect(languageOf("  Engleză ")).toBe("English");
+    expect(languageOf("Deutsch")).toBe("German");
+    expect(languageOf("español")).toBe("Spanish");
+  });
+
+  it("is null for anything longer than a language's name, and for other words", () => {
+    expect(languageOf("Limba engleză")).toBeNull();
+    expect(languageOf("English B2")).toBeNull();
+    expect(languageOf("Excel")).toBeNull();
+    expect(languageOf("")).toBeNull();
+  });
+});
+
+describe("languageGaps", () => {
+  it("names each language the CV does not show at the level asked, in the text's order", () => {
+    expect(languageGaps("Fluent English (C1) and German", [lang("English", "B2")])).toEqual(["English", "German"]);
+    expect(languageGaps("Fluent English (C1) and German", [lang("English", "C1")])).toEqual(["German"]);
+    expect(languageGaps("Germană și engleză la nivel avansat", [])).toEqual(["German", "English"]);
+  });
+
+  it("counts a language whose level can't be read as a gap when a level is asked", () => {
+    expect(languageGaps("English B2", [lang("Engleză — avansat", "")])).toEqual(["English"]);
+    expect(languageGaps("English", [lang("Engleză — avansat", "")])).toEqual([]);
+  });
+
+  it("offers every language of an or while none of them is met, and none once one is", () => {
+    expect(languageGaps("English or German", [])).toEqual(["English", "German"]);
+    expect(languageGaps("English or German", [lang("Deutsch", "B1")])).toEqual([]);
+    expect(languageGaps("Fluent English or German", [lang("German", "B1")])).toEqual(["English", "German"]);
+  });
+
+  it("is empty when the CV shows every language asked, and when the text names none", () => {
+    expect(languageGaps("Fluent English, basic German", [lang("English", "C1"), lang("German", "A2")])).toEqual([]);
+    expect(languageGaps("Team player", [])).toEqual([]);
+    expect(languageGaps("Excellent communication skills", [lang("English", "C1")])).toEqual([]);
+  });
+
+  it("agrees with the language rule: no gap exactly when the rule calls the requirement met", () => {
+    const cases: [string, ReturnType<typeof lang>[]][] = [
+      ["Fluent English", [lang("Engleză", "C1")]], ["Fluent English", [lang("English", "")]], ["Native Romanian", [lang("Română", "C1")]],
+      ["Limba engleză sau germană", [lang("Engleză", "B2")]], ["English and German at B1 level or above", [lang("English", "B2")]],
+    ];
+    for (const [text, languages] of cases) {
+      expect(languageGaps(text, languages).length === 0, text).toBe(languageVerdict(text, languages)?.status === "met");
+    }
   });
 });

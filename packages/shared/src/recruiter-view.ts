@@ -180,3 +180,14 @@ export function cvHash(view: CvContent): string {
   const dates = view.experience.map((role) => [role.startDate, role.endDate, role.current]);
   return hash64(JSON.stringify({ texts: visibleTexts(view), dates }));
 }
+
+/**
+ * A fingerprint of what questions about a job stand on: its requirement lines (text, kind and category, in the ad's
+ * order), its keywords and their other forms. The title, the summary and the rest of the ad change nothing.
+ */
+export function adHash(job: Pick<JobExtraction, "requirements" | "keywords" | "keywordForms">): string {
+  const forms = Object.entries(job.keywordForms ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return hash64(JSON.stringify({
+    requirements: job.requirements.map(({ text, kind, category }) => [text, kind, category]), keywords: job.keywords ?? [], forms,
+  }));
+}
