@@ -71,10 +71,14 @@ Failure modes the spec implies that no single task's main tests exercise, each p
   fails the call (502, "Try again"), as the scorer does for a requirement; a keyword's row that does not come back
   uses its term as its text. A row found answered after wording (`answeredBy`, or its skill is a bank key) moves to
   "We already know"; its place among the 20 is not refilled.
-- **A keyword joins a requirement's row only when it is the one keyword of the job standing in that line** (then the
-  two say the same thing: "Experience with Power BI" and "Power BI"). A line that lists several keywords keeps its own
-  row and each keyword its own, so a "Yes" never claims a tool the person did not tick. A row carries at most one
-  keyword. This narrows the spec's grouping (6.7).
+- **A row carries at most one keyword.** A keyword joins a requirement's row when it is the one keyword of the job
+  standing in that line (then the two say the same thing: "Experience with Power BI" and "Power BI"). A line that
+  names several keywords is asked through them: each of those keywords' rows stands for the line too and the line
+  has no question of its own, so a "Yes" never claims a tool the person did not tick and nothing is asked twice
+  (Task 12, after the first trial: until then the line kept a row of its own beside theirs). This narrows the spec's
+  grouping (6.7), which made one row of them all.
+- **A keyword that is the job's own title is never asked about** (Task 12). Jobs read before this change keep the
+  title among their keywords (design 6.6), and the title is matched through the CV's title (Cosmin's pick E).
 - **A keyword that is a language's name** ("English") is never a use row: it joins that language's level row, gives a
   level row of its own when the CV lacks the language, and gives no row when the CV lists it.
 - **A use row with a keyword has that keyword's term as its `skill`** (set by code); only a row without a keyword gets
@@ -99,9 +103,11 @@ Failure modes the spec implies that no single task's main tests exercise, each p
   and the CV when it is used. The server prepares nothing for a job that already has a tailored CV.
 - **Technical bounds**: 120 answers a request (was 12); the 1000 newest bank rows are read; a known row has no limit.
 - **Old tabs during the deploy**: an answer of another kind than its row is ignored (review focus 1).
-- **Trial bars** (Task 11): the new wording ties or beats today's when its share is at most 3 points lower; no run
-  loses a requirement's row; no `answeredBy` names a skill that is not the same one. The keywords trial gets a
-  same-hour control with today's prompt.
+- **Trial bars** (Tasks 11 and 14): the new wording ties or beats today's when its share is at most 3 points lower,
+  counted on the questions about labels both wordings asked about (code chooses the new rows, today's prompt chooses
+  its own questions); no run loses a requirement's row; no `answeredBy` names a skill that is not the same one. The
+  keywords trial gets a same-hour control with today's prompt, and fails a list of more than 20 or fewer than 5
+  keywords (the prompt's "8 to 20" is its guide: a short ad has fewer terms worth searching).
 - **Not changed**: `askAcross`, the per-role `askQuestions`, the line ranking (`relevance`) and the changes list keep
   reading a keyword's term only; an added level or certificate has no entry in "What changed" (it shows in the gains
   and can be changed through the answers or the editor).
@@ -921,6 +927,136 @@ Rulings made while building (16 Dec):
   both wordings. The screen gets the report without the list of questions; the file gets all of it.
 
 Out of scope: running it (a separate step after the whole-branch review, announced first).
+
+## Task 12: Rows: a line that names several keywords is asked through them; the job's title is never asked about
+
+Goal: A requirement line that names two or more of the job's keywords no longer gets a question of its own beside
+theirs: each of those keywords' rows stands for the line too. A keyword that is the job's own title gets no row.
+
+Why (the first trial, 16 Dec): such a line got three rows, its own and one for each keyword ("Have you handled
+escalations or coached colleagues?" beside "Have you handled escalations?" and "Have you done coaching?"). The
+line's own question repeats the two others, asks two things at once, and a kept answer about one of them filled the
+whole line in. Most lines of an ad name two things: 14 of the 26 lines in the six trial pairs. On Cosmin's job of
+7 Dec, read before Task 2, the title is the first keyword, and a row asked "Have you worked as a Lifecycle
+Operations Lead?".
+
+Scope:
+- files: `apps/api/src/tailor/question-rows.ts`, `apps/api/test/question-rows.test.ts`
+- deps: Task 5
+- size: ~25 lines plus tests
+
+Rules:
+- A tick-the-roles line (category `skill`, `experience` or `other`) in which two or more of the job's keywords
+  stand (a term or a form, as a whole word; met ones count) is asked through them. Each tick-the-roles row that has
+  one of those keywords (a row of its own, or the row of the line it joined) stands for the line too: the line's ref
+  is among the row's `gaps`, with the row's other lines in the ad's order, before the keyword. The line then has no
+  row of its own.
+- The line keeps its own row, as before, when no such row exists: every keyword in it is fully shown, was asked
+  before, is a language's name, is the job's title, or joined a certificate's row.
+- A row still has at most one keyword and can now stand for several lines. `requirement` is its first line in the
+  ad's order; `must`, `points` (`raisedBy` on its `gaps`) and `place` (of `gaps[0]`) follow from its `gaps` as before.
+- A keyword that is the job's own title (`foldTerm` of both equal: letter case, accents and spacing aside) gets no
+  row and joins none. It still counts among the keywords standing in a line.
+- Unchanged: the one keyword of a line joins that line's row (the first such line); a certificate's line and its
+  keywords; level rows; what is known before the wording; `pickRows`; `refreshKnown`.
+
+Acceptance tests (`question-rows.test.ts`):
+- "Dashboards in Tableau or Looker" (a must-have) with both keywords open gives two rows, `[r0, k:Tableau]` and
+  `[r0, k:Looker]`, each with its term, the line as its `requirement` and `must`; no row stands for the line alone.
+- With one of the two keywords fully shown, the other's row stands for the line: one row.
+- With both keywords fully shown, or both asked before, and the line open: the line's own row, without a term.
+- A keyword that joined the line it stands alone in, and also stands in another line beside a second keyword, has
+  one row with both lines in the ad's order, then the keyword.
+- A certificate's line that names two keywords keeps its yes-or-no row; the keywords' rows do not stand for it.
+- A line whose only keywords with a row are language names keeps its own row.
+- A row that stands for a line is worth more than its keyword alone, and at least what the line alone is worth.
+- A row known from a kept answer about its keyword still stands for the line: the line has no row.
+- A keyword equal to the job's title, letter case aside, has no row; the line that names it alone keeps its own row,
+  without a term; with another keyword in that line, the other keyword's row stands for the line.
+
+Out of scope: the wording (Task 13); the score; the job's stored keyword list (old jobs keep theirs, design 6.6).
+
+## Task 13: The wording: one thing a question, a name that says it, a kept answer only for the very same thing
+
+Goal: The wording call asks about one thing in each question, names that one thing, leaves the line's level and size
+words out, takes a kept answer only for the very same tool or skill, and never translates a name.
+
+Why (the first trial, 16 Dec): of 169 questions of the new wording the grader failed 51 for asking two things, 60
+for a name that is not what the question asks, 17 for a level or a kind of employer copied from the line. A kept
+answer about one product was taken for the row of its whole kind in every run of one pair ("Snowflake" for a cloud
+data warehouse, "Apache Airflow" for workflow orchestration), and "GitHub" for Git in 3 runs of 5: the model is
+never told what the answer was, so a kept "No" about the product would hide the wider question. Asked in Romanian,
+one run of five wrote the names in Romanian for an English ad.
+
+Scope:
+- files: `apps/api/src/tailor/question-prompts.ts` (`rowsSystemPrompt` only), `apps/api/src/prompts/registry.ts`
+  (the file's version and hash), `apps/api/test/tailor-questions.test.ts` (the sentences it holds the prompt to)
+- deps: Task 6
+- size: ~10 lines
+
+Rules (what `rowsSystemPrompt` says; its examples use no word of the trial pairs, of Cosmin's CV or of his job):
+- text: one question about one thing. A row with a "term" asks about that term and nothing else, named as written,
+  with nothing added from the line. A row without one asks about what its line wants; when the line lists several
+  things, about one of them only (the one a recruiter would most likely search a CV for; the first one named when
+  they are alike), never two things or two verbs joined with "and" or "or". No number of years, level, size,
+  employer or "in this role", also when the line states one.
+- skill: the name of the one thing text asks about: nothing broader, and nothing text leaves out.
+- answeredBy: only the very same tool or skill under another name or spelling. A related, similar, broader or
+  narrower one is not the same one: one product of the kind the row asks about, or a tool built on the row's
+  method, gets null.
+- Only text is written in the language of the questions: skill and name stay in the language of the job's line,
+  and a "term" is never translated.
+- Unchanged: the start ("Did you", "Have you"), the 12 words, group, roleIds, hint, the certificate's row, the
+  reply's shape, and every other prompt of the file.
+
+Acceptance tests:
+- `tailor-questions.test.ts` holds the prompt to each of the sentences above (the tests that name the old sentences
+  change with them); `prompt-registry.test.ts` passes with the file at version 3.
+- `questions-trial.test.ts`: no name of `known.json` stands in the prompt (as before).
+
+Out of scope: the rows (Task 12); `questionSystemPrompt` and `acrossSystemPrompt`; the reply's schema; running the
+trial (after Task 14, announced first).
+
+## Task 14: The trials' bars: the wordings are compared on the labels both asked about; a short ad's keyword list
+
+Goal: The questions trial compares the two wordings on the questions about the same labels, and the keywords trial
+no longer fails an ad that has fewer than 8 terms worth searching.
+
+Why (the first trial, 16 Dec): code now chooses the rows, so the new wording has to word every must-have's line, the
+hard ones included; today's prompt chooses its own questions and leaves those out. One share over all questions
+therefore measured the choice of rows together with their wording: 61% against 67% overall, while on the labels
+both asked about the new wording stood at 62% against 59%. The design's bar is on the wording (section 9: "the
+wording of the rows … ties or beats today's. The choice and order of the rows is code"). In the keywords trial two
+short ads have 7 terms worth searching; today's prompt finds no eighth either (its other entries are the job's
+title, a language's level and two places). Both bars are set here, before the second run.
+
+Scope:
+- files: `apps/api/eval/questions-trial/run.ts`, `apps/api/eval/questions-trial/README.md`,
+  `apps/api/test/questions-trial.test.ts`, `apps/api/eval/keywords/control.ts`, `apps/api/eval/keywords/run.eval.ts`,
+  `apps/api/test/keywords-trial.test.ts`
+- deps: Tasks 2, 11
+- size: ~40 lines plus tests
+
+Rules:
+- `shared(fresh, today)`: of the tick-the-roles questions a person is asked in one run, each wording's questions
+  that stand for a label the other wording asked about too in that run (a keyword's ref whatever its letter case).
+- The graded bar is on those: over every pair and run together, the new wording's share of them is at most 3 points
+  under today's. The share over all questions stays in the table, with no bar; the report also gives each wording's
+  share on the questions only it asked.
+- The shape bar, the lost rows, the wrong kept answers and the failed calls are as before.
+- Keywords: `countProblem(count)` gives the trial's line for a list of more than 20 or fewer than 5 keywords, and
+  nothing between; `run.eval.ts` uses it. The prompt (8 to 20) is not changed.
+
+Acceptance tests:
+- `shared`: a new row standing for a requirement and its keyword is shared when today's asked about either; a row
+  only one wording asked is not; a row that comes filled in, a level and a certificate never are; a keyword's ref
+  is matched whatever its letter case.
+- The graded bar fails when the new wording is 4 points under today's on the shared questions and passes at 3; a
+  low share on questions only the new wording asked does not fail it.
+- The report shows the three shares (all, shared, only this wording) for both wordings.
+- `countProblem`: 4 and 21 give a line; 5, 7 and 20 give none.
+
+Out of scope: the grader's prompt; `known.json`; the keyword prompt; running the trials (announced first).
 
 ---
 
