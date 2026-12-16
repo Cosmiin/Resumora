@@ -3,7 +3,7 @@
 // known, and which of them are asked. A model only writes their wording afterwards.
 import {
   formsOf, hasTerm, labelWorth, languageGaps, languageOf, raisedBy,
-  type CvContent, type JobExtraction, type MatchLabel, type MatchScore,
+  type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
 } from "@resumora/shared";
 import { languageKey, skillKey, type BankRow } from "./answer-bank.ts";
 import { readsJob } from "./score.ts";
@@ -63,6 +63,18 @@ export function knownUse(bank: readonly BankRow[], key: string, cv: CvContent): 
   if (kept?.answer !== "yes") return undefined;
   const roleIds = cv.experience.map((role) => role.id).filter((id) => kept.roleIds.includes(id));
   return roleIds.length > 0 ? { from: "bank", value: "Yes", roleIds } : undefined;
+}
+
+/** What the person's kept answers say about a language, by its key: the level picked, or "No" for "I don't speak it". */
+export function knownLevel(bank: readonly BankRow[], key: string): RowDraft["known"] | undefined {
+  const kept = bank.find((row) => row.key === key && row.kind === "level" && row.answer !== "yes");
+  return kept && { from: "bank", value: kept.answer === "no" ? "No" : kept.answer };
+}
+
+/** What the person's kept answers say about a certificate, by its key: "Yes" or "No". */
+export function knownHolds(bank: readonly BankRow[], key: string): RowDraft["known"] | undefined {
+  const kept = bank.find((row) => row.key === key && row.kind === "holds");
+  return kept && { from: "bank", value: kept.answer === "no" ? "No" : "Yes" };
 }
 
 /**
@@ -168,8 +180,8 @@ export function rowCandidates(input: {
     };
     if (row.kind === "level" && row.language) {
       const bankKey = languageKey(row.language);
-      const kept = bank.find((one) => one.key === bankKey && one.kind === "level" && one.answer !== "yes");
-      return { ...draft, bankKey, ...(kept ? { known: { from: "bank" as const, value: kept.answer === "no" ? "No" : kept.answer } } : {}) };
+      const known = knownLevel(bank, bankKey);
+      return { ...draft, bankKey, ...(known ? { known } : {}) };
     }
     if (row.kind !== "skill" || !term) return draft;
     const bankKey = keptUse(bank, term)?.key ?? skillKey(term);
@@ -187,4 +199,50 @@ export function rowCandidates(input: {
 export function pickRows<Row extends RowDraft>(rows: readonly Row[], max = MAX_NEW_ROWS): { fresh: Row[]; known: Row[] } {
   const ordered = [...rows].sort((a, b) => b.points - a.points || Number(b.must) - Number(a.must) || a.place - b.place);
   return { fresh: ordered.filter((row) => !row.known).slice(0, max), known: ordered.filter((row) => row.known) };
+}
+
+/**
+ * Rows prepared ahead of a tailoring (a draft), as they stand for a run that starts now. A draft is tied to the CV a
+ * recruiter reads, and the person's kept answers and the CV's enrichment change without changing that, so whether a
+ * row's answer is known is worked out again: by the row's key in the kept answers, a tool or skill also by its name
+ * (`keptUse`, whose key the row then takes), then by the enrichment under its name or another form the job keeps for
+ * it. A row now answered comes back filled in; one whose answer is no longer known is asked again.
+ * A row's suggestion of roles stands only on those roles' own lines as they are now, as when the row was built.
+ * The new rows keep their order, a row asked again comes after them, and they are cut to `MAX_NEW_ROWS`; the known
+ * rows follow, never cut. The rows given are not changed.
+ */
+export function refreshKnown(rows: readonly Question[], input: { bank: readonly BankRow[]; cv: CvContent; job: JobExtraction }): Question[] {
+  const { bank, cv, job } = input;
+  const lines = new Map(cv.experience.map((role) => [role.id, role.bullets.map((bullet) => bullet.text)]));
+  const fresh: Question[] = [];
+  const again: Question[] = [];
+  const known: Question[] = [];
+  for (const row of rows) {
+    const bare = { ...row };
+    delete bare.known;
+    delete bare.from;
+    delete bare.prefill;
+    if (bare.suggestedRoleIds) {
+      const hint = bare.hint ?? "";
+      const suggested = hint ? bare.suggestedRoleIds.filter((roleId) => lines.get(roleId)?.some((line) => line.includes(hint))) : [];
+      if (suggested.length > 0) bare.suggestedRoleIds = suggested;
+      else {
+        delete bare.suggestedRoleIds;
+        delete bare.hint;
+      }
+    }
+    let now: RowDraft["known"];
+    if (row.kind === "level") now = row.bankKey ? knownLevel(bank, row.bankKey) : undefined;
+    else if (row.kind === "holds") now = row.bankKey ? knownHolds(bank, row.bankKey) : undefined;
+    else {
+      const skill = row.skill?.trim() ?? "";
+      const kept = bank.find((one) => one.kind === "use" && one.key === row.bankKey) ?? (skill ? keptUse(bank, skill) : undefined);
+      if (kept) bare.bankKey = kept.key;
+      const roleIds = skill ? enrichedRoles(cv, [skill, ...formsOf(job, skill)]) : [];
+      now = (kept && knownUse(bank, kept.key, cv)) ?? (roleIds.length > 0 ? { from: "enrich", value: "Yes", roleIds } : undefined);
+    }
+    if (now) known.push({ ...bare, known: true, from: now.from, prefill: { value: now.value, ...(now.roleIds ? { roleIds: now.roleIds } : {}) } });
+    else (row.known ? again : fresh).push(bare);
+  }
+  return [...[...fresh, ...again].slice(0, MAX_NEW_ROWS), ...known];
 }

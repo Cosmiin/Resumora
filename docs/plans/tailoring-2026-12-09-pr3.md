@@ -683,6 +683,34 @@ Acceptance tests:
 - `question-rows.test.ts`: `refreshKnown` moves a row to known when the bank has its key since the draft, with the
   roles the CV still has; moves a known row back to new when its enrichment note is gone; keeps at most 20 new rows.
 
+Rulings made while building (16 Dec):
+- "First round only" is read as: a draft serves a run that has asked about no gap yet, and never the supplement. A
+  draft knows nothing of what a run already asked, so a run that carries a question about a gap (a role's own, from
+  an older flow or a restart) gets its rows built live, with those gaps left out, as before.
+- `refreshKnown` reads a tool's or skill's kept answer under the row's key first and, when nothing is kept under it,
+  by the row's name (`keptUse`), whose key the row then takes: the two steps `buildRows` takes for a row it has just
+  worded. The Rules said "from its `bankKey`" only, which would miss an answer kept since under another key that
+  carries the row's name. A row whose key is another name's (the wording call said it repeats that answer) is read
+  under that key, also when another answer is kept under the row's own name.
+- The enrichment is read as `buildRows` reads it: under the row's `skill` and the other forms the job keeps for it
+  (`formsOf`), for a tick-the-roles row only, and after the kept answers.
+- A row's suggested roles (`suggestedRoleIds`, `hint`) are checked again on the CV as it is: a role stays only while
+  one of its own lines holds the hint, and the hint goes with the last of them. That is `buildRows`'s own rule; the
+  draft's hash covers what a recruiter reads, not the roles' ids or a role's lines past the four shown. The Rules do
+  not name this.
+- A row that was known when the draft was written and is new now keeps the text it had. A keyword's known row never
+  went to the wording call, so it is asked under its own term, as `buildRows` asks a keyword's row that came back
+  without a wording.
+- Two runs of one job that both use the job's draft share its question ids. Every reader of a question's id reads it
+  inside one run (`saveAnswers`, `bankRowsOf`, `applyAnswers`, the writers, `redo.ts`, `retailor.ts`, `accept.ts`),
+  and the web keeps only the run's id.
+- "Has a tailored CV in any language" is `listTailoredCvs`: a copy exists from the moment a tailoring starts, so
+  nothing is prepared once one has started. A draft saved just before stays, and that run's first questions use it.
+- A draft's `need` and `adLine` are the ones worked out when it was written: both stand on the ad's lines and
+  keywords, which `adHash` covers, and on the ad's text, which never changes after a job is created.
+- `knownLevel` and `knownHolds` (new, in `question-rows.ts`) hold the two rules `rowCandidates` and `buildRows` had
+  inline, so a draft reads a kept level or certificate by the same rule as a live build.
+
 Out of scope: the web's request (Task 10).
 
 ## Task 9: The questions screen: one list, level and certificate rows, "We already know"

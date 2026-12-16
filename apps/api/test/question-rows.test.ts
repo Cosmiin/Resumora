@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computeMatchScore, emptyCv, type CvContent, type Experience, type JobExtraction, type MatchLabel, type MatchScore } from "@resumora/shared";
-import type { BankRow } from "../src/tailor/answer-bank.ts";
-import { enrichedRoles, keptUse, knownUse, MAX_NEW_ROWS, pickRows, rowCandidates, type RowDraft } from "../src/tailor/question-rows.ts";
+import {
+  computeMatchScore, emptyCv, type CvContent, type Experience, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
+} from "@resumora/shared";
+import { certificateKey, languageKey, type BankRow } from "../src/tailor/answer-bank.ts";
+import { enrichedRoles, keptUse, knownUse, MAX_NEW_ROWS, pickRows, refreshKnown, rowCandidates, type RowDraft } from "../src/tailor/question-rows.ts";
 
 type Requirement = JobExtraction["requirements"][number];
 const line = (text: string, kind: Requirement["kind"] = "nice", category: Requirement["category"] = "skill"): Requirement => ({ text, kind, category });
@@ -373,5 +375,111 @@ describe("what is already known when the rows are built", () => {
     const cv = cvWith({ experience: [role("role-a", { facts: facts("Vendor negotiations for the PMP office") })] });
     const rows = rowsOf(later, { cv, bank: [kept("vendornegotiations"), kept("pmp"), kept("cert:pmp", { kind: "holds", roleIds: [] })] });
     expect(rows.map((row) => [row.kind, row.gaps, row.bankKey, row.known])).toEqual([["skill", ["r0"], undefined, undefined], ["holds", ["r1", "k:PMP"], undefined, undefined]]);
+  });
+});
+
+describe("prepared rows, used for a run that starts later", () => {
+  const job = jobWith([line("Fluent German", "must", "language"), line("A recognised project management certificate", "nice", "certification")],
+    ["Kanban", "BI"], { BI: ["Business Intelligence"] });
+  /** A row as a draft keeps it: asked for every role, about the tool or skill it is named after. */
+  const asked = (id: string, over: Partial<Question> = {}): Question => ({
+    id, section: "experience", roleId: null, text: `Did you use ${id}?`, kind: "skill", options: [], reason: id, scope: "all", skill: id,
+    gap: `k:${id}`, gaps: [`k:${id}`], bankKey: id.toLowerCase(), ...over,
+  });
+  /** That row with its answer known. */
+  const filled = (row: Question, value: string, roleIds?: string[], from: "bank" | "enrich" = "bank"): Question =>
+    ({ ...row, known: true, from, prefill: { value, ...(roleIds ? { roleIds } : {}) } });
+  const refresh = (rows: Question[], given: { bank?: BankRow[]; cv?: CvContent } = {}) =>
+    refreshKnown(rows, { bank: given.bank ?? [], cv: given.cv ?? cvWith(), job });
+  const no = (key: string, over: Partial<BankRow> = {}) => kept(key, { answer: "no", roleIds: [], ...over });
+
+  it("gives the rows back as they were while nothing changed: the new ones, then the known ones", () => {
+    const rows = [asked("Kanban"), filled(asked("BI"), "No")];
+    expect(refresh(rows, { bank: [no("bi")] })).toEqual(rows);
+    expect(refresh([])).toEqual([]);
+  });
+
+  it("fills in a row the kept answers answer since the draft, with the kept roles the CV still has, and leaves the rows given as they were", () => {
+    const rows = [asked("BI"), asked("Kanban")];
+    expect(refresh(rows, { bank: [kept("bi", { roleIds: ["role-gone", "role-c", "role-a"] })] }))
+      .toEqual([asked("Kanban"), filled(asked("BI"), "Yes", ["role-a", "role-c"])]);
+    expect(rows).toEqual([asked("BI"), asked("Kanban")]);
+  });
+
+  it("asks a known row again when its enrichment note is gone, or when every kept role has left the CV", () => {
+    const enriched = filled(asked("BI"), "Yes", ["role-b"], "enrich");
+    expect(refresh([enriched])).toEqual([asked("BI")]);
+    expect(enriched.known).toBe(true);
+    // While the enrichment still names it, under another form the job keeps for the keyword, it stays known.
+    const still = cvWith({ experience: [role("role-a"), role("role-b", { facts: facts("Business Intelligence reports for the board") }), role("role-c")] });
+    expect(refresh([enriched], { cv: still })).toEqual([enriched]);
+    expect(refresh([filled(asked("Kanban"), "Yes", ["role-x"])], { bank: [kept("kanban", { roleIds: ["role-x"] })] })).toEqual([asked("Kanban")]);
+  });
+
+  it("keeps the kept answer over the enrichment: a kept no fills the row in as No", () => {
+    const cv = cvWith({ experience: [role("role-a", { notes: [note("Ran the team's Kanban board")] }), role("role-b"), role("role-c")] });
+    expect(refresh([asked("Kanban")], { cv })).toEqual([filled(asked("Kanban"), "Yes", ["role-a"], "enrich")]);
+    expect(refresh([asked("Kanban")], { cv, bank: [no("kanban")] })).toEqual([filled(asked("Kanban"), "No")]);
+  });
+
+  it("finds a kept answer by the row's name too, and gives the row that answer's key; the row's own key comes first", () => {
+    // Kept under another name's key at an earlier job, and carrying this name since.
+    const bank = [no("boards", { name: "Kanban" })];
+    expect(refresh([asked("Kanban")], { bank })).toEqual([filled(asked("Kanban", { bankKey: "boards" }), "No")]);
+    expect(refresh([asked("Kanban")], { bank: [...bank, kept("kanban", { roleIds: ["role-b"] })] })).toEqual([filled(asked("Kanban"), "Yes", ["role-b"])]);
+    // A row that carries another name's key (the wording call said it is that same tool) is read under that key,
+    // also when another answer is kept under the row's own name.
+    const same = [kept("kanban", { name: "Kanban", roleIds: ["role-b"] })];
+    expect(refresh([asked("Trello", { bankKey: "kanban" })], { bank: same })).toEqual([filled(asked("Trello", { bankKey: "kanban" }), "Yes", ["role-b"])]);
+    expect(refresh([asked("Trello", { bankKey: "kanban" })], { bank: [...same, no("trello", { name: "Trello" })] }))
+      .toEqual([filled(asked("Trello", { bankKey: "kanban" }), "Yes", ["role-b"])]);
+    // A row without a key is found by its name alone.
+    expect(refresh([asked("Kanban", { bankKey: undefined })], { bank: [no("kanban")] })).toEqual([filled(asked("Kanban", { bankKey: "kanban" }), "No")]);
+  });
+
+  it("reads a language's level and a certificate from their own kept answers", () => {
+    const german = asked("German", { kind: "level", language: "German", gap: "r0", gaps: ["r0"], bankKey: languageKey("German") });
+    const held = asked("PMP", { kind: "holds", gap: "r1", gaps: ["r1"], bankKey: certificateKey("PMP") });
+    const level = (answer: BankRow["answer"]) => kept(languageKey("German"), { kind: "level", name: "German", answer, roleIds: [] });
+    const holds = (answer: BankRow["answer"]) => kept(certificateKey("PMP"), { kind: "holds", name: "PMP", answer, roleIds: [] });
+    expect(refresh([german, held], { bank: [level("B2"), holds("yes")] })).toEqual([filled(german, "B2"), filled(held, "Yes")]);
+    expect(refresh([filled(german, "B2"), filled(held, "Yes")], { bank: [level("no"), holds("no")] })).toEqual([filled(german, "No"), filled(held, "No")]);
+    // Nothing kept any more, or a key kept as something else: both are asked again.
+    expect(refresh([filled(german, "B2"), filled(held, "Yes")])).toEqual([german, held]);
+    expect(refresh([german, held], { bank: [no(languageKey("German")), kept(certificateKey("PMP"))] })).toEqual([german, held]);
+    // A level is a level: a bare "yes" under a language's key says nothing.
+    expect(refresh([german], { bank: [level("yes")] })).toEqual([german]);
+    // The CV's enrichment says nothing about a language or a certificate.
+    const cv = cvWith({ experience: [role("role-a", { facts: facts("Passed the PMP exam", "Daily calls in German") }), role("role-b"), role("role-c")] });
+    expect(refresh([german, held], { cv })).toEqual([german, held]);
+  });
+
+  it("keeps a row's suggested roles only while their own lines still hold the hint", () => {
+    const lineOf = (text: string) => ({ id: `line-${text}`, text });
+    const cv = cvWith({ experience: [
+      role("role-a", { bullets: [lineOf("Planned the sprints on a Kanban board")] }), role("role-b", { bullets: [lineOf("Kept the team's backlog")] }), role("role-c"),
+    ] });
+    const hinted = asked("Kanban", { suggestedRoleIds: ["role-gone", "role-b", "role-a"], hint: "Kanban board" });
+    // A role that left the CV, and one whose lines no longer say it, are not suggested any more.
+    expect(refresh([hinted], { cv })).toEqual([asked("Kanban", { suggestedRoleIds: ["role-a"], hint: "Kanban board" })]);
+    // With no role left, the hint goes too; a known row is treated the same way.
+    expect(refresh([hinted])).toEqual([asked("Kanban")]);
+    expect(refresh([asked("Kanban", { suggestedRoleIds: ["role-a"] })], { cv })).toEqual([asked("Kanban")]);
+    expect(refresh([filled(hinted, "No")], { cv, bank: [no("kanban")] })).toEqual([filled(asked("Kanban", { suggestedRoleIds: ["role-a"], hint: "Kanban board" }), "No")]);
+    expect(hinted.suggestedRoleIds).toEqual(["role-gone", "role-b", "role-a"]);
+  });
+
+  it("keeps the new rows in their order, puts a row asked again after them, cuts them to 20 and never cuts the known ones", () => {
+    const fresh = Array.from({ length: MAX_NEW_ROWS }, (_, index) => asked(`Tool${index}`));
+    // Known when the draft was written, by roles that have left the CV since.
+    const again = filled(asked("Kanban"), "Yes", ["role-x"]);
+    const known = Array.from({ length: 3 }, (_, index) => filled(asked(`Known${index}`), "No"));
+    const bank = known.map((row) => no(row.bankKey!));
+    const ids = (rows: Question[]) => rows.map((row) => row.id);
+    // 19 new rows and the one asked again: all 20 are asked, that one last.
+    expect(ids(refresh([again, known[0]!, ...fresh.slice(0, 19), known[1]!, known[2]!], { bank })))
+      .toEqual([...ids(fresh.slice(0, 19)), "Kanban", "Known0", "Known1", "Known2"]);
+    // With 20 new rows already, the one asked again is past the limit.
+    expect(ids(refresh([again, ...known, ...fresh], { bank }))).toEqual([...ids(fresh), "Known0", "Known1", "Known2"]);
   });
 });

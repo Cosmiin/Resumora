@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { computeMatchScore, cvHash, emptyCv, LEVELS, recruiterView, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question, type TailorRun } from "@resumora/shared";
+import { adHash, computeMatchScore, cvHash, emptyCv, LEVELS, recruiterView, type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question, type TailorRun } from "@resumora/shared";
 import { createApp, type AppDeps } from "../src/app.ts";
 import { memoryCvRepo } from "../src/cv/memory-repo.ts";
 import type { CvRepo } from "../src/cv/repo.ts";
@@ -839,11 +839,8 @@ describe("the rows asked before tailoring: chosen and ordered by code, worded by
   const kept = (key: string, name: string, over: Partial<BankRow> = {}): Omit<BankRow, "updatedAt"> =>
     ({ key, kind: "use", name, answer: "yes", roleIds: [], jobId: null, ...over });
   const facts = (...items: string[]) => ({ items, fromNotes: "", updatedAt: "2026-12-01T10:00:00.000Z" });
-  /**
-   * Another job, with its Base score read on the Base CV as it stands (every label missing unless `states` names it),
-   * and a run started for it.
-   */
-  const open = async (over: Partial<JobExtraction>, states: Record<string, MatchLabel["status"]> = {}, content: CvContent = base, rawText = "x") => {
+  /** Another job, with its Base score read on the Base CV as it stands (every label missing unless `states` names it). */
+  const ready = async (over: Partial<JobExtraction>, states: Record<string, MatchLabel["status"]> = {}, content: CvContent = base, rawText = "x") => {
     const id = crypto.randomUUID();
     const extracted: JobExtraction = { ...job, ...over };
     await jobs.repoFor("user-a").create({ id, source: "link", url: `https://example.test/${id}`, urlNormalized: id, rawText, jsonLd: null });
@@ -852,8 +849,14 @@ describe("the rows asked before tailoring: chosen and ordered by code, worded by
     const read = computeMatchScore({ job: extracted, labels: refs.map((ref) => label(ref, states[ref] ?? "missing")), cvSeniority: null,
       keptInferred: new Set(), cvHash: cvHash(recruiterView(content, { job: extracted })) });
     await repo().saveScore(id, "base", null, read);
-    const started = await call(`/v1/jobs/${id}/tailor`, { tone: "neutral" });
-    return { runId: (await started.json() as { run: { id: string } }).run.id, extracted };
+    return { id, extracted };
+  };
+  /** A run started for a job, as the web starts one. */
+  const start = async (id: string) => (await (await call(`/v1/jobs/${id}/tailor`, { tone: "neutral" })).json() as { run: { id: string } }).run.id;
+  /** Such a job, with a run started for it. */
+  const open = async (...given: Parameters<typeof ready>) => {
+    const { id, extracted } = await ready(...given);
+    return { runId: await start(id), extracted };
   };
 
   it("sends the model at most 20 rows and no known one; the run keeps the new rows by their points, then the known ones", async () => {
@@ -1163,6 +1166,204 @@ describe("the rows asked before tailoring: chosen and ordered by code, worded by
     expect(model.requests).toHaveLength(1);
     const message = JSON.stringify(model.requests[0]);
     for (const secret of ["Ileana", "Dragomirescu", "mail.example", "700 111", "Sighișoara", "ileanad", "portrait.jpg"]) expect(message).not.toContain(secret);
+  });
+
+  describe("prepared from the job page, ahead of tailoring", () => {
+    const prepare = (id: string, language?: string, token = "token-a") => app.request(`/v1/jobs/${id}/questions`, {
+      method: "POST", body: "{}",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(language ? { "x-interface-language": language } : {}) },
+    });
+    /** The job's draft, once the request has answered that it is done. */
+    const prepared = async (id: string, language?: string) => {
+      const res = await prepare(id, language);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      return (await repo().questionDraft(id))!;
+    };
+    const ad = { requirements: [line("Shift planning", "must")], keywords: ["Docker"] };
+    /** A run started now and its rows asked, with a stand-in model that marks what it words: a row built live says "Live". */
+    const asksLive = async (id: string, language?: string) => {
+      wording((row) => ({ text: `Live: ${row.term ?? row.requirement}` }));
+      const asked = await gapRows(await start(id), language);
+      return { texts: asked.map((row) => row.text).sort(), calls: model.requests.length };
+    };
+    const live = { texts: ["Live: Docker", "Live: Shift planning"], calls: 1 };
+
+    it("builds the job's rows with one model call and keeps them; asked again while they stand, it makes none", async () => {
+      wording();
+      const { id, extracted } = await ready(ad, {}, base, "About the role.\nYou will own Shift planning for the whole plant.\nEverything ships as Docker images.");
+      const draft = await prepared(id);
+      expect(model.requests).toHaveLength(1);
+      expect(draft).toMatchObject({ cvHash: cvHash(recruiterView(base, { job: extracted })), adHash: adHash(extracted), language: "en" });
+      expect(draft.rows.map((row) => [row.gap, row.text, row.scope])).toEqual([
+        ["r0", "Did you use Shift planning?", "all"], ["k:Docker", "Did you use Docker?", "all"],
+      ]);
+      // Each row says why it is asked, in the ad's own words.
+      expect(draft.rows.map((row) => [row.need, row.adLine])).toEqual([
+        ["must", "You will own Shift planning for the whole plant."], ["keyword", "Everything ships as Docker images."],
+      ]);
+      // Nothing else is started: the job has no tailored CV.
+      expect(await repo().listTailoredCvs(id)).toEqual([]);
+      expect(await prepared(id)).toEqual(draft);
+      expect(model.requests).toHaveLength(1);
+      // In another language of the app the rows are written again, and replace the job's draft.
+      expect(await prepared(id, "ro")).toMatchObject({ language: "ro", adHash: draft.adHash, cvHash: draft.cvHash });
+      expect(model.requests).toHaveLength(2);
+      expect(sentTo().questionLanguage).toBe("ro");
+    });
+
+    it("writes the rows again once the draft stands for another CV, or for other lines of the ad", async () => {
+      wording();
+      const { id, extracted } = await ready(ad);
+      const draft = await prepared(id);
+      await repo().saveQuestionDraft(id, { ...draft, cvHash: "another-cv" });
+      expect(await prepared(id)).toMatchObject({ cvHash: draft.cvHash });
+      expect(model.requests).toHaveLength(2);
+      // The must-have is made a nice-to-have: the score still reads the same lines, the questions stand on other ones.
+      const edited = { ...extracted, requirements: [line("Shift planning", "nice")] };
+      await jobs.admin.finish(id, edited);
+      expect(adHash(edited)).not.toBe(draft.adHash);
+      expect(await prepared(id)).toMatchObject({ adHash: adHash(edited) });
+      expect(model.requests).toHaveLength(3);
+    });
+
+    it("works a stale Base score out again first, and prepares from the new one", async () => {
+      // The job every test here starts with: its Base score was read under the old rule, and keeps no hash.
+      const answers: unknown[] = [
+        { labels: [{ ref: "r0", kind: "requirement", status: "missing", evidence: null }, { ref: "r1", kind: "requirement", status: "met", evidence: "Led 3 people" }] },
+        { rows: [worded({ row: "q1", kind: "use", requirement: "Kubernetes" })] },
+      ];
+      model = fakeModel(() => answers.shift());
+      const draft = await prepared(jobId);
+      expect(model.logged.map((one) => one.task)).toEqual(["tailor_score", "tailor_questions"]);
+      expect(draft).toMatchObject({ cvHash: cvHash(recruiterView(base, { job })), adHash: adHash(job), rows: [{ gap: "r0", skill: "Kubernetes" }] });
+      expect(draft.rows).toHaveLength(1);
+    });
+
+    it("prepares nothing for a job that already has a tailored CV", async () => {
+      wording();
+      const { id } = await ready(ad);
+      await start(id);
+      expect((await prepare(id)).status).toBe(200);
+      expect(await repo().questionDraft(id)).toBeNull();
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it("prepares nothing from a Base score that keeps no hash of the CV it read", async () => {
+      const { prepareQuestions } = await import("../src/tailor/questions.ts");
+      wording();
+      const { id, extracted } = await ready(ad);
+      const hashless = { ...(await repo().getScore(id, "base"))!, cvHash: undefined };
+      await prepareQuestions({ model: model.deps, tailor: repo() }, { userId: "user-a", jobId: id, job: extracted, cv: base, base: hashless, language: "en" });
+      expect(await repo().questionDraft(id)).toBeNull();
+      expect(model.requests).toHaveLength(0);
+    });
+
+    it("gives a run's first questions the prepared rows with no model call, and keeps the draft", async () => {
+      wording();
+      const { id } = await ready(ad);
+      const draft = await prepared(id);
+      const runId = await start(id);
+      expect(await gapRows(runId)).toEqual(draft.rows);
+      expect(model.requests).toHaveLength(1);
+      expect((await repo().getRun(runId))!.questions).toEqual(draft.rows);
+      expect(await repo().questionDraft(id)).toEqual(draft);
+      // Asked again, the run gives the rows it stored, as before.
+      expect(await gapRows(runId)).toEqual(draft.rows);
+      expect(model.requests).toHaveLength(1);
+    });
+
+    it("works out again what is known when the prepared rows are used: an answer kept since comes filled in", async () => {
+      wording();
+      const { id } = await ready({ requirements: [], keywords: ["Docker", "Terraform"] });
+      expect((await prepared(id)).rows.map((row) => [row.gap, row.known ?? false])).toEqual([["k:Docker", false], ["k:Terraform", false]]);
+      // Answered for another job in the meantime.
+      await repo().saveBankRows([kept("terraform", "Terraform", { roleIds: [older.id] })]);
+      const runId = await start(id);
+      const asked = await gapRows(runId);
+      expect(asked.map((row) => [row.gap, row.known ?? false, row.from, row.prefill])).toEqual([
+        ["k:Docker", false, undefined, undefined], ["k:Terraform", true, "bank", { value: "Yes", roleIds: [older.id] }],
+      ]);
+      expect(model.requests).toHaveLength(1);
+      expect((await repo().getRun(runId))!.questions).toEqual(asked);
+    });
+
+    it("builds the rows live when the draft was written for another CV, for other lines of the ad, or in another language (review focus 2)", async () => {
+      // Another CV: a draft keeps the hash of the CV it was written for.
+      wording();
+      const first = await ready(ad);
+      await repo().saveQuestionDraft(first.id, { ...(await prepared(first.id)), cvHash: "another-cv" });
+      expect(await asksLive(first.id)).toEqual(live);
+
+      // A line of the ad edited since: its must-have is now a nice-to-have.
+      wording();
+      const second = await ready(ad);
+      await prepared(second.id);
+      await jobs.admin.finish(second.id, { ...second.extracted, requirements: [line("Shift planning", "nice")] });
+      expect(await asksLive(second.id)).toEqual(live);
+
+      // Another language of the app than the draft's.
+      wording();
+      const third = await ready(ad);
+      await prepared(third.id, "ro");
+      expect(await asksLive(third.id, "en")).toEqual(live);
+      // In the draft's own language the prepared rows are used.
+      wording();
+      const fourth = await ready(ad);
+      await prepared(fourth.id, "ro");
+      expect(await asksLive(fourth.id, "ro")).toEqual({ texts: ["Did you use Docker?", "Did you use Shift planning?"], calls: 0 });
+    });
+
+    it("leaves the prepared rows aside for a run that already asked about a gap: nothing is asked twice", async () => {
+      wording();
+      const { id } = await ready(ad);
+      await prepared(id);
+      const runId = await start(id);
+      // An earlier step of the run asked about the ad's first line, for one role.
+      const earlier: Question = { id: "earlier", section: "experience", roleId: newest.id, text: "Did you plan the shifts?", kind: "options",
+        options: ["Yes", "No"], reason: "Gap", gap: "r0" };
+      await repo().updateRun(runId, { questions: [earlier] });
+      expect((await gapRows(runId)).map((row) => row.gap)).toEqual(["k:Docker"]);
+      expect(model.requests).toHaveLength(2);
+      expect((await repo().getRun(runId))!.questions!.map((row) => row.gap)).toEqual(["r0", "k:Docker"]);
+    });
+
+    it("never gives the prepared rows to the second round, after a lower match", async () => {
+      const { askGaps } = await import("../src/tailor/questions.ts");
+      wording();
+      const { id, extracted } = await ready({ requirements: [], keywords: ["Docker", "Helm"] }, { "k:Helm": "met" });
+      expect((await prepared(id)).rows.map((row) => row.gap)).toEqual(["k:Docker"]);
+      const run = (await repo().getRun(await start(id)))!;
+      const asked = await askGaps({ model: model.deps, tailor: repo() }, { userId: "user-a", run, job: extracted, cv: base, supplement: [label("k:Helm", "missing")] });
+      expect(asked.map((row) => [row.gap, row.supplement])).toEqual([["k:Helm", true]]);
+      expect(model.requests).toHaveLength(2);
+    });
+
+    it("is not found for an unknown job and for someone else's, and not ready for a job without a reading", async () => {
+      wording();
+      const { id } = await ready(ad);
+      for (const res of [await prepare(crypto.randomUUID()), await prepare("not-an-id"), await prepare(id, undefined, "token-b")]) {
+        expect(res.status).toBe(404);
+        expect(await res.json()).toMatchObject({ error: { code: "job_not_found" } });
+      }
+      const unread = crypto.randomUUID();
+      await jobs.repoFor("user-a").create({ id: unread, source: "link", url: "https://example.test/unread", urlNormalized: "unread", rawText: "x", jsonLd: null });
+      const res = await prepare(unread);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: { code: "job_not_ready" } });
+      expect(model.requests).toHaveLength(0);
+      expect(await repo().questionDraft(id)).toBeNull();
+    });
+
+    it("answers 502 when the wording fails and keeps no draft; tailoring then asks live", async () => {
+      model = fakeModel(() => ({}), 500);
+      const { id } = await ready(ad);
+      const res = await prepare(id);
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ error: { code: "ai_failed" } });
+      expect(await repo().questionDraft(id)).toBeNull();
+      expect(await asksLive(id)).toEqual(live);
+    });
   });
 });
 

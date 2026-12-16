@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  findScored, hasTerm, isLightTailorSection, isOtherOption, isRoleSection, languageName, LEVELS, MAX_TEXT, NoteSchema, newId, notePeriod, scoredItems, stepItems,
+  adHash, findScored, hasTerm, isLightTailorSection, isOtherOption, isRoleSection, languageName, LEVELS, MAX_TEXT, NoteSchema, newId, notePeriod, scoredItems, stepItems,
   type Answer, type CvContent, type Experience, type JobExtraction, type Locale, type MatchLabel, type MatchScore, type Note, type TailorQuestion as Question,
   type TailorRun, type TailorSection,
 } from "@resumora/shared";
@@ -12,7 +12,7 @@ import { ApiError } from "../errors.ts";
 import {
   acrossSystemPrompt, acrossUserMessage, questionSystemPrompt, questionUserMessage, rowsSystemPrompt, rowsUserMessage,
 } from "./question-prompts.ts";
-import { enrichedRoles, keptUse, knownUse, pickRows, refKey, rowCandidates, type RowDraft } from "./question-rows.ts";
+import { enrichedRoles, keptUse, knownHolds, knownUse, pickRows, refKey, refreshKnown, rowCandidates, type RowDraft } from "./question-rows.ts";
 import { acrossNote, currentRole } from "./section-pass.ts";
 import type { TailorRepo } from "./repo.ts";
 import { steeringText } from "./steering.ts";
@@ -284,8 +284,8 @@ export async function buildRows(
       const name = said && draft.requirement && hasTerm(draft.requirement.text, said) ? said : draft.term ?? "";
       if (!name) return null;
       const bankKey = certificateKey(name);
-      const kept = bank.find((one) => one.key === bankKey && one.kind === "holds");
-      return { ...draft, text: name, skill: name, bankKey, ...(kept ? { known: { from: "bank" as const, value: kept.answer === "no" ? "No" : "Yes" } } : {}) };
+      const known = knownHolds(bank, bankKey);
+      return { ...draft, text: name, skill: name, bankKey, ...(known ? { known } : {}) };
     }
     // A row that was not sent is known by its keyword already, and is shown under it.
     const text = reply?.text?.trim().slice(0, MAX_TEXT) || (id && draft.requirement ? "" : draft.term ?? "");
@@ -319,8 +319,32 @@ export async function buildRows(
 }
 
 /**
+ * Ahead of a tailoring, from the job page (design 6.8): the job's rows are built once (`buildRows`, first round) and
+ * kept as the job's draft, so the questions screen opens without a wait. A draft is tied to the CV a recruiter reads
+ * (the Base score's hash), to the ad's lines and keywords (`adHash`) and to the language the rows are written in.
+ * Nothing is prepared from a score that keeps no hash, for a job that already has a tailored CV, or while the job's
+ * draft still stands for all three. A failed wording call is 502 ai_failed, and nothing is kept.
+ */
+export async function prepareQuestions(
+  deps: { model: ModelDeps; tailor: TailorRepo },
+  input: { userId: string; jobId: string; job: JobExtraction; cv: CvContent; base: MatchScore; language: Locale; adText?: string | null },
+): Promise<void> {
+  const { cvHash } = input.base;
+  if (!cvHash || (await deps.tailor.listTailoredCvs(input.jobId)).length > 0) return;
+  const ad = adHash(input.job);
+  const kept = await deps.tailor.questionDraft(input.jobId);
+  if (kept && kept.cvHash === cvHash && kept.adHash === ad && kept.language === input.language) return;
+  const rows = await buildRows(deps, { userId: input.userId, job: input.job, cv: input.cv, base: input.base, language: input.language, adText: input.adText });
+  await deps.tailor.saveQuestionDraft(input.jobId, { cvHash, adHash: ad, language: input.language, rows });
+}
+
+/**
  * The rows of a run's questions screen (`buildRows`), asked once per run: afterwards the stored rows come back. Each is
  * answered for all roles, so the answers are saved the same way and no later step asks again.
+ *
+ * The first round takes the job's prepared rows (`prepareQuestions`) while they still stand for the CV the Base score
+ * read, for the ad as it is and for the language of the questions: then no model is called, and only what is known
+ * is worked out again (`refreshKnown`). The draft stays, for the job's next run.
  *
  * `supplement`: the tailored CV's labels that count for less than the Base CV's did (the match ended lower). Then
  * only those are asked about, each marked as supplementary, whatever was asked before; and only once: a run that
@@ -341,12 +365,17 @@ export async function askGaps(
   }
   const base = await deps.tailor.getScore(input.run.jobId, "base");
   if (!base) return [];
+  const language = input.questionLanguage ?? input.cv.locale;
   // Nothing is asked twice in a run: a label that a row of the run already stands for is left out.
   const refs = new Set(asked.filter((question) => question.kind !== "flag").flatMap((question) => question.gaps ?? (question.gap ? [question.gap] : [])));
-  const fresh = await buildRows(deps, {
-    userId: input.userId, job: input.job, cv: input.cv, base, language: input.questionLanguage ?? input.cv.locale, adText: input.adText, asked: refs,
-    ...(input.supplement ? { fallen: input.supplement } : {}),
-  });
+  // A draft knows nothing of what a run already asked, so it serves only a run that asked nothing yet.
+  const draft = input.supplement || refs.size > 0 ? null : await deps.tailor.questionDraft(input.run.jobId);
+  const fresh = draft && draft.cvHash === base.cvHash && draft.adHash === adHash(input.job) && draft.language === language
+    ? refreshKnown(draft.rows, { bank: await loadBank(deps.tailor), cv: input.cv, job: input.job })
+    : await buildRows(deps, {
+      userId: input.userId, job: input.job, cv: input.cv, base, language, adText: input.adText, asked: refs,
+      ...(input.supplement ? { fallen: input.supplement } : {}),
+    });
   if (fresh.length > 0) await deps.tailor.updateRun(input.run.id, { questions: [...asked, ...fresh] });
   return fresh;
 }
