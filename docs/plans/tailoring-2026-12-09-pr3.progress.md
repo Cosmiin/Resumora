@@ -412,3 +412,28 @@ role's name has no row and the one line with two keywords is asked through them 
 checks: `question-rows.test.ts` 56 of 56 (14 new, 1 changed; the 2 that held the old rule are gone); 34 deliberate
 mistakes put into `question-rows.ts` one at a time (a script outside the repository), all caught; typecheck, lint
 and `npm test` pass (707; 1501 and 4 skipped; 229; 1306). No change to auth, RLS or a migration, and no new package.
+
+## Task 13: The wording: one thing a question, a name that says it, a kept answer only for the very same thing — done
+session: project thread · builder: claude
+commit: 9f1adb1e (base 978efab8) · reviews: 1 (agents) · fix rounds: 0 · guard denials: 0
+open: none; whether the wording holds its bars is the second trial's to say (after Task 14, announced first).
+what the prompt (`rowsSystemPrompt`, version 3, hash 0ff2df816f97) says now:
+- Several rows can share one line, each with its own term (Task 12's rows).
+- A row with a term asks about that term and nothing else. Its line may give the verb, never a second thing, a
+  purpose or a place. The answer is kept under the term, for every job to come, so a question that asked more than
+  the term would keep a "No" the person never gave about the term itself.
+- A row without a term asks about one thing its line wants, the one its skill names; of several things, one. No
+  row joins two things or two verbs. No years, level, size, employer or "in this role", also when the line states one.
+- The skill of a row without a term is the name of the one thing its question asks about.
+- A kept answer is taken only for the very same tool or skill under another name, spelling or version; one product
+  is not its whole kind, and a product is not the tool or method it is built on.
+- Only the question is written in the questions' language; names stay in the ad's, and a term is never translated.
+rulings: three small additions to the plan's rules, each written into the plan: the verb may come from the line (a
+bare "Did you use escalations?" reads wrong); "or version" beside name and spelling (the stricter rule must not
+lose "the same tool, version 3"); and the sentence that rows can share a line.
+examples: every example word was checked against the trial's pairs, the keyword trial's ads and the local pair
+(Trello, sprints, A/B tests, copywriting, proofreading, Photoshop, Premiere, video editing, Kanban): none stands in
+them. "campaign" stands in one of the keyword trial's ads and was left out.
+checks: the tests that hold the prompt to its sentences, 4 of 4 (2 new, 2 changed), and each of the 17 new or
+changed sentences was taken out in turn: a test fails every time; `prompt-registry.test.ts` passes at version 3;
+typecheck, lint and `npm test` pass (707; 1503 and 4 skipped; 229; 1306). No change to auth, RLS or a migration.
