@@ -320,9 +320,10 @@ describe("the questions trial (plan Task 11)", () => {
     expect(pair!.runs).toHaveLength(2);
     const keywords = pairs[0]!.job.keywords!.map((term) => `k:${term}`);
     for (const run of pair!.runs) {
-      // Code decides the rows: every requirement has one, and a keyword standing alone in a line shares that line's row.
+      // Code decides the rows: a keyword standing alone in a line shares that line's row, and a line that names two
+      // keywords is asked through them, with no row of its own.
       expect(run.fresh!.map((row) => row.gaps.join(" + ")).sort()).toEqual(
-        ["r0 + k:customer support", "r1", "r2", "k:escalations", "k:coaching", "k:helpdesk software", "k:support reporting"].sort());
+        ["r0 + k:customer support", "r1 + k:escalations", "r1 + k:coaching", "r2 + k:helpdesk software", "r2 + k:support reporting"].sort());
       expect(lost(pair!.expected, run.fresh!)).toEqual([]);
       // The rows a kept answer filled in are not asked; every question that is asked got its three answers.
       expect(picks(run.fresh!, known[SUPPORT]!)).toEqual({
@@ -331,12 +332,13 @@ describe("the questions trial (plan Task 11)", () => {
       expect(run.fresh!.filter((row) => !row.asked).map((row) => row.knownBy)).toEqual(expect.arrayContaining(["escalationhandling", "livechat"]));
       expect(run.fresh!.filter((row) => row.asked).every((row) => row.grade)).toBe(true);
       expect(run.fresh!.filter((row) => !row.asked).some((row) => row.grade)).toBe(false);
-      expect(shares(run.fresh!, "en")).toEqual({ shape: { pass: 5, total: 5 }, graded: { pass: 5, total: 5 } });
+      expect(shares(run.fresh!, "en")).toEqual({ shape: { pass: 3, total: 3 }, graded: { pass: 3, total: 3 } });
       // Today's prompt words the same labels: the three requirements and the five keywords, each on its own.
       expect(run.today!.map((row) => row.gaps.join(" + ")).sort()).toEqual([...pair!.expected, ...keywords].sort());
       expect(shares(run.today!, "en")).toEqual({ shape: { pass: 0, total: 8 }, graded: { pass: 8, total: 8 } });
     }
-    expect(steady(pair!.runs.map((run) => run.fresh))).toEqual({ pass: 2, total: 2 });
+    // Every row of this pair has a keyword, whose term names it: no name is the wording's to keep steady.
+    expect(steady(pair!.runs.map((run) => run.fresh))).toEqual({ pass: 0, total: 0 });
     expect(problems(result)).toEqual([
       `${SUPPORT}, run 1: a kept answer was taken for something it is not about (Live chat for "customer support")`,
       `${SUPPORT}, run 2: a kept answer was taken for something it is not about (Live chat for "customer support")`,
@@ -344,7 +346,7 @@ describe("the questions trial (plan Task 11)", () => {
     const text = report(result);
     for (const part of [SUPPORT, "## Shares", "## Questions", `"Did you use coaching?" (skill "coaching"; one thing yes, any job yes, skill named yes)`,
       `"Which coaching did you use?"`, `known from the kept answer under "livechat"`, "## Calls and cost", "| grader | questions_grade | openai:gpt-5.4 | 4 | 0 |",
-      "(no price for openai:gpt-5.4)", "| All |  | 10/10 (100%) | 0/16 (0%) | 10/10 (100%) | 16/16 (100%) | 2/2 (100%) | 3/3 (100%) |",
+      "(no price for openai:gpt-5.4)", "| All |  | 6/6 (100%) | 0/16 (0%) | 6/6 (100%) | 16/16 (100%) | 0/0 (–) | 3/3 (100%) |",
       `| ${SUPPORT} | 3 | 0 of 2 | 2 | 2 | 2 |`, `- ${SUPPORT}, run 2, missed: Helpdesk tools for "helpdesk software"`, "## Problems"]) {
       expect(text).toContain(part);
     }
@@ -373,10 +375,11 @@ describe("the questions trial (plan Task 11)", () => {
       { id: "en-teacher-product-analyst-switch", language: "en", expected: ["r0", "r1", "r2", "r3"] },
     ]);
     expect(languages).toEqual(["ro", "ro", "en", "en"]);
-    // The rows themselves come most points first: here the third line's, which shares its row with a keyword.
-    expect(result.pairs[1]!.runs[0]!.fresh![0]!.gaps).toEqual(["r2", "k:user behavior"]);
+    // The rows themselves come most points first, and in the ad's order among equals: here the first line's, asked
+    // through the one keyword of its three that the CV does not show.
+    expect(result.pairs[1]!.runs[0]!.fresh![0]!.gaps).toEqual(["r0", "k:aggregation"]);
     // The stand-in words every row in English: none starts as a Romanian question has to.
-    expect(shares(result.pairs[0]!.runs[0]!.fresh!, "ro").shape).toEqual({ pass: 0, total: 3 });
+    expect(shares(result.pairs[0]!.runs[0]!.fresh!, "ro").shape).toEqual({ pass: 0, total: 2 });
   });
 
   it("takes every pair, or the one pair a run names", () => {
@@ -401,7 +404,7 @@ describe("the questions trial (plan Task 11)", () => {
     expect(result.pairs[0]!.language).toBe("ro");
     // Both wordings are asked in it and held to its start, which the stand-in's English questions do not have.
     expect(languages).toEqual(["ro", "ro"]);
-    expect(report(result)).toContain(`| ${SUPPORT} | ro | 0/7 (0%) | 0/8 (0%) | 7/7 (100%) | 8/8 (100%) |`);
+    expect(report(result)).toContain(`| ${SUPPORT} | ro | 0/5 (0%) | 0/8 (0%) | 5/5 (100%) | 8/8 (100%) |`);
   });
 
   it("reads a row the CV's enrichment already answers as known, but not as one of the kept answers", async () => {
@@ -410,9 +413,9 @@ describe("the questions trial (plan Task 11)", () => {
     const facts = { items: ["Coaching new colleagues on the phones"], fromNotes: "", updatedAt: "2026-12-01T10:00:00.000Z" };
     const result = await runTrial({ pairs: [{ ...pair!, cv: { ...pair!.cv, experience: [{ ...role!, facts }, ...older] } }] }, loadKnown(), standIn([]), 1);
     expect(result.pairs[0]!.runs[0]!.fresh!.find((row) => row.gaps.includes("k:coaching"))).toEqual({
-      gaps: ["k:coaching"], text: "coaching", skill: "coaching", kind: "skill", asked: false,
+      gaps: ["r1", "k:coaching"], text: "coaching", skill: "coaching", kind: "skill", asked: false,
     });
-    expect(report(result)).toContain(`- k:coaching: "coaching", known\n`);
+    expect(report(result)).toContain(`- r1 + k:coaching: "coaching", known\n`);
     expect(problems(result)).toEqual([expect.stringContaining("Live chat")]);
   });
 
@@ -431,7 +434,7 @@ describe("the questions trial (plan Task 11)", () => {
     const result = await runTrial({ pairs: support() }, {}, standIn([], "grade"), 1);
     const [run] = result.pairs[0]!.runs;
     expect(run!.fresh!.some((row) => row.grade)).toBe(false);
-    expect(shares(run!.fresh!, "en")).toEqual({ shape: { pass: 7, total: 7 }, graded: { pass: 0, total: 7 } });
+    expect(shares(run!.fresh!, "en")).toEqual({ shape: { pass: 5, total: 5 }, graded: { pass: 0, total: 5 } });
     expect(problems(result)).toEqual([
       expect.stringContaining(`${SUPPORT}, the grader on the new wording, run 1`), expect.stringContaining(`${SUPPORT}, the grader on today's wording, run 1`),
     ]);

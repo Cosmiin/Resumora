@@ -2,7 +2,7 @@
 // job, the CV and the person's kept answers, which rows there are, what each stands for, whether its answer is already
 // known, and which of them are asked. A model only writes their wording afterwards.
 import {
-  formsOf, hasTerm, labelWorth, languageGaps, languageOf, raisedBy,
+  foldTerm, formsOf, hasTerm, labelWorth, languageGaps, languageOf, raisedBy,
   type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
 } from "@resumora/shared";
 import { languageKey, skillKey, type BankRow } from "./answer-bank.ts";
@@ -90,8 +90,21 @@ export function enrichedRoles(cv: CvContent, terms: readonly string[]): string[]
 
 type Line = NonNullable<RowDraft["requirement"]>;
 type Keyword = { ref: string; term: string };
-/** A row being put together. `sole`: the one keyword of the job standing in a requirement's line, when there is exactly one. */
-type Open = { kind: RowDraft["kind"]; lines: Line[]; keywords: Keyword[]; language?: string; sole?: string | null };
+/** A row being put together. `named`: the job's keywords standing in the requirement's line the row starts from. */
+type Open = { kind: RowDraft["kind"]; lines: Line[]; keywords: Keyword[]; language?: string; named?: string[] };
+const byPlace = (a: Line, b: Line) => Number(a.ref.slice(1)) - Number(b.ref.slice(1));
+
+/** What may follow a role's name in a job's title: a bracket, a comma, a bar, or a dash with spaces around it. */
+const AFTER_ROLE = /\s*[(\[,|]|\s[-–—]\s/u;
+/**
+ * True when a keyword is the job's own title: the whole title, or, for a keyword of two words or more, the role's name
+ * the title starts with, up to its first bracket, comma, bar or spaced dash ("Data Engineer" in "Data Engineer (m/f/d) -
+ * Cluj"). One word before such a mark can as well be a tool or a field ("Python (Django) Developer"): it stays a keyword.
+ */
+function isTitle(term: string, title: string): boolean {
+  const folded = foldTerm(term);
+  return folded === foldTerm(title) || (folded.includes(" ") && folded === foldTerm(title.split(AFTER_ROLE)[0]!));
+}
 
 /**
  * Every row there is to ask: the requirements' rows in the ad's order, then the rows of the keywords that joined none.
@@ -107,7 +120,15 @@ type Open = { kind: RowDraft["kind"]; lines: Line[]; keywords: Keyword[]; langua
  *
  * A keyword's row joins a requirement's tick-the-roles or yes-or-no row when it is the one keyword of the job (shown
  * on the CV or not) standing in that line, under its term or one of its forms: the first such line. Then the two say
- * the same thing, and a line that lists several tools keeps its own row beside theirs.
+ * the same thing. A tick-the-roles line that names several of the job's keywords is asked through them: every
+ * tick-the-roles row with one of those keywords stands for the line too, and the line has no row of its own. So
+ * nothing is asked twice, and a "Yes" is about one tool, never about the line's others. The line keeps its own row
+ * only when no such row exists (each keyword in it is fully shown, was asked before, is a language's name or the
+ * job's title, or joined a certificate's row).
+ *
+ * A keyword that is the job's own title (`isTitle`) is left out here as if the job did not list it: no row, and it
+ * counts in no line. A title is matched through the CV's title, not asked about. Jobs read before the keyword list
+ * left the title out keep it among their keywords.
  *
  * Known before the wording: a level row by its language's key, a row with a keyword by the kept answer about that
  * keyword (`keptUse`), then by the enrichment. A requirement's row without a keyword and a certificate's row are
@@ -117,15 +138,12 @@ export function rowCandidates(input: {
   score: MatchScore; labels: readonly MatchLabel[]; job: JobExtraction; cv: CvContent; bank: readonly BankRow[]; asked?: ReadonlySet<string>;
 }): RowDraft[] {
   const { score, job, cv, bank } = input;
-  // The job's own keywords as it spells them, once each whatever their letter case, in the ad's order.
+  // The job's own keywords as it spells them, once each whatever their letter case, in the ad's order, without its title.
   const terms = new Map<string, string>();
-  for (const term of job.keywords ?? []) if (term.trim() && !terms.has(termKey(term))) terms.set(termKey(term), term);
+  for (const term of job.keywords ?? []) if (term.trim() && !isTitle(term, job.title) && !terms.has(termKey(term))) terms.set(termKey(term), term);
   const formsFor = (term: string) => [term, ...formsOf(job, term)];
   const stands = (text: string, term: string) => formsFor(term).some((form) => hasTerm(text, form));
-  const soleKeyword = (text: string) => {
-    const inLine = [...terms.values()].filter((term) => stands(text, term));
-    return inLine.length === 1 ? inLine[0]! : null;
-  };
+  const named = (text: string) => [...terms.values()].filter((term) => stands(text, term));
   const asked = new Set([...(input.asked ?? [])].map(refKey));
   const open = input.labels.filter((label) => !asked.has(refKey(label.ref)) && labelWorth(label) < 1);
 
@@ -140,11 +158,11 @@ export function rowCandidates(input: {
   const lines = open.flatMap((label): Line[] => {
     const requirement = label.kind === "requirement" && sameAd ? job.requirements[Number(label.ref.slice(1))] : undefined;
     return requirement ? [{ ref: label.ref, text: requirement.text, kind: requirement.kind, category: requirement.category }] : [];
-  }).sort((a, b) => Number(a.ref.slice(1)) - Number(b.ref.slice(1)));
+  }).sort(byPlace);
   for (const line of lines) {
     if (line.category === "language") for (const language of languageGaps(line.text, cv.languages)) levelRow(language).lines.push(line);
     else if (line.category !== "education") {
-      rows.push({ kind: line.category === "certification" ? "holds" : "skill", lines: [line], keywords: [], sole: soleKeyword(line.text) });
+      rows.push({ kind: line.category === "certification" ? "holds" : "skill", lines: [line], keywords: [], named: named(line.text) });
     }
   }
 
@@ -160,9 +178,17 @@ export function rowCandidates(input: {
       continue;
     }
     // The first line, in the ad's order, that names this keyword and no other: the two say the same thing.
-    const says = rows.find((row) => row.sole === keyword.term);
+    const says = rows.find((row) => row.named?.length === 1 && row.named[0] === keyword.term);
     if (says) says.keywords.push(keyword);
     else rows.push({ kind: "skill", lines: [], keywords: [keyword] });
+  }
+  // A tick-the-roles line that names several keywords is asked through the tick-the-roles rows that have one of them.
+  const stay: Open[] = [];
+  for (const row of rows) {
+    const several = row.kind === "skill" && row.named && row.named.length > 1 ? row.named : [];
+    const through = rows.filter((one) => one.kind === "skill" && one.keywords.some(({ term }) => several.includes(term)));
+    if (through.length === 0) stay.push(row);
+    else for (const one of through) one.lines.push(...row.lines);
   }
 
   const inMust = new Set([...terms.values()].filter((term) => job.requirements.some((line) => line.kind === "must" && stands(line.text, term))));
@@ -170,12 +196,13 @@ export function rowCandidates(input: {
     const at = score.labels.findIndex((label) => refKey(label.ref) === refKey(ref));
     return at < 0 ? score.labels.length : at;
   };
-  return rows.map((row): RowDraft => {
-    const gaps = [...row.lines.map((line) => line.ref), ...row.keywords.map((keyword) => keyword.ref)];
+  return stay.map((row): RowDraft => {
+    const own = [...row.lines].sort(byPlace);
+    const gaps = [...own.map((line) => line.ref), ...row.keywords.map((keyword) => keyword.ref)];
     const term = row.keywords[0]?.term;
     const draft: RowDraft = {
-      kind: row.kind, gaps, ...(row.lines[0] ? { requirement: row.lines[0] } : {}), ...(term ? { term } : {}), ...(row.language ? { language: row.language } : {}),
-      must: row.lines.some((line) => line.kind === "must") || (!!term && inMust.has(term)),
+      kind: row.kind, gaps, ...(own[0] ? { requirement: own[0] } : {}), ...(term ? { term } : {}), ...(row.language ? { language: row.language } : {}),
+      must: own.some((line) => line.kind === "must") || (!!term && inMust.has(term)),
       points: raisedBy(score, job, gaps), place: placeOf(gaps[0]!),
     };
     if (row.kind === "level" && row.language) {

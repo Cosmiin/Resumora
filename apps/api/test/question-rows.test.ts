@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  computeMatchScore, emptyCv, type CvContent, type Experience, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
+  computeMatchScore, emptyCv, raisedBy, type CvContent, type Experience, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
 } from "@resumora/shared";
 import { certificateKey, languageKey, type BankRow } from "../src/tailor/answer-bank.ts";
 import { enrichedRoles, keptUse, knownUse, MAX_NEW_ROWS, pickRows, refreshKnown, rowCandidates, type RowDraft } from "../src/tailor/question-rows.ts";
@@ -114,18 +114,6 @@ describe("a keyword and the requirement that says the same thing", () => {
     expect(rowsOf(job).map(shape)).toEqual([{ kind: "skill", gaps: ["r0", "k:BI"], term: "BI" }, { kind: "skill", gaps: ["r1", "k:Power BI"], term: "Power BI" }]);
   });
 
-  it("stay three rows when the line names two keywords: the line's own and one for each keyword, none with two keywords", () => {
-    const job = jobWith([line("Dashboards in Tableau or Looker", "must")], ["Tableau", "Looker"]);
-    expect(rowsOf(job).map(shape)).toEqual([
-      { kind: "skill", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Tableau"], term: "Tableau" }, { kind: "skill", gaps: ["k:Looker"], term: "Looker" },
-    ]);
-  });
-
-  it("stay apart when the line's other keyword is one the CV already shows", () => {
-    const job = jobWith([line("dbt and Snowflake modelling")], ["dbt", "Snowflake"]);
-    expect(rowsOf(job, { states: { "k:dbt": "met" } }).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Snowflake"], term: "Snowflake" }]);
-  });
-
   it("join in the first of two lines the keyword stands in; the second keeps its own row", () => {
     const job = jobWith([line("Stakeholder workshops"), line("Hands-on Airflow"), line("Airflow pipelines in production")], ["Airflow"]);
     expect(rowsOf(job).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }, { kind: "skill", gaps: ["r1", "k:Airflow"], term: "Airflow" }, { kind: "skill", gaps: ["r2"] }]);
@@ -144,6 +132,119 @@ describe("a keyword and the requirement that says the same thing", () => {
       { kind: "level", gaps: ["r0"], language: "English" }, { kind: "skill", gaps: ["k:stakeholder workshops"], term: "stakeholder workshops" },
       { kind: "skill", gaps: ["k:finance"], term: "finance" },
     ]);
+  });
+});
+
+describe("a line that names several of the job's keywords", () => {
+  const tools = jobWith([line("Dashboards in Tableau or Looker", "must")], ["Tableau", "Looker"]);
+  const models = jobWith([line("dbt and Snowflake modelling")], ["dbt", "Snowflake"]);
+
+  it("is asked through them: each keyword's row stands for the line too, and the line has no row of its own", () => {
+    const rows = rowsOf(tools);
+    expect(rows.map(shape)).toEqual([
+      { kind: "skill", gaps: ["r0", "k:Tableau"], term: "Tableau" }, { kind: "skill", gaps: ["r0", "k:Looker"], term: "Looker" },
+    ]);
+    for (const row of rows) {
+      expect(row.requirement).toEqual({ ref: "r0", text: "Dashboards in Tableau or Looker", kind: "must", category: "skill" });
+      expect(row.must).toBe(true);
+    }
+  });
+
+  it("is asked through the one keyword that still has a row, when the CV already shows the other", () => {
+    expect(rowsOf(models, { states: { "k:dbt": "met" } }).map(shape)).toEqual([{ kind: "skill", gaps: ["r0", "k:Snowflake"], term: "Snowflake" }]);
+  });
+
+  it("counts a keyword the CV already shows among its keywords: it is asked through the other one, beside the line that one is alone in", () => {
+    const job = jobWith([line("dbt and Snowflake modelling"), line("Snowflake warehousing")], ["dbt", "Snowflake"]);
+    expect(rowsOf(job, { states: { "k:dbt": "met" } }).map(shape)).toEqual([{ kind: "skill", gaps: ["r0", "r1", "k:Snowflake"], term: "Snowflake" }]);
+  });
+
+  it("keeps its own row, without a term, when none of its keywords has one: all shown, or all asked before", () => {
+    expect(rowsOf(models, { states: { "k:dbt": "met", "k:Snowflake": "met" } }).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }]);
+    expect(rowsOf(models, { asked: ["k:dbt", "k:snowflake"] }).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }]);
+  });
+
+  it("joins the row of a keyword that already stands for the line it is alone in: both lines in the ad's order, then the keyword", () => {
+    const job = jobWith([line("Airflow and dbt pipelines"), line("Hands-on Airflow", "must")], ["Airflow", "dbt"]);
+    const rows = rowsOf(job);
+    expect(rows.map(shape)).toEqual([
+      { kind: "skill", gaps: ["r0", "r1", "k:Airflow"], term: "Airflow" }, { kind: "skill", gaps: ["r0", "k:dbt"], term: "dbt" },
+    ]);
+    // The row's requirement is its first line in the ad's order; one must-have among its lines makes it one.
+    expect(rows[0]!.requirement?.ref).toBe("r0");
+    expect(rows.map((row) => row.must)).toEqual([true, false]);
+  });
+
+  it("is worth the line and the keyword together to each of its rows, and stands where the line does", () => {
+    const score = scoreOf(tools);
+    const [first, second] = rowsOf(tools, { score });
+    expect(first!.points).toBe(raisedBy(score, tools, ["r0", "k:Tableau"]));
+    expect(first!.points).toBeGreaterThan(raisedBy(score, tools, ["k:Tableau"]));
+    expect(first!.points).toBeGreaterThan(raisedBy(score, tools, ["r0"]));
+    expect([first!.place, second!.place]).toEqual([0, 0]);
+  });
+
+  it("is still asked through a row whose answer is already known by its keyword", () => {
+    const rows = rowsOf(tools, { bank: [kept("tableau", { answer: "no", roleIds: [] })] });
+    expect(rows.map((row) => [row.gaps, row.known?.value])).toEqual([[["r0", "k:Tableau"], "No"], [["r0", "k:Looker"], undefined]]);
+  });
+
+  it("keeps its yes-or-no row when it is a certificate's line: the keywords' rows never stand for it", () => {
+    const job = jobWith([line("PMP or PRINCE2 certification", "nice", "certification")], ["PMP", "PRINCE2"]);
+    expect(rowsOf(job).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0"] }, { kind: "skill", gaps: ["k:PMP"], term: "PMP" }, { kind: "skill", gaps: ["k:PRINCE2"], term: "PRINCE2" },
+    ]);
+  });
+
+  it("is not asked through a keyword that joined a certificate's row, nor through one that is a language's name", () => {
+    const job = jobWith([line("PMP certification", "nice", "certification"), line("Delivery with PMP or Scrum")], ["PMP", "Scrum"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "k:PMP"], term: "PMP" }, { kind: "skill", gaps: ["r1", "k:Scrum"], term: "Scrum" }]);
+    // Scrum already shown: the certificate's row is the only one left with a keyword of the line, and the line keeps its own.
+    expect(rowsOf(job, { states: { "k:Scrum": "met" } }).map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "k:PMP"], term: "PMP" }, { kind: "skill", gaps: ["r1"] }]);
+    const spoken = jobWith([line("Workshops in English and German")], ["English", "German"]);
+    expect(rowsOf(spoken).map(shape)).toEqual([
+      { kind: "skill", gaps: ["r0"] }, { kind: "level", gaps: ["k:English"], term: "English", language: "English" },
+      { kind: "level", gaps: ["k:German"], term: "German", language: "German" },
+    ]);
+  });
+});
+
+describe("a keyword that is the job's own title", () => {
+  // The job these tests build is titled "Analyst": jobs read before the keywords had their own call keep the title among them.
+  it("has no row and joins none, letter case, accents and spacing aside", () => {
+    const job = jobWith([line("Stakeholder workshops")], ["Analyst", "Kanban"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Kanban"], term: "Kanban" }]);
+    const spelled = { ...jobWith([line("Stakeholder workshops")], ["senior analyst", "Kanban"]), title: "Senior  Análýst" };
+    expect(rowsOf(spelled).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Kanban"], term: "Kanban" }]);
+  });
+
+  it("leaves the line that names it alone its own row, without a term; beside another keyword, that one's row stands for the line", () => {
+    const job = jobWith([line("Three years as an analyst"), line("Analyst work on Kanban boards")], ["analyst", "Kanban"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }, { kind: "skill", gaps: ["r1", "k:Kanban"], term: "Kanban" }]);
+  });
+
+  it("is a keyword like any other when it only holds the title's words among others", () => {
+    const job = jobWith([line("Stakeholder workshops")], ["Analyst reporting"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "skill", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Analyst reporting"], term: "Analyst reporting" }]);
+  });
+
+  /** The keyword rows of a job with that title and those keywords. */
+  const asked = (title: string, keywords: string[]) => rowsOf({ ...jobWith([], keywords), title }).map((row) => row.term);
+
+  it("is also the role's name the title starts with: two words or more, up to the title's first bracket, comma, bar or spaced dash", () => {
+    expect(asked("Support Team Lead (maternity cover) - Cluj", ["Support Team Lead", "Kanban"])).toEqual(["Kanban"]);
+    for (const title of ["Product Analyst [m/f/d]", "Product Analyst, Growth", "Product Analyst | Remote", "Product Analyst - Growth", "Product Analyst – Growth", "Product Analyst — Growth"]) {
+      expect(asked(title, ["product analyst", "Kanban"])).toEqual(["Kanban"]);
+    }
+  });
+
+  it("is a keyword like any other when one word stands before the mark, when it is not what the title starts with, or when a hyphen joins two words", () => {
+    // One word before a bracket or a dash can as well be a tool or a field: it is asked about.
+    expect(asked("Python (Django) Developer", ["Python", "Django"])).toEqual(["Python", "Django"]);
+    expect(asked("Sales - Account Executive", ["Sales"])).toEqual(["Sales"]);
+    expect(asked("Senior Data Engineer (m/f/d)", ["Data Engineer"])).toEqual(["Data Engineer"]);
+    expect(asked("Data Engineer, Machine Learning", ["Machine Learning"])).toEqual(["Machine Learning"]);
+    expect(asked("Machine Learning-Ops Engineer", ["Machine Learning"])).toEqual(["Machine Learning"]);
   });
 });
 
@@ -190,12 +291,13 @@ describe("what a row is worth and where it stands", () => {
       line("Dashboards in Tableau or Looker", "must"), line("Fluent English", "nice", "language"), line("English for client calls", "must", "language"),
       line("Excel or Tableau for reporting"),
     ], ["Excel", "Tableau", "Looker"]);
-    const rows = rowsOf(job);
+    // The must-have's line is already shown, so no row stands for it: its two keywords are must-haves all the same.
+    const rows = rowsOf(job, { states: { r0: "met" } });
     // Excel stands only in a nice-to-have's line: no must-have.
-    expect(rows.map((row) => [row.gaps[0], row.must]))
-      .toEqual([["r0", true], ["r1", true], ["r3", false], ["k:Excel", false], ["k:Tableau", true], ["k:Looker", true]]);
-    // Of the three keywords, each worth the same, the two in the must-have's line come first.
-    expect(pickRows(rows).fresh.map((row) => row.gaps[0])).toEqual(["r1", "r0", "k:Tableau", "k:Looker", "k:Excel", "r3"]);
+    expect(rows.map((row) => [row.gaps, row.must]))
+      .toEqual([[["r1", "r2"], true], [["r3", "k:Excel"], false], [["r3", "k:Tableau"], true], [["k:Looker"], true]]);
+    // The two rows of the nice-to-have's line are worth the same: the one whose keyword stands in the must-have's line comes first.
+    expect(pickRows(rows).fresh.flatMap((row) => (row.term ? [row.term] : []))).toEqual(["Tableau", "Excel", "Looker"]);
   });
 
   it("is what lifting the cap is worth for a missing must-have that holds the match at 69, and nothing alone for what stands behind it", () => {

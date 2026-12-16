@@ -77,8 +77,11 @@ Failure modes the spec implies that no single task's main tests exercise, each p
   has no question of its own, so a "Yes" never claims a tool the person did not tick and nothing is asked twice
   (Task 12, after the first trial: until then the line kept a row of its own beside theirs). This narrows the spec's
   grouping (6.7), which made one row of them all.
-- **A keyword that is the job's own title is never asked about** (Task 12). Jobs read before this change keep the
-  title among their keywords (design 6.6), and the title is matched through the CV's title (Cosmin's pick E).
+- **A keyword that is the job's own title is never asked about** (Task 12): the whole title, or, for a keyword of two
+  words or more, the role's name the title starts with, up to its first bracket, comma, bar or spaced dash ("Data
+  Engineer" in "Data Engineer (m/f/d) - Cluj"). Jobs read before this change keep the title among their keywords
+  (design 6.6), and the title is matched through the CV's title (Cosmin's pick E). One word before such a mark stays
+  a keyword: it can as well be a tool or a field ("Python (Django) Developer", "Sales - Account Executive").
 - **A keyword that is a language's name** ("English") is never a use row: it joins that language's level row, gives a
   level row of its own when the CV lacks the language, and gives no row when the CV lists it.
 - **A use row with a keyword has that keyword's term as its `skill`** (set by code); only a row without a keyword gets
@@ -937,13 +940,14 @@ Why (the first trial, 16 Dec): such a line got three rows, its own and one for e
 escalations or coached colleagues?" beside "Have you handled escalations?" and "Have you done coaching?"). The
 line's own question repeats the two others, asks two things at once, and a kept answer about one of them filled the
 whole line in. Most lines of an ad name two things: 14 of the 26 lines in the six trial pairs. On Cosmin's job of
-7 Dec, read before Task 2, the title is the first keyword, and a row asked "Have you worked as a Lifecycle
-Operations Lead?".
+7 Dec, read before Task 2, the first keyword is the role's name its title starts with (the title goes on with a
+bracket and a region), and a row asked "Have you worked as a Lifecycle Operations Lead?".
 
 Scope:
-- files: `apps/api/src/tailor/question-rows.ts`, `apps/api/test/question-rows.test.ts`
+- files: `apps/api/src/tailor/question-rows.ts`, `apps/api/test/question-rows.test.ts`,
+  `apps/api/test/questions-trial.test.ts` (its stand-in runs name the support pair's rows, which change)
 - deps: Task 5
-- size: ~25 lines plus tests
+- size: ~35 lines plus tests
 
 Rules:
 - A tick-the-roles line (category `skill`, `experience` or `other`) in which two or more of the job's keywords
@@ -952,11 +956,13 @@ Rules:
   is among the row's `gaps`, with the row's other lines in the ad's order, before the keyword. The line then has no
   row of its own.
 - The line keeps its own row, as before, when no such row exists: every keyword in it is fully shown, was asked
-  before, is a language's name, is the job's title, or joined a certificate's row.
+  before, is a language's name, or joined a certificate's row.
 - A row still has at most one keyword and can now stand for several lines. `requirement` is its first line in the
   ad's order; `must`, `points` (`raisedBy` on its `gaps`) and `place` (of `gaps[0]`) follow from its `gaps` as before.
-- A keyword that is the job's own title (`foldTerm` of both equal: letter case, accents and spacing aside) gets no
-  row and joins none. It still counts among the keywords standing in a line.
+- A keyword that is the job's own title gets no row and joins none. It is the title when `foldTerm` of both is
+  equal (letter case, accents and spacing aside), or when it has two words or more and equals, the same way, what
+  the title starts with up to its first bracket (`(` or `[`), comma, bar or dash with spaces around it. For the
+  rows it is as if the job did not list it: it also counts in no line.
 - Unchanged: the one keyword of a line joins that line's row (the first such line); a certificate's line and its
   keywords; level rows; what is known before the wording; `pickRows`; `refreshKnown`.
 
@@ -972,7 +978,13 @@ Acceptance tests (`question-rows.test.ts`):
 - A row that stands for a line is worth more than its keyword alone, and at least what the line alone is worth.
 - A row known from a kept answer about its keyword still stands for the line: the line has no row.
 - A keyword equal to the job's title, letter case aside, has no row; the line that names it alone keeps its own row,
-  without a term; with another keyword in that line, the other keyword's row stands for the line.
+  without a term; with one other keyword in that line, that keyword joins the line's row as its one keyword.
+- "Support Team Lead" has no row under the title "Support Team Lead (maternity cover) - Cluj", nor "product
+  analyst" under "Product Analyst" followed by a square bracket, a comma, a bar, or a spaced hyphen or dash.
+- A keyword keeps its row when one word stands before the mark ("Python" under "Python (Django) Developer", "Sales"
+  under "Sales - Account Executive"), when it is not what the title starts with ("Data Engineer" under "Senior Data
+  Engineer (m/f/d)"), and when an unspaced hyphen follows it ("Machine Learning" under "Machine Learning-Ops
+  Engineer").
 
 Out of scope: the wording (Task 13); the score; the job's stored keyword list (old jobs keep theirs, design 6.6).
 
