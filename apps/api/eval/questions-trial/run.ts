@@ -124,7 +124,7 @@ export function steady(runs: readonly (readonly Row[] | null)[]): Share {
 
 export type PairResult = {
   id: string;
-  /** The language the questions are asked in: the CV's. */
+  /** The language the questions are asked in: the one the person uses the app in when the trial names it, else the CV's. */
   language: Locale;
   /** The requirements code gives a row, in the ad's order: each has to come back in every run of the new wording. */
   expected: string[];
@@ -140,6 +140,17 @@ export type TrialResult = {
   known: Record<string, Known>;
 };
 
+const LANGUAGES = z.enum(["ro", "en", "fr", "de", "es", "it"]);
+/**
+ * The pairs asked in another language than their CV's, by id. The app writes the questions in the language the person
+ * uses it in: `language` names that one for the local pair (`real`, the last of the pairs). Without a local pair or
+ * a language every pair is asked in its CV's language, as the app does for a client that names none.
+ */
+export function askedIn(pairs: readonly { id: string }[], real: string | undefined, language: string | undefined): Record<string, Locale> {
+  const last = pairs.at(-1);
+  return real && language && last ? { [last.id]: LANGUAGES.parse(language.trim().toLowerCase()) } : {};
+}
+
 const rowOf = (question: Question): Row => ({
   gaps: question.gaps ?? (question.gap ? [question.gap] : []), text: question.text, skill: question.skill ?? "", kind: question.kind as Row["kind"], asked: !question.known,
   ...(question.known && question.from === "bank" && question.bankKey ? { knownBy: question.bankKey } : {}),
@@ -150,8 +161,11 @@ const rowOf = (question: Question): Row => ({
  * Then `runs` times: the new rows (`buildRows`, on a store of its own that holds only the pair's kept answers, each a
  * "No", which fills a row in whatever the CV's roles are), today's questions (`askToday`), and the grader on the
  * tick-the-roles questions of each that a person is asked. `model` gets the list each part's calls are logged in.
+ * `languages`: the pairs asked in another language than their CV's (`askedIn`).
  */
-export async function runTrial(trial: Pick<Trial, "pairs">, known: Record<string, Known>, model: (calls: AiCallLog[]) => ModelDeps, runs = 5): Promise<TrialResult> {
+export async function runTrial(
+  trial: Pick<Trial, "pairs">, known: Record<string, Known>, model: (calls: AiCallLog[]) => ModelDeps, runs = 5, languages: Readonly<Record<string, Locale>> = {},
+): Promise<TrialResult> {
   const calls: TrialResult["calls"] = { score: [], fresh: [], today: [], grader: [] };
   const deps = { score: model(calls.score), fresh: model(calls.fresh), today: model(calls.today), grader: model(calls.grader) };
   const failed: string[] = [];
@@ -165,7 +179,7 @@ export async function runTrial(trial: Pick<Trial, "pairs">, known: Record<string
   };
   const pairs: PairResult[] = [];
   for (const { id, cv, job } of trial.pairs) {
-    const pair: PairResult = { id, language: cv.locale, expected: [], runs: [] };
+    const pair: PairResult = { id, language: languages[id] ?? cv.locale, expected: [], runs: [] };
     pairs.push(pair);
     const { same, related } = known[id] ?? NONE;
     const kept = [...same.map(({ name }) => name), ...related].map((name): BankSave => ({ key: skillKey(name), kind: "use", name, answer: "no", roleIds: [], jobId: null }));

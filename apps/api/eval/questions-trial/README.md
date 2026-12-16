@@ -5,7 +5,8 @@ Checks the wording of the new question rows against today's questions, on the ba
 rows there are and their order is code, tested by unit tests; the trial only reads what the wording call may change.
 
 - **Pairs:** the six of `eval/tailor/fixtures.json` with the keywords of `eval/score-trial/pairs.json`, plus one local
-  pair when `EVAL_REAL` names it. The questions are asked in the CV's language.
+  pair when `EVAL_REAL` names it. The six are asked in their CV's language. The app writes the questions in the
+  language the person uses it in, so the local pair is asked in that one when `EVAL_REAL_LANGUAGE` names it.
 - **Per pair:** one score (the new match score, on the recruiter view), so both wordings get the same labels. Then 5
   runs of the new rows (`buildRows`) and 5 of today's questions (`control.ts`: the live prompt, message, reply shape
   and keep rules, frozen at `abf8400a`), in turn, in the same hour, with nothing kept between runs.
@@ -40,6 +41,7 @@ wording calls and up to 70 grader calls; a failed call is tried once more. Run o
 $env:EVAL_PROVIDER = "anthropic"
 $env:EVAL_DEV_VARS = "<a checkout's apps/api/.dev.vars>"
 $env:EVAL_REAL = "<a local JSON file: { id, cv, job }>"
+$env:EVAL_REAL_LANGUAGE = "<the language that person uses the app in, when it is not the CV's: ro, en, ...>"
 npm run eval:questions
 ```
 

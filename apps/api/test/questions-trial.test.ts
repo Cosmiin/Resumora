@@ -22,7 +22,7 @@ import { rowsSystemPrompt } from "../src/tailor/question-prompts.ts";
 import { askToday, todayGapPrompt } from "../eval/questions-trial/control.ts";
 import { gradeQuestions, graderSystemPrompt } from "../eval/questions-trial/grader.ts";
 import {
-  loadKnown, lost, picks, problems, report, runTrial, shaped, shares, steady, within, type PairResult, type Row, type TrialResult,
+  askedIn, loadKnown, lost, picks, problems, report, runTrial, shaped, shares, steady, within, type PairResult, type Row, type TrialResult,
 } from "../eval/questions-trial/run.ts";
 import { loadTrial } from "../eval/score-trial/run.ts";
 
@@ -377,6 +377,23 @@ describe("the questions trial (plan Task 11)", () => {
     expect(result.pairs[1]!.runs[0]!.fresh![0]!.gaps).toEqual(["r2", "k:user behavior"]);
     // The stand-in words every row in English: none starts as a Romanian question has to.
     expect(shares(result.pairs[0]!.runs[0]!.fresh!, "ro").shape).toEqual({ pass: 0, total: 3 });
+  });
+
+  it("asks the local pair in the language its person uses the app in, when one is named", async () => {
+    // The app writes the questions in the app's language, which need not be the CV's.
+    const pairs = [{ id: "one" }, { id: "local" }];
+    expect(askedIn(pairs, "local.json", " RO ")).toEqual({ local: "ro" });
+    expect(askedIn(pairs, "local.json", undefined)).toEqual({});
+    // Without a local pair the last pair is one of the six: each is asked in its CV's language.
+    expect(askedIn(pairs, undefined, "ro")).toEqual({});
+    expect(askedIn([], "local.json", "ro")).toEqual({});
+    expect(() => askedIn(pairs, "local.json", "romanian")).toThrow();
+    const languages: string[] = [];
+    const result = await runTrial({ pairs: support() }, {}, standIn([], undefined, languages), 1, { [SUPPORT]: "ro" });
+    expect(result.pairs[0]!.language).toBe("ro");
+    // Both wordings are asked in it and held to its start, which the stand-in's English questions do not have.
+    expect(languages).toEqual(["ro", "ro"]);
+    expect(report(result)).toContain(`| ${SUPPORT} | ro | 0/7 (0%) | 0/8 (0%) | 7/7 (100%) | 8/8 (100%) |`);
   });
 
   it("reads a row the CV's enrichment already answers as known, but not as one of the kept answers", async () => {
