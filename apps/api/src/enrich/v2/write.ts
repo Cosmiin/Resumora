@@ -134,7 +134,7 @@ export async function writeRole(deps: AnalyzeDeps, input: z.infer<typeof WriteRo
     if (!c.structure) notes.push("you changed the lines' ids or their number");
     if (c.changedUntouched.length) notes.push(`you changed lines that have no answers and no form problem, copy them exactly: ${c.changedUntouched.join(", ")}`);
     if (Object.keys(c.lost).length) notes.push(`you lost these, keep every one: ${JSON.stringify(c.lost)}`);
-    if (c.tooLong.length) notes.push(`these lines are over 500 characters, condense them under 500 and put the added result at the end: ${c.tooLong.join(", ")}`);
+    if (c.tooLong.length) notes.push(`these lines are over 500 characters, condense them under 500, keeping every fact and answer: ${c.tooLong.join(", ")}`);
     const again = await write(`${user5}\n\nYour previous answer had problems: ${notes.join("; ")}. Write it again.`).catch(() => null);
     if (again) {
       w = again;

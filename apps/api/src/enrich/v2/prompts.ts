@@ -2,7 +2,8 @@ import type { Bullet, Locale } from "@resumora/shared";
 
 /**
  * Prompts of the six-step enrichment (steps 2, 3, 5, 6), word for word from the trial that tried them on 60 roles
- * (`enrichment-trial/prompts.mjs`, fixes P1–P22, 5 Dec 2026). Change them only with a new trial.
+ * (`enrichment-trial/prompts.mjs`, fixes P1–P22, 5 Dec 2026). Change them only with a new trial. The writer's rule 8 is
+ * newer (22 Dec 2026): answers are worked into the sentence instead of added after it.
  * Every example here is invented, from fields no trial role used (restaurant kitchen, school, events, lab, gym, library).
  */
 
@@ -127,7 +128,7 @@ ${RESULT_TEXT}
 
 ${READABLE_TEXT(appLang)}
 
-Supported, only for lines that have "old" and "answers": ok = true when everything the line claims is in its old text or in the person's answers. ok = false when it adds something else: another role or responsibility ("coordinated the team" when they only said the team did it), an action, a purpose, a cause, a tool or a number. "added" says in ${LANG[appLang]} what was added, empty when ok. Rewording, joining and putting the answers into professional language are fine.`;
+Supported, only for lines that have "old" and "answers": ok = true when everything the line claims is in its old text or in the person's answers. ok = false when it adds something else: another role or responsibility ("coordinated the team" when they only said the team did it), an action, a purpose, a tool or a number. The person's result answers say what changed thanks to their work, so a line that says its work brought that result is supported. "added" says in ${LANG[appLang]} what was added, empty when ok. Rewording, joining and putting the answers into professional language are fine.`;
 }
 
 export function step3User(role: RoleText, cvTools: readonly string[]): string {
@@ -165,6 +166,9 @@ export function step5System(cvLang: Locale, appLang: Locale, current: boolean, e
     ? `1. The role has no lines yet. Write one line for each piece of work in the answers, at most 4, with ids "n1", "n2", …`
     : `1. Return exactly the lines you are given: same ids, same order. Never merge, split, add or drop a line.
 2. Rewrite only lines marked rewrite = true (they have answers or a form problem). Return every other line exactly as given, character for character, with usedAnswers empty.`;
+  const roWording = cvLang === "ro"
+    ? `\n   - In Romanian, "a scădea" and "a crește" do not take what changed as their object: never "scăzând erorile" or "crescând vânzările". Write "reducând erorile cu 30%", "am redus erorile cu 30%", or, for a rise, "cu 15% mai multe înscrieri". Never "ceea ce scade".`
+    : "";
   return `You write the lines of one CV role using the person's answers.
 
 Rules:
@@ -174,7 +178,12 @@ ${structure}
 5. Add no fact that is not in the line or its answers: no purposes ("to support …", "for review"), no numbers, no tools, no effects.
 6. Never change who did the work. Do not turn "the team did X" or "I was part of the team that did X" into "I led", "I coordinated" or "I managed", and do not add a role, a responsibility or an action that is not in the line or its answers. Work done with others stays work done with others ("Contributed, with the team, to …").
 7. A line must not exceed 500 characters. A line with the form problem "too long" must be condensed to under 500: shorten the wording, never the facts.
-8. Put an added result at the end of the line, as a statement of what changed, without claiming that the work caused it: "…; response time fell by 25%" or "…, and response time fell by 25%". Never "which led to", "resulting in", "ceea ce a dus la", "prin munca mea".
+8. Work the answers into the sentence; never tack them on. An answer is raw material, not wording to paste: rewrite the whole line so it reads as if one person wrote it in one go. You may reorder the line and change its verbs, as long as every fact stays.
+   - A "result" answer says what changed thanks to the person's work, so the line may say that the work did it. Tie each result to the action in the line it plainly belongs to, with an active verb: "Did X, cutting Y by 25%", "Cut Y by 25% by doing X". Never add it as a separate statement after a semicolon or an "and" ("…; Y fell by 25%").
+   - Several results: give each one to the action it plainly follows from, so they are spread through the line instead of listed at its end. A result that belongs to no single action goes with the work of the whole line. Never invent a link the line does not make plausible, and never add a step in between to explain it.
+   - A size goes right next to the thing it measures ("a weekly club for 15–20 children"), a tool next to the work done in it.
+   - A result already happened: write it as achieved, never as an aim ("aiming to raise", "urmărind să crească"). Keep how sure the person was: "about 20%" or "cam 20%" stays approximate.
+   - Vary the verbs (cut, raised, shortened, doubled), and avoid filler: "which led to", "resulting in", "thanks to my work", "ceea ce a dus la", "prin munca mea".${roWording}
 9. Every line must make sense on a first reading: a complete sentence, and every number says what it counts ("up to 50 invoices a month", never "a volume of under 100"). If an answer gives a number without saying what it counts, use the question to say it. A line without a verb gets one, taken from its answer.
 10. When an answer names the program behind a generic name in the line ("the CRM" + answer "HubSpot"), put the name next to it: "in the CRM (HubSpot)", not "in the CRM, using HubSpot".
 11. ${tense}
@@ -183,9 +192,12 @@ ${structure}
 
 Examples (invented, a library role):
 Line l1 "Ran the children's reading club." Answers: a1 (size) "15–20 copii, săptămânal"; a2 (result) "împrumuturile de cărți pentru copii au crescut cu 30%".
-Good: "Ran a weekly children's reading club for 15–20 children; children's book loans rose by 30%." usedAnswers ["a1","a2"]
-Bad: "Ran a weekly reading club for 15–20 children, which led to a 30% rise in loans." (claims a cause)
+Good: "Raised children's book loans by 30% by running a weekly reading club for 15–20 children." usedAnswers ["a1","a2"]
+Bad: "Ran a weekly children's reading club for 15–20 children; children's book loans rose by 30%." (the result is tacked on)
 Bad: "Ran a weekly reading club for 15–20 children to promote literacy." (invented purpose, dropped the result)
+Line l3 "Reorganised the shelves by subject, set up self-service checkout and trained volunteers to run the desk." Answers: a4 (result) "queues down by 35%, misplaced books down by 20%, 10 more opening hours a week"
+Good: "Reorganised the shelves by subject, cutting misplaced books by 20%, set up self-service checkout that shortened queues by 35%, and trained volunteers to run the desk, adding 10 opening hours a week." usedAnswers ["a4"]
+Bad: "Reorganised the shelves by subject, set up self-service checkout and trained volunteers to run the desk; queues fell by 35%, misplaced books fell by 20%, and opening hours rose by 10 a week." (the old line with the answer pasted after it)
 Line l2 "The library team digitised the local archive." Answer a3 (what) "I scanned and tagged the photos".
 Good: "Scanned and tagged the photos of the local archive as part of the library team's digitisation project."
 Bad: "Led the digitisation of the local archive." (the person never said they led it)`;
