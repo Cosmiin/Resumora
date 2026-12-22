@@ -120,10 +120,26 @@ export function languageName(english: string, locale: Locale): string | null {
   return LANGUAGES.find((language) => language.name === english)?.shown[NAME_LOCALES.indexOf(locale)] ?? null;
 }
 
-/** The language (its English name) when the whole text is one language's name, whatever its case and accents; else null. */
-export function languageOf(text: string): string | null {
-  const folded = foldTerm(text);
-  return LANGUAGES.find((language) => language.names.includes(folded))?.name ?? null;
+const NAMES = new Set(LANGUAGES.flatMap(({ names }) => names));
+/** What may stand beside a language's name in a text about the language alone, folded: a level, or one of these words. */
+const BESIDE_NAME = new Set([
+  ...LEVEL_WORDS.flatMap(([words]) => words.flatMap((word) => word.split(/[\s-]/))),
+  // The words for language and level.
+  ..."language languages limba limbi limbii langue sprache idioma lengua lingua level nivel nivelul niveau livello".split(" "),
+  // How it is known and used.
+  ..."skills knowledge command proficiency fluency speaker spoken speaking written writing reading communication".split(" "),
+  ..."good very excellent strong business professional cunostinte vorbit vorbita scris scrisa citit comunicare bun buna foarte excelent excelenta".split(" "),
+  ..."and or in of at si sau de".split(" "),
+]);
+
+/**
+ * True when a text is about a language, or a few, and nothing else: every word of it is a language's name, a level, or
+ * a word for how a language is known or used ("German B2", "limba engleză", "written English", "English and French").
+ * "French cuisine" and "German tax law" are about something else.
+ */
+export function onlyLanguages(text: string): boolean {
+  const words = foldTerm(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.some((word) => NAMES.has(word)) && words.every((word) => NAMES.has(word) || BESIDE_NAME.has(word));
 }
 
 type Status = "met" | "partial" | "missing";

@@ -2,7 +2,7 @@
 // job, the CV and the person's kept answers, which rows there are, what each stands for, whether its answer is already
 // known, and which of them are asked. A model only writes their wording afterwards.
 import {
-  foldTerm, formsOf, hasTerm, labelWorth, languageGaps, languageOf, raisedBy,
+  foldTerm, formsOf, hasTerm, labelWorth, languageGaps, languagesIn, onlyLanguages, raisedBy,
   type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
 } from "@resumora/shared";
 import { languageKey, skillKey, type BankRow } from "./answer-bank.ts";
@@ -115,8 +115,9 @@ function isTitle(term: string, title: string): boolean {
  * A requirement counts only while the score reads the job's lines as they are (`readsJob`), a keyword only while the
  * job still has it. A tool, skill, experience or other requirement and a keyword get a tick-the-roles row; a
  * certificate a yes-or-no row; a language requirement one level row per language it still asks for (`languageGaps`),
- * and all the lines and keywords of one language share its row; a keyword that is a language's name is never a
- * tick-the-roles row (no row at all when the CV lists the language); education gets none.
+ * and all the lines and keywords of one language share its row; education gets none. A keyword about a language alone
+ * ("German B2", "written English"), or one that names a language and stands in a language requirement's line, is read
+ * as such a requirement is: never a tick-the-roles row, and no row at all when the CV shows the language at that level.
  *
  * A keyword's row joins a requirement's tick-the-roles or yes-or-no row when it is the one keyword of the job (shown
  * on the CV or not) standing in that line, under its term or one of its forms: the first such line. Then the two say
@@ -125,7 +126,7 @@ function isTitle(term: string, title: string): boolean {
  * job's keywords is asked through them: every tick-the-roles row with one of those keywords stands for the line too,
  * and the line has no row of its own. So nothing is asked twice, and a "Yes" is about one tool, never about the line's
  * others. The line keeps its own row only when no such row exists (each keyword in it is fully shown, was asked
- * before, is a language's name or the job's title, or joined a certificate's row).
+ * before, is about a language, is the job's title, or joined a certificate's row).
  *
  * A keyword that is the job's own title (`isTitle`) is left out here as if the job did not list it: no row, and it
  * counts in no line. A title is matched through the CV's title, not asked about. Jobs read before the keyword list
@@ -175,10 +176,11 @@ export function rowCandidates(input: {
     const term = label.kind === "keyword" ? terms.get(termKey(label.ref.slice(2))) : undefined;
     return term ? [{ ref: label.ref, term }] : [];
   }).sort((a, b) => order.indexOf(termKey(a.term)) - order.indexOf(termKey(b.term)));
+  const aboutLanguage = (term: string) => onlyLanguages(term)
+    || (languagesIn(term).length > 0 && job.requirements.some((line) => line.category === "language" && stands(line.text, term)));
   for (const keyword of keywords) {
-    const language = languageOf(keyword.term);
-    if (language) {
-      if (languageGaps(keyword.term, cv.languages).length > 0) levelRow(language).keywords.push(keyword);
+    if (aboutLanguage(keyword.term)) {
+      for (const language of languageGaps(keyword.term, cv.languages)) levelRow(language).keywords.push(keyword);
       continue;
     }
     // The first line, in the ad's order, that names this keyword and no other: the two say the same thing.

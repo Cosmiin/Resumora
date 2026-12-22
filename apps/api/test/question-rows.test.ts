@@ -86,6 +86,40 @@ describe("the kind of row a label gets", () => {
     expect(rowsOf(jobWith([], ["Engleză"])).map(shape)).toEqual([{ kind: "level", gaps: ["k:Engleză"], term: "Engleză", language: "English" }]);
   });
 
+  it("have one row with a keyword that is the language with its level, or with how it is used", () => {
+    const level = { kind: "level", gaps: ["r0", "k:German B2"], term: "German B2", language: "German" };
+    const job = jobWith([line("German B2 or higher", "must", "language")], ["German B2"]);
+    expect(rowsOf(job).map(shape)).toEqual([level]);
+    // On the CV at a lower level it is still asked; at that level or above it is not, though the CV writes the name and the level apart.
+    expect(rowsOf(job, { cv: cvWith({ languages: [speaks("German", "A2")] }) }).map(shape)).toEqual([level]);
+    expect(rowsOf(job, { states: { r0: "met" }, cv: cvWith({ languages: [speaks("German", "C1")] }) })).toEqual([]);
+    expect(rowsOf(jobWith([line("Clear written English", "nice", "language")], ["written English"])).map(shape))
+      .toEqual([{ kind: "level", gaps: ["r0", "k:written English"], term: "written English", language: "English" }]);
+    expect(rowsOf(jobWith([line("Stakeholder workshops")], ["limba engleză"]), { states: { r0: "met" } }).map(shape))
+      .toEqual([{ kind: "level", gaps: ["k:limba engleză"], term: "limba engleză", language: "English" }]);
+  });
+
+  it("have one row with a keyword that names the language and stands in its line, whatever words it uses", () => {
+    const job = jobWith([line("Anglais courant exigé", "must", "language")], ["anglais courant"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "level", gaps: ["r0", "k:anglais courant"], term: "anglais courant", language: "English" }]);
+    // The line already met: nothing to ask about the keyword either.
+    expect(rowsOf(job, { states: { r0: "met" }, cv: cvWith({ languages: [speaks("Engleză", "C1")] }) })).toEqual([]);
+  });
+
+  it("have no part in a keyword about something else that names one: it is asked as any other", () => {
+    const job = jobWith([line("Fluent German", "must", "language"), line("Advice on German tax law")], ["German tax law"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "level", gaps: ["r0"], language: "German" }, { kind: "skill", gaps: ["r1", "k:German tax law"], term: "German tax law" }]);
+  });
+
+  it("each get their row from a keyword that names two of them", () => {
+    expect(rowsOf(jobWith([], ["English and French"]), { cv: cvWith({ languages: [speaks("English", "C1")] }) }).map(shape))
+      .toEqual([{ kind: "level", gaps: ["k:English and French"], term: "English and French", language: "French" }]);
+    expect(rowsOf(jobWith([], ["English and French"])).map(shape)).toEqual([
+      { kind: "level", gaps: ["k:English and French"], term: "English and French", language: "English" },
+      { kind: "level", gaps: ["k:English and French"], term: "English and French", language: "French" },
+    ]);
+  });
+
   it("lists a row's requirements in the ad's order, then its keyword, whatever the order of the labels given", () => {
     const job = jobWith([line("Fluent English", "must", "language"), line("Process mapping"), line("English for client calls", "nice", "language")],
       ["English", "Kanban", "Engleză"]);

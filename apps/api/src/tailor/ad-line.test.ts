@@ -40,6 +40,23 @@ describe("the ad's own words behind a question", () => {
     expect(adLine(ad, "Employee Relations")).toContain("you will support the Employee Relations and Transitions team");
   });
 
+  it("leaves out the mark a list puts before its line", () => {
+    const line = "2+ years with Airtable, in any kind of team";
+    for (const mark of ["- ", "– ", "— ", "• ", "•", "· ", "* ", "+ ", "> ", "» ", "\t- ", "▪ ", "●\u200B ", "→ ", "➤ ", "✓ ", "✅ ", "✔️ ", "👉 ", "👩‍💻 ", "🇩🇪 ", "\uF0B7 ", "- • ", "-- "]) {
+      expect(adLine(`What you bring\n${mark}${line}\nWhat we offer`, "Airtable"), JSON.stringify(mark)).toBe(line);
+    }
+    // Without a space after it, a dash before a word is still a list's; a second sentence can start with one too.
+    expect(adLine("-Hands-on with Airtable", "Airtable")).toBe("Hands-on with Airtable");
+    expect(adLine("• You plan the work. • You build in Airtable.", "Airtable")).toBe("You build in Airtable.");
+  });
+
+  it("keeps a sign that belongs to the line, and a dash inside it", () => {
+    for (const line of [".NET and Airtable experience", "“Lean” boards in Airtable", "«Lean» boards in Airtable", "(Nice to have) Airtable", "$100k budgets kept in Airtable",
+      "+40 clients served from Airtable", "#1 in Airtable templates", "-5% error rate in Airtable reports", "**Must have** Airtable", "Hands-on work - boards, forms - in Airtable"]) {
+      expect(adLine(`Intro\n${line}\nOutro`, "Airtable"), line).toBe(line);
+    }
+  });
+
   it("quotes nothing when the ad has no sentence with all of the words", () => {
     expect(adLine(ad, "Kubernetes")).toBeNull();
     expect(adLine(ad, "knowledge of budgets")).toBeNull();

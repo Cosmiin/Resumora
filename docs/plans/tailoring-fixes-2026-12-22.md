@@ -110,8 +110,8 @@ moment.
 ## Task 3: A language with its level is one question, and the ad's line has no list mark
 
 - files: `packages/shared/src/languages.ts`, `packages/shared/src/languages.test.ts`,
-  `apps/api/src/tailor/question-rows.ts`, `apps/api/test/question-rows.test.ts`, `apps/api/src/tailor/ad-line.ts`
-- new_files: `apps/api/test/ad-line.test.ts`
+  `apps/api/src/tailor/question-rows.ts`, `apps/api/test/question-rows.test.ts`, `apps/api/src/tailor/ad-line.ts`,
+  `apps/api/src/tailor/ad-line.test.ts`
 - deps: Task 1 (same function) · size: S (about 35 lines of code) · tests: `npm test`, `npm run typecheck`
 
 **Goal:** "German B2", "limba engleză" or "written English" among the keywords joins the language's level row (or asks
@@ -124,8 +124,8 @@ nothing when the CV shows the language at that level). A quoted line starts with
 - `question-rows.ts`: a keyword is about a language when `onlyLanguages` says so, or when it names a language and stands
   whole in one of the job's language lines. It is then read as such a line is: `languageGaps` gives the level rows it
   joins, none when the CV shows it.
-- `ad-line.ts`: each sentence of the ad loses the list marks it starts with (dashes, bullets, asterisks, arrows, check
-  marks, emoji).
+- `ad-line.ts`: each sentence of the ad loses the list marks it starts with: bullets, arrows, check marks, emoji and
+  other symbols; a dash, an asterisk, a plus or a > with a space after it; a dash right before a word.
 
 **Acceptance tests:**
 - `onlyLanguages`: true for "Engleză", "German B2", "English (C1)", "fluent English", "limba engleză B2", "written
