@@ -618,7 +618,7 @@ describe("questions for every role at once", () => {
 
 /** One row of the wording call's reply, and one row as the model is sent it. */
 type Worded = {
-  row: string; text: string | null; skill: string | null; group: "technical" | "professional" | null; roleIds: string[]; hint: string | null;
+  row: string; what: "product" | "work" | "certificate" | null; text: string | null; skill: string | null; group: "technical" | "professional" | null; roleIds: string[]; hint: string | null;
   answeredBy: string | null; name: string | null;
 };
 type SentRow = { row: string; kind: "use" | "certificate"; requirement?: string; term?: string };
@@ -630,7 +630,7 @@ type Sent = {
 const sentTo = (at = -1) => JSON.parse((model.requests.at(at)!.messages as { content: string }[])[1]!.content) as Sent;
 /** A row as the stand-in model words it unless a test says otherwise: a question about its term, or about its line. */
 const worded = (row: SentRow, over: Partial<Worded> = {}): Worded => ({
-  row: row.row, text: row.kind === "use" ? `Did you use ${row.term ?? row.requirement}?` : null,
+  row: row.row, what: row.kind === "use" ? "product" : null, text: row.kind === "use" ? `Did you use ${row.term ?? row.requirement}?` : null,
   skill: row.kind === "use" && !row.term ? row.requirement ?? null : null, group: null, roleIds: [], hint: null, answeredBy: null, name: null, ...over,
 });
 /** From here on the stand-in model words every row it is sent. `change` alters a row's reply, or leaves the row out (null). */
@@ -798,6 +798,26 @@ describe("the gap questions prompt", () => {
     expect(rowsSystemPrompt).toContain("at most 12 words");
     expect(rowsSystemPrompt).toContain('no number of years, no level, no size, no employer, no "in this role", also when the line states one');
     expect(rowsSystemPrompt).toContain("name it exactly as written there");
+  });
+
+  it("says what the thing is before its question, and takes the verb from that: only a product is used", async () => {
+    const { rowsSystemPrompt } = await import("../src/tailor/question-prompts.ts");
+    expect(rowsSystemPrompt.indexOf("1. what:")).toBeGreaterThan(0);
+    expect(rowsSystemPrompt.indexOf("2. text:")).toBeGreaterThan(rowsSystemPrompt.indexOf("1. what:"));
+    for (const kind of ["product", "work", "certificate"]) expect(rowsSystemPrompt).toContain(`"${kind}": `);
+    expect(rowsSystemPrompt).toContain("Only a product is used");
+    expect(rowsSystemPrompt).toContain('never "use"');
+    // A tool people also take exams in stays a tool: only the certificate's own name is one.
+    expect(rowsSystemPrompt).toContain("A tool is a product also when there are certificates in it.");
+  });
+
+  it("asks a row without a keyword in everyday words and wholly in the question's language, never around the skill's name", async () => {
+    const { rowsSystemPrompt } = await import("../src/tailor/question-prompts.ts");
+    expect(rowsSystemPrompt).toContain('"Have you proofread texts?", not "Have you done proofreading?"');
+    expect(rowsSystemPrompt).toContain("also when the job's line is not");
+    expect(rowsSystemPrompt).toContain('"Ai corectat texte?", never "Ai făcut proofreading?"');
+    // No example keeps an English noun in a Romanian question: a line's row copied that (the wording trial, 22 Dec 2026).
+    expect(rowsSystemPrompt.match(/"Ai [^"]*"/gu)).toEqual(['"Ai folosit Trello?"', '"Ai corectat texte?"', '"Ai făcut proofreading?"']);
   });
 
   it("asks about one thing: a keyword's row about the keyword alone, a line's row about one of the things the line lists", async () => {
@@ -1096,6 +1116,58 @@ describe("the rows asked before tailoring: chosen and ordered by code, worded by
       expect.objectContaining({ kind: "holds", gap: "r3", text: "cfa", skill: "cfa", bankKey: "cert:cfa", known: true, from: "bank", prefill: { value: "No" } }),
     ]);
     expect(asked[0]).not.toHaveProperty("known");
+  });
+
+  it("asks about each certificate of a line once, yes or no, once the model says the keywords are certificates", async () => {
+    await repo().saveBankRows([kept("cert:pmp", "PMP certification", { kind: "holds" })]);
+    wording((row) => (row.kind === "certificate" ? { name: "PMP" } : row.term === "Trello" ? {} : { what: "certificate", text: `Have you earned ${row.term}?` }));
+    const either = [line("PMP or CAPM certification", "must", "certification")];
+    const { runId } = await open({ requirements: either, keywords: ["PMP", "CAPM", "Trello"] });
+    const asked = await gapRows(runId);
+    expect(asked).toEqual([
+      expect.objectContaining({ kind: "holds", gap: "r0", gaps: ["r0", "k:CAPM"], text: "CAPM", skill: "CAPM", bankKey: "cert:capm", options: [],
+        reason: "PMP or CAPM certification", need: "must" }),
+      expect.objectContaining({ kind: "skill", gap: "k:Trello", text: "Did you use Trello?" }),
+      // Each has an answer of its own: this one was given for another job.
+      expect.objectContaining({ kind: "holds", gap: "r0", gaps: ["r0", "k:PMP"], text: "PMP", bankKey: "cert:pmp", known: true, from: "bank", prefill: { value: "Yes" } }),
+    ]);
+    expect(asked[0]).not.toHaveProperty("known");
+    // What a keyword is, the model tells from the line that asks for it: alone, "PRINCE2" was once taken for the method (22 Dec 2026).
+    expect(sentTo().rows.map(({ row: _, ...sent }) => sent)).toEqual([
+      { kind: "certificate", requirement: "PMP or CAPM certification" }, { kind: "use", requirement: "PMP or CAPM certification", term: "PMP" },
+      { kind: "use", requirement: "PMP or CAPM certification", term: "CAPM" }, { kind: "use", term: "Trello" },
+    ]);
+
+    // Called tools, they are asked by ticking roles, and the line keeps its yes or no.
+    wording((row) => (row.kind === "certificate" ? { name: "CAPM" } : {}));
+    const tools = await open({ requirements: either, keywords: ["PMP", "CAPM"] });
+    expect((await gapRows(tools.runId)).map((question) => [question.kind, question.gaps, question.text])).toEqual([
+      ["holds", ["r0"], "CAPM"], ["skill", ["k:PMP"], "Did you use PMP?"], ["skill", ["k:CAPM"], "Did you use CAPM?"],
+    ]);
+    // Called a certificate where no line of the ad asks for one: it stays a question about roles, in the model's words.
+    wording((row) => ({ what: "certificate", text: `Have you earned ${row.term}?` }));
+    const unasked = await open({ requirements: [], keywords: ["PMP"] });
+    expect((await gapRows(unasked.runId)).map((question) => [question.kind, question.gaps, question.text])).toEqual([["skill", ["k:PMP"], "Have you earned PMP?"]]);
+  });
+
+  it("names a certificate's row that has a keyword by the model's word only when it holds the keyword, under any of its forms", async () => {
+    const names: Record<string, string> = { "PRINCE2 or CAPM certification": "PRINCE2", "CFA charter required": "CFA charter", "Certified Internal Auditor": "Certified Internal Auditor" };
+    wording((row) => ({ name: names[row.requirement ?? ""]! }));
+    const { runId } = await open({
+      requirements: Object.keys(names).map((text) => line(text, "nice", "certification")),
+      keywords: ["CAPM", "CFA", "CIA"], keywordForms: { CIA: ["Certified Internal Auditor"] },
+    });
+    expect((await gapRows(runId)).map((question) => [question.kind, question.gaps, question.text])).toEqual([
+      // A yes has to show the keyword the row stands for.
+      ["holds", ["r0", "k:CAPM"], "CAPM"], ["holds", ["r1", "k:CFA"], "CFA charter"], ["holds", ["r2", "k:CIA"], "Certified Internal Auditor"],
+    ]);
+  });
+
+  it("asks once about a certificate that two lines ask for under one name", async () => {
+    wording((row) => ({ name: row.requirement === "PMP certification" ? "PMP certification" : "PMP" }));
+    const { runId } = await open({ requirements: [line("PMP certification", "nice", "certification"), line("PMP, renewed every three years", "must", "certification")], keywords: [] });
+    const asked = await gapRows(runId);
+    expect(asked.map((question) => [question.kind, question.gaps, question.bankKey])).toEqual([["holds", ["r0", "r1"], "cert:pmp"]]);
   });
 
   it("asks a language by its level, with no model call: the six levels, its language, and its name in the app's language", async () => {

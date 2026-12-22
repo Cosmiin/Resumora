@@ -141,27 +141,46 @@ nothing when the CV shows the language at that level). A quoted line starts with
 ## Task 4: The question's verb fits the thing, and a certificate among several is asked once
 
 - files: `apps/api/src/tailor/question-prompts.ts`, `apps/api/src/tailor/questions.ts`,
-  `apps/api/src/prompts/registry.ts`, `apps/api/test/tailor-questions.test.ts`, `apps/api/test/questions-trial.test.ts`,
-  `apps/api/test/tailor-score-guard.test.ts`
-- deps: Tasks 1 and 3 · size: M (about 60 lines of code) · tests: `npm test`, `npm run typecheck`, then the trial
+  `apps/api/src/tailor/question-rows.ts`, `apps/api/src/tailor/answer-bank.ts`, `apps/api/src/prompts/registry.ts`,
+  `apps/api/test/question-rows.test.ts`, `apps/api/test/answer-bank.test.ts`, `apps/api/test/tailor-questions.test.ts`,
+  `apps/api/test/questions-trial.test.ts`, `apps/api/test/tailor-score-guard.test.ts`
+- deps: Tasks 1 and 3 · size: M (about 100 lines of code) · tests: `npm test`, `npm run typecheck`, then the trial
 
 **Goal:** "Have you done error handling?" instead of "Did you use error handling?", and one yes-or-no row for each
 certificate a line names.
 
 **Change:**
-- the reply of a "use" row starts with `what`: "product", "work" or "certificate", before `text`; the prompt ties the
+- The reply of a "use" row starts with `what`: "product", "work" or "certificate", before `text`; the prompt ties the
   verb to it. A certificate's row has `what: null`.
-- `buildRows`: a keyword's own row (no line of its own) that the reply calls a certificate, and that stands in a line
-  that asks for one, becomes a yes-or-no row named by the keyword. Yes-or-no rows about one certificate (the same name,
-  or one name inside the other) become one row with all their labels, its points worked out again (`raisedBy`).
+- `question-rows.ts`, `certificateRows` (after the wording call): a keyword's own row (no line of its own) that the
+  reply calls a certificate, and that a line asking for one names, becomes a yes-or-no row named by the keyword. As with
+  a tick-the-roles line that names several keywords, a certificate's line is asked through the yes-or-no rows whose
+  keyword it names: each stands for the line too, and the line has no row of its own then. A keyword that stands in the
+  line only inside a longer one ("ITIL" in "ITIL 4 Foundation") joins that one's row.
+- The rule of Task 1 is made exact: a keyword inside a longer one still counts in the line when it also stands there on
+  its own ("CSM or A-CSM certification").
+- A certificate's row that has a keyword goes by the reply's name only when that name holds the keyword (or one of its
+  forms), else by the keyword: a "Yes" then shows on the CV what the row stands for.
+- Lines without a keyword that the reply names alike are one row (`onePerCertificate`). `certificateKey` leaves out the
+  word for "certificate", so "PMP" and "PMP certification" are one kept answer. No answer is kept on the live site yet,
+  so no kept key changes.
 
 **Acceptance tests** (stand-in model):
-- "PMP or CAPM certification" + both keywords, both called certificates, the line's row named "PMP" → two yes-or-no rows:
-  `[r0, k:PMP]` and `[k:CAPM]`, and no tick-the-roles row;
-- the same line with keywords called products → they stay tick-the-roles rows, the line keeps its own row;
-- a keyword called a certificate that stands in no certificate's line → stays a tick-the-roles row with its text;
-- two lines about one certificate → one row with both labels, asked once, and known when the bank holds it;
+- "PMP or CAPM certification" + both keywords, both called certificates → two yes-or-no rows, `[r0, k:PMP]` and
+  `[r0, k:CAPM]`, no tick-the-roles row and no row for the line alone; each known on its own from the bank;
+- the same line with both keywords called products → they stay tick-the-roles rows, the line keeps its own row;
+- a keyword called a certificate that no certificate's line names, or that has a line of its own → stays a
+  tick-the-roles row with its text;
+- two lines about one certificate, with or without a keyword → one row with both labels, asked once;
+- "PMP certification" named by the reply after another certificate of the line → the row goes by its keyword;
 - the prompt's version is 4 and its examples name nothing from the trial pairs.
+
+**Added after the trial's first two runs (22 Dec), each with its test:**
+- A row without a keyword is asked in everyday words and wholly in the question's language. The first version's
+  Romanian examples kept an English noun ("Ai făcut supplier audits?"), and lines without a keyword copied that: "Ai
+  făcut negotiation?" where the live wording asks "Ai purtat negocieri?". No Romanian example keeps one now.
+- A keyword that a certificate's line names among others goes to the wording call together with that line
+  (`certificateLineOf`, used by `certificateRows` too). Alone, "PRINCE2" and "CSM" came back as work in one run of five.
 
 **Trial (real AI, paid; the calls and the cost are said first):** the live wording (v3, from the checkout of `d7b68fca`)
 against the new one in the same hour, five runs a side, on ads with many keywords. Which terms are not "used" is set by

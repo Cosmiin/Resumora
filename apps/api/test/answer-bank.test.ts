@@ -38,6 +38,10 @@ describe("the key an answer is kept under", () => {
     expect(languageKey("English")).toBe("lang:english");
     expect(certificateKey("PMP")).toBe("cert:pmp");
     expect(certificateKey("ISO 9001")).toBe(certificateKey("iso-9001"));
+    // The word for "certificate" is no part of the name, whichever language the ad is in.
+    for (const name of ["PMP certification", "PMP Certificate", "PMP certified", "Certificare PMP", "certificat PMP", "PMP-Zertifizierung"]) expect(certificateKey(name)).toBe("cert:pmp");
+    // A name that says nothing else keeps a key of its own.
+    expect(certificateKey("Certificate")).toBe("cert:certificate");
     expect(new Set([skillKey("English"), languageKey("English"), certificateKey("English")]).size).toBe(3);
   });
 

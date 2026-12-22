@@ -3,7 +3,7 @@
 import { z } from "zod";
 // The tailoring question: the package's plain `Question` is the enrichment's.
 import {
-  AnswerSchema, LEVELS, TailorLanguageSchema, TailorQuestionSchema as QuestionSchema,
+  AnswerSchema, foldTerm, LEVELS, TailorLanguageSchema, TailorQuestionSchema as QuestionSchema,
   type Answer, type Level, type Locale, type TailorQuestion as Question, type TailorRun,
 } from "@resumora/shared";
 import { sameSkill } from "../skill-name.ts";
@@ -78,8 +78,10 @@ export function readAnsweredRun(row: Stored<AnsweredRun>): AnsweredRun | null {
 export const skillKey = (name: string): string => sameSkill(name);
 /** The key a language's level is kept under, from the language's English name. */
 export const languageKey = (english: string): string => `lang:${sameSkill(english)}`;
-/** The key a certificate is kept under. */
-export const certificateKey = (name: string): string => `cert:${sameSkill(name)}`;
+/** The word an ad adds to a certificate's name ("PMP certification", "Certificare PMP", "PMP-Zertifikat"). */
+const CERTIFICATE_WORD = /(?<![\p{L}\p{N}])[cz]ertif\p{L}*/gu;
+/** The key a certificate is kept under: its name without that word, unless the name says nothing else. */
+export const certificateKey = (name: string): string => `cert:${sameSkill(foldTerm(name).replace(CERTIFICATE_WORD, " ")) || sameSkill(name)}`;
 
 /**
  * The key a row's answer is kept under: the row's own; for a tick-the-roles row stored before the bank, its skill's

@@ -2,7 +2,7 @@
 // job, the CV and the person's kept answers, which rows there are, what each stands for, whether its answer is already
 // known, and which of them are asked. A model only writes their wording afterwards.
 import {
-  foldTerm, formsOf, hasTerm, labelWorth, languageGaps, languagesIn, onlyLanguages, raisedBy,
+  foldTerm, formsOf, hasTerm, labelWorth, languageGaps, languagesIn, onlyLanguages, raisedBy, termAt,
   type CvContent, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
 } from "@resumora/shared";
 import { languageKey, skillKey, type BankRow } from "./answer-bank.ts";
@@ -18,7 +18,7 @@ export const MAX_NEW_ROWS = 20;
  */
 export type RowDraft = {
   kind: "skill" | "level" | "holds";
-  /** The labels the row stands for: its requirements in the ad's order, then its keyword. */
+  /** The labels the row stands for: its requirements in the ad's order, then its keyword (the first of several, when it has more). */
   gaps: string[];
   /** The row's requirement; the first one when a language is asked for in several lines. */
   requirement?: { ref: string; text: string; kind: "must" | "nice"; category: string };
@@ -107,6 +107,38 @@ function isTitle(term: string, title: string): boolean {
 }
 
 /**
+ * The job's keywords as the rows read them: as the job spells them, once each whatever their letter case, in the ad's
+ * order, without the job's own title. `named`: the ones a line names, under their term or one of its forms.
+ * `certified`: the ones a certificate's line names. A certificate is often called after its tool ("Zapier Certified
+ * Expert"), so a keyword that the line holds only inside a longer one does not count: it is another thing.
+ */
+function keywordsOf(job: JobExtraction) {
+  const terms = new Map<string, string>();
+  for (const term of job.keywords ?? []) if (term.trim() && !isTitle(term, job.title) && !terms.has(termKey(term))) terms.set(termKey(term), term);
+  const formsFor = (term: string) => [term, ...formsOf(job, term)];
+  const stands = (text: string, term: string) => formsFor(term).some((form) => hasTerm(text, form));
+  const named = (text: string) => [...terms.values()].filter((term) => stands(text, term));
+  /** The text with a keyword taken out wherever it stands. */
+  const without = (text: string, term: string) => {
+    let left = text;
+    for (const form of formsFor(term)) for (let at = termAt(left, form); at; at = termAt(left, form)) left = `${left.slice(0, at.start)}|${left.slice(at.end)}`;
+    return left;
+  };
+  const certified = (text: string) => named(text).filter((term, _, all) => {
+    const longer = all.filter((other) => stands(other, term) && !stands(term, other));
+    return stands(longer.reduce(without, text), term);
+  });
+  return { terms, formsFor, stands, named, certified };
+}
+
+/** The line that asks for a certificate and names the keyword as one (`keywordsOf`): the first such line. */
+export function certificateLineOf(job: JobExtraction): (term: string) => string | undefined {
+  const { certified } = keywordsOf(job);
+  const lines = job.requirements.filter((line) => line.category === "certification").map(({ text }) => ({ text, names: certified(text) }));
+  return (term) => lines.find(({ names }) => names.includes(term))?.text;
+}
+
+/**
  * Every row there is to ask: the requirements' rows in the ad's order, then the rows of the keywords that joined none.
  * `labels` are asked about, each unless it is in `asked` or fully shown; the points are counted on `score` (the Base
  * score; after a lower match, the Base score with the fallen labels in place of its own). `cv` is the Base CV with its
@@ -121,12 +153,13 @@ function isTitle(term: string, title: string): boolean {
  *
  * A keyword's row joins a requirement's tick-the-roles or yes-or-no row when it is the one keyword of the job (shown
  * on the CV or not) standing in that line, under its term or one of its forms: the first such line. Then the two say
- * the same thing. In a certificate's line a keyword inside another one of the line does not count: it is the tool the
- * certificate is named after ("Zapier" in "Zapier Certified Expert"). A tick-the-roles line that names several of the
- * job's keywords is asked through them: every tick-the-roles row with one of those keywords stands for the line too,
- * and the line has no row of its own. So nothing is asked twice, and a "Yes" is about one tool, never about the line's
- * others. The line keeps its own row only when no such row exists (each keyword in it is fully shown, was asked
- * before, is about a language, is the job's title, or joined a certificate's row).
+ * the same thing. In a certificate's line only the keywords it names as certificates count (`keywordsOf`). A
+ * tick-the-roles line that names several of the job's keywords is asked through them: every tick-the-roles row with one
+ * of those keywords stands for the line too, and the line has no row of its own. So nothing is asked twice, and a "Yes"
+ * is about one tool, never about the line's others. The line keeps its own row only when no such row exists (each
+ * keyword in it is fully shown, was asked before, is about a language, is the job's title, or joined a certificate's
+ * row). A certificate's line that names several keywords waits for the wording, which says what each of them is
+ * (`certificateRows`).
  *
  * A keyword that is the job's own title (`isTitle`) is left out here as if the job did not list it: no row, and it
  * counts in no line. A title is matched through the CV's title, not asked about. Jobs read before the keyword list
@@ -140,14 +173,7 @@ export function rowCandidates(input: {
   score: MatchScore; labels: readonly MatchLabel[]; job: JobExtraction; cv: CvContent; bank: readonly BankRow[]; asked?: ReadonlySet<string>;
 }): RowDraft[] {
   const { score, job, cv, bank } = input;
-  // The job's own keywords as it spells them, once each whatever their letter case, in the ad's order, without its title.
-  const terms = new Map<string, string>();
-  for (const term of job.keywords ?? []) if (term.trim() && !isTitle(term, job.title) && !terms.has(termKey(term))) terms.set(termKey(term), term);
-  const formsFor = (term: string) => [term, ...formsOf(job, term)];
-  const stands = (text: string, term: string) => formsFor(term).some((form) => hasTerm(text, form));
-  const named = (text: string) => [...terms.values()].filter((term) => stands(text, term));
-  // A certificate is often named after its tool ("Zapier Certified Expert"): the keyword inside it is another thing.
-  const certified = (text: string) => named(text).filter((term, _, all) => !all.some((other) => stands(other, term) && !stands(term, other)));
+  const { terms, formsFor, stands, named, certified } = keywordsOf(job);
   const asked = new Set([...(input.asked ?? [])].map(refKey));
   const open = input.labels.filter((label) => !asked.has(refKey(label.ref)) && labelWorth(label) < 1);
 
@@ -223,6 +249,61 @@ export function rowCandidates(input: {
     const known = knownUse(bank, bankKey, cv) ?? (roleIds.length > 0 ? { from: "enrich" as const, value: "Yes", roleIds } : undefined);
     return { ...draft, bankKey, ...(known ? { known } : {}) };
   });
+}
+
+/** Rows that say the same thing, as one: the first one's words and name, with every label the rows stand for. */
+function asOne<Row extends RowDraft>(rows: readonly Row[], { score, job }: { score: MatchScore; job: JobExtraction }): Row {
+  const first = rows[0]!;
+  if (rows.length === 1) return first;
+  const refs = [...new Set(rows.flatMap((row) => row.gaps))];
+  const gaps = [...refs.filter((ref) => !ref.startsWith("k:")).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), ...refs.filter((ref) => ref.startsWith("k:"))];
+  const requirement = rows.flatMap((row) => row.requirement ?? []).sort(byPlace)[0];
+  return { ...first, gaps, ...(requirement ? { requirement } : {}), must: rows.some((row) => row.must),
+    points: raisedBy(score, job, gaps), place: Math.min(...rows.map((row) => row.place)) };
+}
+
+/**
+ * The rows once the wording call has said which keywords are certificates themselves (`isCertificate`): each of them is
+ * asked about once, yes or no. Only a keyword without a line of its own, which a line that asks for a certificate names,
+ * is taken for one: a "Yes" puts its name among the CV's certificates, so the reply's word alone is not enough.
+ *
+ * Like a tick-the-roles line that names several keywords, a certificate's line is asked through the yes-or-no rows whose
+ * keyword it names ("PMP or CAPM certification"): each stands for the line too, and the line has no row of its own. It
+ * keeps one when it names none of them (its keywords are tools, say). A certificate that such lines hold only inside a
+ * longer one's name ("ITIL" in "ITIL 4 Foundation") is that one, called shorter: it joins its row.
+ */
+export function certificateRows<Row extends RowDraft>(
+  rows: readonly Row[], isCertificate: (row: Row) => boolean, input: { score: MatchScore; job: JobExtraction },
+): Row[] {
+  const { stands, certified } = keywordsOf(input.job);
+  const lineOf = certificateLineOf(input.job);
+  const called = rows.filter((row) => row.kind === "skill" && row.term && !row.requirement && isCertificate(row));
+  // Each row that stays, with the rows that join it.
+  const stay = new Map<Row, Row[]>();
+  for (const row of rows) {
+    if (row.kind === "holds" && row.term) stay.set(row, [row]);
+    else if (called.includes(row) && lineOf(row.term!)) {
+      const certificate = { ...row, kind: "holds" as const };
+      // The key it had is a tool's: a certificate's is made from its name.
+      delete certificate.bankKey;
+      stay.set(row, [certificate]);
+    }
+  }
+  const held = [...stay.values()];
+  for (const row of rows) {
+    if (stay.has(row)) continue;
+    const into = row.kind === "holds" ? held.filter(([one]) => certified(row.requirement!.text).includes(one!.term!))
+      : called.includes(row) ? held.filter(([one]) => stands(one!.term!, row.term!)).slice(0, 1) : [];
+    for (const same of into) same.push(row);
+    if (into.length === 0) stay.set(row, [row]);
+  }
+  return rows.flatMap((row) => (stay.has(row) ? asOne(stay.get(row)!, input) : []));
+}
+
+/** The rows once the certificates have their names: lines that ask for one certificate under one name are one row. */
+export function onePerCertificate<Row extends RowDraft>(rows: readonly Row[], input: { score: MatchScore; job: JobExtraction }): Row[] {
+  const same = (row: Row) => (row.kind === "holds" && row.bankKey ? rows.filter((one) => one.kind === "holds" && one.bankKey === row.bankKey) : [row]);
+  return rows.flatMap((row) => (same(row)[0] === row ? asOne(same(row), input) : []));
 }
 
 /**
