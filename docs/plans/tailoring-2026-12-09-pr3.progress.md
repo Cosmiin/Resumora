@@ -498,3 +498,9 @@ Read by hand, Cosmin's pair, every question of the five runs in each language:
   3. In the Romanian runs two lines' names moved between two names (the line about the team: "Global operations",
      "Operations management"; the line about little supervision: "Self-management", "Project management").
 verdict: every bar holds and the questions read right, so the part is published. Reports stay outside git.
+
+## Published, 16 Dec 2026
+- PR 136 merged at 16:04 UTC (`d7b68fca`), then the migration, the API and the site; the live site was checked.
+- The walk-through on the local copy ended after the publish, not before it. It found five defects: a certificate asked
+  twice; a new job's score that needs "Try again"; "Did you use error handling?"; the list dash kept in the ad's quoted
+  line; a language with its level asked as a skill. Fixed by the plan `tailoring-fixes-2026-12-22`.

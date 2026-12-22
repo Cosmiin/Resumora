@@ -269,6 +269,16 @@ Requirements that are activities (category `experience` or `other`) are asked as
 rest (Cosmin's pick B): the writers use a Yes where the role has a fitting line. Only the Skills fallback (6.9) is
 limited to tools and skills.
 
+Corrections, 22 Dec 2026 (found on the local copy after PR 3 was live; plan `tailoring-fixes-2026-12-22`):
+
+- One certificate, one row. A keyword inside a certificate's name ("Zapier" in "Zapier Certified Expert") does not keep
+  the certificate's own keyword from joining its row, and a line that names several certificates gives each its own
+  Yes or No row; none of them is also asked as a use row.
+- A keyword about a language and nothing else ("German B2", "written English") is read as a language requirement is: it
+  joins the language's level row, or asks nothing when the CV shows the language.
+- The wording call says first what the row asks about (a product, work or a certificate), so its verb fits: a product
+  is used, work is done, a certificate is held.
+
 ### 6.8 One answer per tool or skill, for every job (C)
 
 - New table `answer_bank`: owner, key, kind (`use | level | holds`), name, answer (yes, no, or a level), role ids,
