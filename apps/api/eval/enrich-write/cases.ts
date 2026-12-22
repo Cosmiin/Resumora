@@ -44,9 +44,13 @@ export const CASES: WriteCase[] = [
   {
     // Work done with others stays work done with others.
     id: "team-work", title: "Backend Developer", company: "Finora", locale: "en",
-    lines: ["Was part of the team that moved the payments service to Kubernetes.", "Fixed bugs in the billing API and wrote integration tests."],
+    lines: ["Was part of the team that moved the payments service to Kubernetes.", "Kept the runbooks up to date."],
+    answers: [{ line: "b1", criterion: "result", question: "What changed thanks to your work?", text: "downtime down by 60%" }],
+  },
+  {
+    id: "developer-two-results", title: "Backend Developer", company: "Finora", locale: "en",
+    lines: ["Kept the runbooks up to date.", "Fixed bugs in the billing API and wrote integration tests."],
     answers: [
-      { line: "b1", criterion: "result", question: "What changed thanks to your work?", text: "downtime down by 60%" },
       { line: "b2", criterion: "result", question: "What changed thanks to your work?", text: "billing errors down by 35%, releases every week instead of every month" },
     ],
   },

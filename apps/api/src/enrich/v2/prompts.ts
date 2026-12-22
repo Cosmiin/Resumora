@@ -157,17 +157,17 @@ export function step5System(cvLang: Locale, appLang: Locale, current: boolean, e
   const tense =
     cvLang === "ro"
       ? current
-        ? "Day-to-day work starts with a present-tense verb in the first person (\"Coordonez …\"); a finished project or a result stays in the past (\"Am implementat SAP WM …\", \"costurile au scăzut cu 10%\")."
+        ? "Day-to-day work starts with a present-tense verb in the first person (\"Coordonez …\"); a finished project stays in the past (\"Am implementat SAP WM …\"), and a result is tied to the work that brought it (\"Coordonez …, reducând costurile cu 10%\")."
         : "Romanian lines start with a verb in the perfect compus, first person (\"Am coordonat …\")."
       : current
-        ? "Day-to-day work starts with a present-tense verb (\"Coordinate …\"); a finished project or a result stays in the past (\"Implemented SAP WM …\", \"costs fell by 10%\")."
+        ? "Day-to-day work starts with a present-tense verb (\"Coordinate …\"); a finished project stays in the past (\"Implemented SAP WM …\"), and a result is tied to the work that brought it (\"Coordinate …, cutting costs by 10%\")."
         : "Start each line with a past-tense verb (\"Coordinated …\").";
   const structure = empty
     ? `1. The role has no lines yet. Write one line for each piece of work in the answers, at most 4, with ids "n1", "n2", …`
     : `1. Return exactly the lines you are given: same ids, same order. Never merge, split, add or drop a line.
 2. Rewrite only lines marked rewrite = true (they have answers or a form problem). Return every other line exactly as given, character for character, with usedAnswers empty.`;
   const roWording = cvLang === "ro"
-    ? `\n   - In Romanian, "a scădea" and "a crește" do not take what changed as their object: never "scăzând erorile" or "crescând vânzările". Write "reducând erorile cu 30%", "am redus erorile cu 30%", or, for a rise, "cu 15% mai multe înscrieri". Never "ceea ce scade".`
+    ? `\n   - Romanian wording that reads naturally: for a fall "reducând erorile cu 30%" or "am redus erorile cu 30%"; for a rise "cu 15% mai multe înscrieri" or "am mărit numărul de înscrieri cu 15%". Do not join a result with "ceea ce".`
     : "";
   return `You write the lines of one CV role using the person's answers.
 

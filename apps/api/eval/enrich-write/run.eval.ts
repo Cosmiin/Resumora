@@ -30,9 +30,15 @@ async function one(c: WriteCase, write: typeof writeRole): Promise<{ text: strin
   const analysis = {
     lines: role.bullets.map((b) => ({ id: b.id, own: "yes", size: "no", tool: "none" })),
     result: { mark: "missing", lines: [], why: "" },
-    questions: c.answers.map((a) => ({ lineId: a.line, reason: "", topic: "", text: "", parts: [{ criterion: a.criterion, lineId: a.line, prompt: a.question, options: ["1 a", "2 b"] }] })),
+    questions: c.answers.map((a) => ({ lineId: a.line, reason: "", topic: "", text: "", parts: [{ criterion: a.criterion, lineId: a.line, prompt: a.question, options: a.criterion === "size" ? ["10 pieces", "20 pieces"] : ["down by 10%", "down by 20%"] }] })),
   };
-  await analyzeRole({ cv, insights, model: fakeModel(() => analysis).deps, userId: "trial", questionLanguage: appLang }, { roleId: c.id, fingerprint });
+  const analysed = await analyzeRole({ cv, insights, model: fakeModel(() => analysis).deps, userId: "trial", questionLanguage: appLang }, { roleId: c.id, fingerprint });
+  // The app orders and numbers the questions itself: an answer is sent with the id its question really got.
+  const idOf = (a: WriteCase["answers"][number]) => {
+    const q = analysed.analysis!.questions.find((x) => x.parts.some((p) => p.criterion === a.criterion && p.lineId === a.line && p.prompt === a.question));
+    if (!q) throw new Error(`${c.id}: the question "${a.question}" was not kept`);
+    return q.id;
+  };
   let calls = 0;
   let cost = 0;
   const model = {
@@ -46,7 +52,7 @@ async function one(c: WriteCase, write: typeof writeRole): Promise<{ text: strin
   try {
     const out = await write({ cv, insights, model, userId: "trial", questionLanguage: appLang }, {
       roleId: c.id, fingerprint,
-      answers: c.answers.map((a, i) => ({ questionId: `q${i + 1}`, criterion: a.criterion, lineId: a.line, text: a.text, kind: "option" as const })),
+      answers: c.answers.map((a) => ({ questionId: idOf(a), criterion: a.criterion, lineId: a.line, text: a.text, kind: "option" as const })),
     });
     const lines = out.lines.filter((l) => l.before !== undefined || l.kept).map((l) => `    ${l.kept ? `KEPT (${l.kept}) ` : ""}${l.text}`);
     const flags = [...out.flaggedUnclear.map((f) => `    UNCLEAR ${f.id}: ${f.why}`), ...out.flaggedSupport.map((f) => `    UNSUPPORTED ${f.id}: ${f.why}`)];
