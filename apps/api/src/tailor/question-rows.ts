@@ -120,11 +120,12 @@ function isTitle(term: string, title: string): boolean {
  *
  * A keyword's row joins a requirement's tick-the-roles or yes-or-no row when it is the one keyword of the job (shown
  * on the CV or not) standing in that line, under its term or one of its forms: the first such line. Then the two say
- * the same thing. A tick-the-roles line that names several of the job's keywords is asked through them: every
- * tick-the-roles row with one of those keywords stands for the line too, and the line has no row of its own. So
- * nothing is asked twice, and a "Yes" is about one tool, never about the line's others. The line keeps its own row
- * only when no such row exists (each keyword in it is fully shown, was asked before, is a language's name or the
- * job's title, or joined a certificate's row).
+ * the same thing. In a certificate's line a keyword inside another one of the line does not count: it is the tool the
+ * certificate is named after ("Zapier" in "Zapier Certified Expert"). A tick-the-roles line that names several of the
+ * job's keywords is asked through them: every tick-the-roles row with one of those keywords stands for the line too,
+ * and the line has no row of its own. So nothing is asked twice, and a "Yes" is about one tool, never about the line's
+ * others. The line keeps its own row only when no such row exists (each keyword in it is fully shown, was asked
+ * before, is a language's name or the job's title, or joined a certificate's row).
  *
  * A keyword that is the job's own title (`isTitle`) is left out here as if the job did not list it: no row, and it
  * counts in no line. A title is matched through the CV's title, not asked about. Jobs read before the keyword list
@@ -144,6 +145,8 @@ export function rowCandidates(input: {
   const formsFor = (term: string) => [term, ...formsOf(job, term)];
   const stands = (text: string, term: string) => formsFor(term).some((form) => hasTerm(text, form));
   const named = (text: string) => [...terms.values()].filter((term) => stands(text, term));
+  // A certificate is often named after its tool ("Zapier Certified Expert"): the keyword inside it is another thing.
+  const certified = (text: string) => named(text).filter((term, _, all) => !all.some((other) => stands(other, term) && !stands(term, other)));
   const asked = new Set([...(input.asked ?? [])].map(refKey));
   const open = input.labels.filter((label) => !asked.has(refKey(label.ref)) && labelWorth(label) < 1);
 
@@ -162,7 +165,8 @@ export function rowCandidates(input: {
   for (const line of lines) {
     if (line.category === "language") for (const language of languageGaps(line.text, cv.languages)) levelRow(language).lines.push(line);
     else if (line.category !== "education") {
-      rows.push({ kind: line.category === "certification" ? "holds" : "skill", lines: [line], keywords: [], named: named(line.text) });
+      const held = line.category === "certification";
+      rows.push({ kind: held ? "holds" : "skill", lines: [line], keywords: [], named: held ? certified(line.text) : named(line.text) });
     }
   }
 

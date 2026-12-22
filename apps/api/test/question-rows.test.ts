@@ -126,6 +126,38 @@ describe("a keyword and the requirement that says the same thing", () => {
     expect(rowsOf(job).map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "k:PMP"], term: "PMP" }]);
   });
 
+  it("join in a certificate's row when the line's other keyword only stands inside the certificate's name: that one keeps a row of its own", () => {
+    const certificate = line("Trello Certified Administrator", "nice", "certification");
+    const keywords = ["Trello", "Trello Certified Administrator"];
+    const held = { kind: "holds", gaps: ["r0", "k:Trello Certified Administrator"], term: "Trello Certified Administrator" };
+    expect(rowsOf(jobWith([certificate], keywords)).map(shape)).toEqual([held, { kind: "skill", gaps: ["k:Trello"], term: "Trello" }]);
+    // The tool joins the line that asks for it.
+    expect(rowsOf(jobWith([certificate, line("Boards in Trello")], keywords)).map(shape)).toEqual([held, { kind: "skill", gaps: ["r1", "k:Trello"], term: "Trello" }]);
+    // Also when the certificate's name holds another form of the tool's.
+    const short = jobWith([line("Business Intelligence Certified Analyst", "nice", "certification")], ["BI", "Business Intelligence Certified Analyst"], { BI: ["Business Intelligence"] });
+    expect(rowsOf(short).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0", "k:Business Intelligence Certified Analyst"], term: "Business Intelligence Certified Analyst" },
+      { kind: "skill", gaps: ["k:BI"], term: "BI" },
+    ]);
+    // The certificate's own keyword already shown: the tool still says something else than the line.
+    expect(rowsOf(jobWith([certificate], keywords), { states: { "k:Trello Certified Administrator": "met" } }).map(shape))
+      .toEqual([{ kind: "holds", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Trello"], term: "Trello" }]);
+  });
+
+  it("do not join in a certificate's row when two of the job's spellings of one name stand in it: neither is inside the other", () => {
+    const job = jobWith([line("Power BI certification", "nice", "certification")], ["Power BI", "Power-BI"]);
+    expect(rowsOf(job).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Power BI"], term: "Power BI" }, { kind: "skill", gaps: ["k:Power-BI"], term: "Power-BI" },
+    ]);
+  });
+
+  it("are read as before in a tick-the-roles line, also when one keyword stands inside the other: both rows stand for the line", () => {
+    const job = jobWith([line("Reports in Power BI Desktop")], ["Power BI", "Power BI Desktop"]);
+    expect(rowsOf(job).map(shape)).toEqual([
+      { kind: "skill", gaps: ["r0", "k:Power BI"], term: "Power BI" }, { kind: "skill", gaps: ["r0", "k:Power BI Desktop"], term: "Power BI Desktop" },
+    ]);
+  });
+
   it("never join in a language's or an education line", () => {
     const job = jobWith([line("Fluent English for stakeholder workshops", "must", "language"), line("A degree in finance", "nice", "education")], ["stakeholder workshops", "finance"]);
     expect(rowsOf(job).map(shape)).toEqual([
