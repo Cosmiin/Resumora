@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
-  adHash, findScored, hasTerm, isLightTailorSection, isOtherOption, isRoleSection, languageName, LEVELS, MAX_TEXT, NoteSchema, newId, notePeriod, scoredItems, stepItems,
+  adHash, findScored, formsOf, hasTerm, isLightTailorSection, isOtherOption, isRoleSection, languageName, LEVELS, MAX_TEXT, NoteSchema, newId, notePeriod,
+  scoredItems, stepItems,
   type Answer, type CvContent, type Experience, type JobExtraction, type Locale, type MatchLabel, type MatchScore, type Note, type TailorQuestion as Question,
   type TailorRun, type TailorSection,
 } from "@resumora/shared";
@@ -12,7 +13,9 @@ import { ApiError } from "../errors.ts";
 import {
   acrossSystemPrompt, acrossUserMessage, questionSystemPrompt, questionUserMessage, rowsSystemPrompt, rowsUserMessage,
 } from "./question-prompts.ts";
-import { enrichedRoles, keptUse, knownHolds, knownUse, pickRows, refKey, refreshKnown, rowCandidates, type RowDraft } from "./question-rows.ts";
+import {
+  certificateRows, enrichedRoles, keptUse, knownHolds, knownUse, onePerCertificate, pickRows, refKey, refreshKnown, rowCandidates, type RowDraft,
+} from "./question-rows.ts";
 import { acrossNote, currentRole } from "./section-pass.ts";
 import type { TailorRepo } from "./repo.ts";
 import { steeringText } from "./steering.ts";
@@ -206,7 +209,10 @@ export async function askAcross(
 /** The wording call's reply: one row for each row it was sent, under the id the row came with. */
 const ModelRowsSchema = z.object({
   rows: z.array(z.object({
-    row: z.string(), text: z.string().nullable(), skill: z.string().max(80).nullable(), group: z.enum(["technical", "professional"]).nullable(),
+    row: z.string(),
+    /** What the thing asked about is, said before the question: the verb follows it. Null for a certificate's row. */
+    what: z.enum(["product", "work", "certificate"]).nullable(),
+    text: z.string().nullable(), skill: z.string().max(80).nullable(), group: z.enum(["technical", "professional"]).nullable(),
     /** The roles whose own lines hint at it, and the words that do. */
     roleIds: z.array(z.string()), hint: z.string().nullable(),
     /** The kept answer, by its name, that is about this very tool or skill. */
@@ -231,9 +237,11 @@ type WordedRow = RowDraft & { text: string; skill: string; group?: "technical" |
  *
  * What the reply may change: a row's wording, the name of a row without a keyword, where that name goes on a CV, the
  * roles that hint at it (kept only with words that stand in one of their own lines), the kept answer it is the same
- * tool as (only a name that was sent), and a certificate's name (only one that stands in the ad's line). A
- * requirement's tick-the-roles row has to come back with its text and a name, as a requirement's label has to come back
- * from the scorer: without them the call fails and nothing is asked. A keyword's row is asked under its own term then.
+ * tool as (only a name that was sent), a certificate's name (only one that stands in the ad's line, and that holds the
+ * row's keyword when it has one: a "Yes" has to show on the CV what the row stands for), and which keywords of a
+ * certificate's line are certificates themselves (`certificateRows`). A requirement's tick-the-roles row has to come
+ * back with its text and a name, as a requirement's label has to come back from the scorer: without them the call fails
+ * and nothing is asked. A keyword's row is asked under its own term then.
  */
 export async function buildRows(
   deps: { model: ModelDeps; tailor: TailorRepo },
@@ -279,9 +287,11 @@ export async function buildRows(
       return { ...draft, text: name, skill: name };
     }
     if (draft.kind === "holds") {
-      // The certificate is named in the ad's own words: by the reply only when the line holds that name, else by the row's keyword.
+      // The certificate is named in the ad's own words: by the reply only when the line holds that name, and the name the
+      // row's keyword; else by the keyword.
       const said = reply?.name?.trim() ?? "";
-      const name = said && draft.requirement && hasTerm(draft.requirement.text, said) ? said : draft.term ?? "";
+      const about = !draft.term || [draft.term, ...formsOf(input.job, draft.term)].some((form) => hasTerm(said, form));
+      const name = said && about && draft.requirement && hasTerm(draft.requirement.text, said) ? said : draft.term ?? "";
       if (!name) return null;
       const bankKey = certificateKey(name);
       const known = knownHolds(bank, bankKey);
@@ -305,9 +315,13 @@ export async function buildRows(
     const known = (kept && knownUse(bank, kept.key, cv)) ?? (roleIds.length > 0 ? { from: "enrich" as const, value: "Yes", roleIds } : undefined);
     return { ...ready, bankKey: kept?.key ?? skillKey(skill), ...(known ? { known } : {}) };
   };
+  // Each certificate is asked about once, whatever lines and keywords name it.
+  const by = { score, job: input.job };
+  const settled = certificateRows(sent, (row) => replies.get(row.row)?.what === "certificate", by);
+  const rows = onePerCertificate([...settled, ...picked.fresh.filter((row) => row.kind === "level"), ...picked.known].flatMap((row) => worded(row) ?? []), by);
   // A row that turned out known moves to the known ones, by the same order; its place among the new ones is not
   // refilled. After a lower match no known row is shown.
-  const shown = pickRows([...sent, ...picked.fresh.filter((row) => row.kind === "level"), ...picked.known].flatMap((row) => worded(row) ?? []));
+  const shown = pickRows(rows);
   return [...shown.fresh, ...(fallen ? [] : shown.known)].map((row): Question => withWhy({
     id: newId(), section: "experience", roleId: null, text: row.text, kind: row.kind, options: row.kind === "level" ? [...LEVELS] : [],
     reason: row.requirement?.text ?? row.term ?? row.skill, gap: row.gaps[0]!, gaps: row.gaps, scope: "all", skill: row.skill,

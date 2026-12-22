@@ -85,7 +85,7 @@ function standIn(order: string[], fail?: "score" | "new" | "today" | "grade", la
         answer = { grades: user.questions!.map(({ id }) => ({ id, ...yes })) };
       } else if (kind === "new") {
         answer = { rows: user.rows!.map(({ row, term }) => ({
-          row, text: `Did you use ${term ?? "this"}?`, skill: term ? null : `Skill ${row}`, group: null, roleIds: [], hint: null,
+          row, what: "product", text: `Did you use ${term ?? "this"}?`, skill: term ? null : `Skill ${row}`, group: null, roleIds: [], hint: null,
           answeredBy: (term && user.known!.includes(TAKEN[term] ?? "") ? TAKEN[term] : null) ?? null, name: null,
         })) };
       } else {

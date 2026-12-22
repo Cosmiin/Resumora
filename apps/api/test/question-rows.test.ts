@@ -3,7 +3,9 @@ import {
   computeMatchScore, emptyCv, raisedBy, type CvContent, type Experience, type JobExtraction, type MatchLabel, type MatchScore, type TailorQuestion as Question,
 } from "@resumora/shared";
 import { certificateKey, languageKey, type BankRow } from "../src/tailor/answer-bank.ts";
-import { enrichedRoles, keptUse, knownUse, MAX_NEW_ROWS, pickRows, refreshKnown, rowCandidates, type RowDraft } from "../src/tailor/question-rows.ts";
+import {
+  certificateLineOf, certificateRows, enrichedRoles, keptUse, knownUse, MAX_NEW_ROWS, onePerCertificate, pickRows, refreshKnown, rowCandidates, type RowDraft,
+} from "../src/tailor/question-rows.ts";
 
 type Requirement = JobExtraction["requirements"][number];
 const line = (text: string, kind: Requirement["kind"] = "nice", category: Requirement["category"] = "skill"): Requirement => ({ text, kind, category });
@@ -86,6 +88,40 @@ describe("the kind of row a label gets", () => {
     expect(rowsOf(jobWith([], ["Engleză"])).map(shape)).toEqual([{ kind: "level", gaps: ["k:Engleză"], term: "Engleză", language: "English" }]);
   });
 
+  it("have one row with a keyword that is the language with its level, or with how it is used", () => {
+    const level = { kind: "level", gaps: ["r0", "k:German B2"], term: "German B2", language: "German" };
+    const job = jobWith([line("German B2 or higher", "must", "language")], ["German B2"]);
+    expect(rowsOf(job).map(shape)).toEqual([level]);
+    // On the CV at a lower level it is still asked; at that level or above it is not, though the CV writes the name and the level apart.
+    expect(rowsOf(job, { cv: cvWith({ languages: [speaks("German", "A2")] }) }).map(shape)).toEqual([level]);
+    expect(rowsOf(job, { states: { r0: "met" }, cv: cvWith({ languages: [speaks("German", "C1")] }) })).toEqual([]);
+    expect(rowsOf(jobWith([line("Clear written English", "nice", "language")], ["written English"])).map(shape))
+      .toEqual([{ kind: "level", gaps: ["r0", "k:written English"], term: "written English", language: "English" }]);
+    expect(rowsOf(jobWith([line("Stakeholder workshops")], ["limba engleză"]), { states: { r0: "met" } }).map(shape))
+      .toEqual([{ kind: "level", gaps: ["k:limba engleză"], term: "limba engleză", language: "English" }]);
+  });
+
+  it("have one row with a keyword that names the language and stands in its line, whatever words it uses", () => {
+    const job = jobWith([line("Anglais courant exigé", "must", "language")], ["anglais courant"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "level", gaps: ["r0", "k:anglais courant"], term: "anglais courant", language: "English" }]);
+    // The line already met: nothing to ask about the keyword either.
+    expect(rowsOf(job, { states: { r0: "met" }, cv: cvWith({ languages: [speaks("Engleză", "C1")] }) })).toEqual([]);
+  });
+
+  it("have no part in a keyword about something else that names one: it is asked as any other", () => {
+    const job = jobWith([line("Fluent German", "must", "language"), line("Advice on German tax law")], ["German tax law"]);
+    expect(rowsOf(job).map(shape)).toEqual([{ kind: "level", gaps: ["r0"], language: "German" }, { kind: "skill", gaps: ["r1", "k:German tax law"], term: "German tax law" }]);
+  });
+
+  it("each get their row from a keyword that names two of them", () => {
+    expect(rowsOf(jobWith([], ["English and French"]), { cv: cvWith({ languages: [speaks("English", "C1")] }) }).map(shape))
+      .toEqual([{ kind: "level", gaps: ["k:English and French"], term: "English and French", language: "French" }]);
+    expect(rowsOf(jobWith([], ["English and French"])).map(shape)).toEqual([
+      { kind: "level", gaps: ["k:English and French"], term: "English and French", language: "English" },
+      { kind: "level", gaps: ["k:English and French"], term: "English and French", language: "French" },
+    ]);
+  });
+
   it("lists a row's requirements in the ad's order, then its keyword, whatever the order of the labels given", () => {
     const job = jobWith([line("Fluent English", "must", "language"), line("Process mapping"), line("English for client calls", "nice", "language")],
       ["English", "Kanban", "Engleză"]);
@@ -124,6 +160,44 @@ describe("a keyword and the requirement that says the same thing", () => {
   it("join in a certificate's yes-or-no row too", () => {
     const job = jobWith([line("PMP certification is a plus", "nice", "certification")], ["PMP"]);
     expect(rowsOf(job).map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "k:PMP"], term: "PMP" }]);
+  });
+
+  it("join in a certificate's row when the line's other keyword only stands inside the certificate's name: that one keeps a row of its own", () => {
+    const certificate = line("Trello Certified Administrator", "nice", "certification");
+    const keywords = ["Trello", "Trello Certified Administrator"];
+    const held = { kind: "holds", gaps: ["r0", "k:Trello Certified Administrator"], term: "Trello Certified Administrator" };
+    expect(rowsOf(jobWith([certificate], keywords)).map(shape)).toEqual([held, { kind: "skill", gaps: ["k:Trello"], term: "Trello" }]);
+    // The tool joins the line that asks for it.
+    expect(rowsOf(jobWith([certificate, line("Boards in Trello")], keywords)).map(shape)).toEqual([held, { kind: "skill", gaps: ["r1", "k:Trello"], term: "Trello" }]);
+    // Also when the certificate's name holds another form of the tool's.
+    const short = jobWith([line("Business Intelligence Certified Analyst", "nice", "certification")], ["BI", "Business Intelligence Certified Analyst"], { BI: ["Business Intelligence"] });
+    expect(rowsOf(short).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0", "k:Business Intelligence Certified Analyst"], term: "Business Intelligence Certified Analyst" },
+      { kind: "skill", gaps: ["k:BI"], term: "BI" },
+    ]);
+    // The certificate's own keyword already shown: the tool still says something else than the line.
+    expect(rowsOf(jobWith([certificate], keywords), { states: { "k:Trello Certified Administrator": "met" } }).map(shape))
+      .toEqual([{ kind: "holds", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Trello"], term: "Trello" }]);
+  });
+
+  it("do not join in a certificate's row when the line names both the shorter and the longer one: they are two certificates", () => {
+    expect(rowsOf(jobWith([line("CSM or A-CSM certification", "nice", "certification")], ["CSM", "A-CSM"])).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0"] }, { kind: "skill", gaps: ["k:CSM"], term: "CSM" }, { kind: "skill", gaps: ["k:A-CSM"], term: "A-CSM" },
+    ]);
+  });
+
+  it("do not join in a certificate's row when two of the job's spellings of one name stand in it: neither is inside the other", () => {
+    const job = jobWith([line("Power BI certification", "nice", "certification")], ["Power BI", "Power-BI"]);
+    expect(rowsOf(job).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0"] }, { kind: "skill", gaps: ["k:Power BI"], term: "Power BI" }, { kind: "skill", gaps: ["k:Power-BI"], term: "Power-BI" },
+    ]);
+  });
+
+  it("are read as before in a tick-the-roles line, also when one keyword stands inside the other: both rows stand for the line", () => {
+    const job = jobWith([line("Reports in Power BI Desktop")], ["Power BI", "Power BI Desktop"]);
+    expect(rowsOf(job).map(shape)).toEqual([
+      { kind: "skill", gaps: ["r0", "k:Power BI"], term: "Power BI" }, { kind: "skill", gaps: ["r0", "k:Power BI Desktop"], term: "Power BI Desktop" },
+    ]);
   });
 
   it("never join in a language's or an education line", () => {
@@ -206,6 +280,90 @@ describe("a line that names several of the job's keywords", () => {
       { kind: "skill", gaps: ["r0"] }, { kind: "level", gaps: ["k:English"], term: "English", language: "English" },
       { kind: "level", gaps: ["k:German"], term: "German", language: "German" },
     ]);
+  });
+});
+
+describe("certificates, once the wording has said which keywords are certificates themselves", () => {
+  /** The job's rows after the wording: the keywords in `called` came back as certificates. */
+  const settled = (job: JobExtraction, called: string[], given: Given = {}) =>
+    certificateRows(rowsOf(job, given), (row) => called.includes(row.term ?? ""), { score: given.score ?? scoreOf(job, given.states), job });
+  const either = line("PMP or CAPM certification", "must", "certification");
+
+  it("are asked about once each: every one stands for the line that names it, and the line has no row of its own", () => {
+    const job = jobWith([line("Vendor negotiations"), either], ["PMP", "CAPM"]);
+    const rows = settled(job, ["PMP", "CAPM"]);
+    expect(rows.map(shape)).toEqual([
+      { kind: "skill", gaps: ["r0"] }, { kind: "holds", gaps: ["r1", "k:PMP"], term: "PMP" }, { kind: "holds", gaps: ["r1", "k:CAPM"], term: "CAPM" },
+    ]);
+    for (const row of rows.slice(1)) {
+      expect(row).toMatchObject({ requirement: { ref: "r1", text: "PMP or CAPM certification", kind: "must", category: "certification" }, must: true, place: 1 });
+      expect(row.points).toBe(raisedBy(scoreOf(job), job, row.gaps));
+      // The key it had as a tool is not a certificate's.
+      expect(row).not.toHaveProperty("bankKey");
+    }
+  });
+
+  it("are told apart by the line that asks for them: the first one that names the keyword, not one that holds it inside a longer name", () => {
+    const job = jobWith([line("Automations in Zapier"), line("Zapier Certified Expert certification", "must", "certification"), either, line("PMP certificate, renewed", "nice", "certification")],
+      ["Zapier", "Zapier Certified Expert", "PMP", "CAPM"]);
+    expect(["Zapier", "Zapier Certified Expert", "PMP", "CAPM", "Trello"].map(certificateLineOf(job))).toEqual([
+      undefined, "Zapier Certified Expert certification", "PMP or CAPM certification", "PMP or CAPM certification", undefined,
+    ]);
+  });
+
+  it("leave the rows as they are when the keywords are tools", () => {
+    const job = jobWith([line("Google Analytics or Google Ads certification", "nice", "certification")], ["Google Analytics", "Google Ads"]);
+    expect(settled(job, [])).toEqual(rowsOf(job));
+    // One of the two is a certificate: the line is asked through it, the tool by ticking roles.
+    const mixed = jobWith([line("CAPM or Google Ads certification", "nice", "certification")], ["CAPM", "Google Ads"]);
+    expect(settled(mixed, ["CAPM"]).map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "k:CAPM"], term: "CAPM" }, { kind: "skill", gaps: ["k:Google Ads"], term: "Google Ads" }]);
+  });
+
+  it("are never a keyword that no certificate's line names, nor one that has a line of its own", () => {
+    const standard = jobWith([line("Quality work in a factory")], ["ISO 9001"]);
+    expect(settled(standard, ["ISO 9001"])).toEqual(rowsOf(standard));
+    const method = jobWith([either, line("Planning by the PMP method")], ["PMP", "CAPM"]);
+    expect(settled(method, ["PMP", "CAPM"]).map(shape)).toEqual([
+      { kind: "skill", gaps: ["r1", "k:PMP"], term: "PMP" }, { kind: "holds", gaps: ["r0", "k:CAPM"], term: "CAPM" },
+    ]);
+  });
+
+  it("stand for no line that is already met", () => {
+    const rows = settled(jobWith([either], ["PMP", "CAPM"]), ["CAPM"], { states: { r0: "met", "k:PMP": "met" } });
+    expect(rows.map(shape)).toEqual([{ kind: "holds", gaps: ["k:CAPM"], term: "CAPM" }]);
+    expect(rows[0]).not.toHaveProperty("requirement");
+  });
+
+  it("are one row for a certificate that two lines ask for", () => {
+    const twice = [line("PMP certification", "nice", "certification"), line("PMP certificate, renewed", "must", "certification")];
+    const rows = settled(jobWith(twice, ["PMP"]), []);
+    expect(rows.map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "r1", "k:PMP"], term: "PMP" }]);
+    expect(rows[0]).toMatchObject({ requirement: { ref: "r0" }, must: true, place: 0, points: raisedBy(scoreOf(jobWith(twice, ["PMP"])), jobWith(twice, ["PMP"]), ["r0", "r1", "k:PMP"]) });
+    expect(settled(jobWith([twice[0]!, either], ["PMP", "CAPM"]), ["CAPM"]).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0", "r1", "k:PMP"], term: "PMP" }, { kind: "holds", gaps: ["r1", "k:CAPM"], term: "CAPM" },
+    ]);
+  });
+
+  it("are one row for a name and the longer one it stands in; two when the line names both", () => {
+    const longer = jobWith([line("ITIL 4 Foundation", "nice", "certification")], ["ITIL", "ITIL 4 Foundation"]);
+    expect(settled(longer, ["ITIL"]).map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "k:ITIL 4 Foundation", "k:ITIL"], term: "ITIL 4 Foundation" }]);
+    // As a way of working it is another thing than the certificate named after it.
+    expect(settled(longer, [])).toEqual(rowsOf(longer));
+    const both = jobWith([line("CSM or A-CSM certification", "nice", "certification")], ["CSM", "A-CSM"]);
+    expect(settled(both, ["CSM", "A-CSM"]).map(shape)).toEqual([
+      { kind: "holds", gaps: ["r0", "k:CSM"], term: "CSM" }, { kind: "holds", gaps: ["r0", "k:A-CSM"], term: "A-CSM" },
+    ]);
+  });
+
+  it("named alike are one row, with all their labels", () => {
+    const job = jobWith([line("A project certificate", "nice", "certification"), line("Certified in projects", "must", "certification"), line("Vendor negotiations")]);
+    const [first, second, skill] = rowsOf(job);
+    const named = (row: RowDraft, bankKey: string) => ({ ...row, bankKey });
+    const rows = onePerCertificate([named(first!, "cert:pmp"), named(skill!, "cert:pmp"), named(second!, "cert:pmp")], { score: scoreOf(job), job });
+    expect(rows.map(shape)).toEqual([{ kind: "holds", gaps: ["r0", "r1"] }, { kind: "skill", gaps: ["r2"] }]);
+    expect(rows[0]).toMatchObject({ requirement: { ref: "r0" }, must: true, bankKey: "cert:pmp", points: raisedBy(scoreOf(job), job, ["r0", "r1"]) });
+    const apart = [named(first!, "cert:pmp"), named(second!, "cert:capm")];
+    expect(onePerCertificate(apart, { score: scoreOf(job), job })).toEqual(apart);
   });
 });
 

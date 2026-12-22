@@ -16,6 +16,7 @@ import { Keywords, MatchNumber, MustHaves, NiceToHave, mustCount } from "./JobMa
 import { JobScoreHow } from "./JobScoreCard.tsx";
 import { TailorGate } from "./TailorGate.tsx";
 import { TailoredJobView } from "./TailoredJobView.tsx";
+import { FOLLOW_MS, isNewJob, isReading } from "./new-job.ts";
 import { fetchOpenRun } from "../tailor/open-run.ts";
 import { prepareQuestions } from "../tailor/tailor-api.ts";
 
@@ -29,7 +30,8 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   const t = useT();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [pollUntil] = useState(() => Date.now() + 120_000);
+  const [openedAt] = useState(() => Date.now());
+  const pollUntil = openedAt + FOLLOW_MS;
   const [pollStopped, setPollStopped] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -41,9 +43,19 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["job", userId, id], queryFn: () => getJob(id), gcTime: 0,
-    refetchInterval: (q) => !pollStopped && Date.now() < pollUntil
-      && (q.state.data?.status === "queued" || q.state.data?.status === "processing") ? 3000 : false,
+    refetchInterval: (q) => !pollStopped && Date.now() < pollUntil && q.state.data && isReading(q.state.data) ? 3000 : false,
+    // Reading takes about a minute, and people go to another tab meanwhile: the page goes on asking.
+    refetchIntervalInBackground: true,
   });
+  // The first score of a new job is worked out after its ad is read, so the job is ready a little before there is one:
+  // the page then asks for the score again, for two minutes at most, instead of offering "Try again". A job is new when
+  // this page saw its ad being read, or when it was added just before the page opened.
+  const [isNew, setIsNew] = useState(false);
+  const [scoreOverdue, setScoreOverdue] = useState(false);
+  useEffect(() => {
+    if (query.data && (isReading(query.data) || isNewJob(query.data, openedAt))) setIsNew(true);
+  }, [query.data, openedAt]);
+  const scoreAwaited = (data: JobScore | undefined) => isNew && !scoreOverdue && data?.base === null;
   // ?cv= names the tailored CV the score is about; without it the API answers for the one saved last.
   const cv = useSearchParams()[0].get("cv");
   const scoreKey = ["job-score", userId, id, cv];
@@ -51,7 +63,14 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   const score = useQuery({
     queryKey: scoreKey, queryFn: () => (cv ? getJobScore(id, cv) : getJobScore(id)), gcTime: 0,
     enabled: query.data?.status === "ready", placeholderData: keepPreviousData,
+    refetchInterval: (q) => (scoreAwaited(q.state.data) ? 3000 : false), refetchIntervalInBackground: true,
   });
+  const awaitingScore = scoreAwaited(score.data);
+  useEffect(() => {
+    if (!awaitingScore) return;
+    const timer = setTimeout(() => setScoreOverdue(true), FOLLOW_MS);
+    return () => clearTimeout(timer);
+  }, [awaitingScore]);
   // An unfinished tailoring run this browser remembers (the flow forgets it when the run is done).
   const openRun = useQuery({ queryKey: ["job-tailor-run", userId, id], gcTime: 0, queryFn: () => fetchOpenRun(id) });
   const [scoring, setScoring] = useState<"idle" | "busy" | "failed">("idle");
@@ -144,7 +163,7 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   }
   const job = query.data;
   const extracted = job?.extracted;
-  const busy = job?.status === "queued" || job?.status === "processing";
+  const busy = job !== undefined && isReading(job);
   const dates = getLanguage() === "ro" ? "ro-RO" : "en-GB";
   const original = job && <a className="ui-small" href={job.url} target="_blank" rel="noopener noreferrer">{t("job.original")}</a>;
   const removeButton = <button type="button" className="ui-btn ui-btn--quiet" onClick={() => setConfirmDelete(true)}>{t("job.delete")}</button>;
@@ -205,9 +224,9 @@ function JobView({ id, userId }: { id: string; userId: string }) {
   /** The must-haves, marked from the given score. */
   const mustHaves = (marks: MatchScore | null) => extracted && (
     <MustHaves requirements={extracted.requirements} score={marks}
-      state={<div className="ui-row"><p className="ui-small ui-muted">{t(score.isPending || scoring === "busy" ? "job.score.checking"
+      state={<div className="ui-row"><p className="ui-small ui-muted">{t(score.isPending || scoring === "busy" || awaitingScore ? "job.score.checking"
         : score.isError ? "job.score.loadError" : scoring === "failed" ? "job.score.computeError" : "job.score.pending")}</p>
-        {!score.isPending && <button type="button" className="ui-btn ui-btn--sm" disabled={scoring === "busy"} onClick={() => void retryScore()}>{t("jobs.retry")}</button>}</div>}>
+        {!score.isPending && !awaitingScore && <button type="button" className="ui-btn ui-btn--sm" disabled={scoring === "busy"} onClick={() => void retryScore()}>{t("jobs.retry")}</button>}</div>}>
       <NiceToHave inside requirements={extracted.requirements} score={marks} />
     </MustHaves>
   );

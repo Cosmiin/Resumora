@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -449,6 +449,42 @@ describe("jobs polling", () => {
     expect(screen.getByText("Older job")).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
     expect(listJobs).toHaveBeenCalledTimes(4);
+  });
+
+  /** A ready job without a score, added that many seconds before now. */
+  const unscored = (seconds: number): JobListItem => ({ ...job, score: null, createdAt: new Date(Date.now() - seconds * 1000).toISOString() });
+
+  it("asks again for a new job's first score, which comes in after the ad is read, then stops", async () => {
+    vi.useFakeTimers();
+    const added = unscored(60);
+    vi.mocked(listJobs).mockResolvedValueOnce(page([added])).mockResolvedValueOnce(page([added])).mockResolvedValue(page([{ ...added, score: 71 }]));
+    await act(async () => { renderJobs(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    const row = screen.getByRole("link", { name: "Engineer" }).closest("li")!;
+    expect(within(row).getByText("–")).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(within(row).getByText("71")).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    expect(listJobs).toHaveBeenCalledTimes(3);
+  });
+
+  it("doesn't ask again for a score that never comes: not for a job added long ago, and not after two minutes", async () => {
+    vi.useFakeTimers();
+    vi.mocked(listJobs).mockResolvedValue(page([unscored(121)]));
+    await act(async () => { renderJobs(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    expect(listJobs).toHaveBeenCalledTimes(1);
+    cleanup();
+    vi.mocked(listJobs).mockClear();
+    vi.mocked(listJobs).mockResolvedValue(page([unscored(0)]));
+    await act(async () => { renderJobs(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_001); });
+    const calls = vi.mocked(listJobs).mock.calls.length;
+    expect(calls).toBeGreaterThan(30);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    expect(listJobs).toHaveBeenCalledTimes(calls);
+    // The notice about an ad still being read is not about a score.
+    expect(screen.queryByText("Still reading. Reload the page to check again.")).not.toBeInTheDocument();
   });
 
   it("stops after two minutes", async () => {

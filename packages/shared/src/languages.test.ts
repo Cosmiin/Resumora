@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { languageGaps, languageName, languageOf, languagesIn, languageVerdict, LEVELS, levelsIn } from "./languages.ts";
+import { languageGaps, languageName, languagesIn, languageVerdict, LEVELS, levelsIn, onlyLanguages } from "./languages.ts";
 
 const lang = (name: string, level: string, id = name) => ({ id, name, level });
 
@@ -115,19 +115,27 @@ describe("languageName", () => {
   });
 });
 
-describe("languageOf", () => {
-  it("names the language when the whole text is one language's name, whatever its case and accents", () => {
-    expect(languageOf("ENGLEZA")).toBe("English");
-    expect(languageOf("  Engleză ")).toBe("English");
-    expect(languageOf("Deutsch")).toBe("German");
-    expect(languageOf("español")).toBe("Spanish");
+describe("onlyLanguages", () => {
+  it("is true for a language's name, whatever its case and accents", () => {
+    for (const text of ["ENGLEZA", "  Engleză ", "Deutsch", "español"]) expect(onlyLanguages(text), text).toBe(true);
   });
 
-  it("is null for anything longer than a language's name, and for other words", () => {
-    expect(languageOf("Limba engleză")).toBeNull();
-    expect(languageOf("English B2")).toBeNull();
-    expect(languageOf("Excel")).toBeNull();
-    expect(languageOf("")).toBeNull();
+  it("is true with the level beside it, in any order and with brackets", () => {
+    for (const text of ["German B2", "B2 German", "English (C1)", "English C1/C2", "fluent English", "native German speaker", "upper-intermediate French",
+      "engleză avansată", "engleză mediu spre avansat", "limba engleză B2", "Germană - nivel mediu"]) expect(onlyLanguages(text), text).toBe(true);
+  });
+
+  it("is true with the words for how a language is known or used, and for more than one language", () => {
+    for (const text of ["Limba engleză", "written English", "English skills", "spoken and written English", "Business English", "good command of English",
+      "cunoștințe de limba germană", "engleză scris și vorbit", "English and French", "engleză sau germană", "idioma inglés", "Englisch Niveau C1"]) {
+      expect(onlyLanguages(text), text).toBe(true);
+    }
+  });
+
+  it("is false when the language's name says something about another thing, and without one", () => {
+    for (const text of ["German tax law", "French cuisine", "Italian market", "English literature", "nail polish", "Excel", "B2", "fluent", "language skills", ""]) {
+      expect(onlyLanguages(text), text).toBe(false);
+    }
   });
 });
 

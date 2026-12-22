@@ -269,6 +269,21 @@ Requirements that are activities (category `experience` or `other`) are asked as
 rest (Cosmin's pick B): the writers use a Yes where the role has a fitting line. Only the Skills fallback (6.9) is
 limited to tools and skills.
 
+Corrections, 22 Dec 2026 (found on the local copy after PR 3 was live; plan `tailoring-fixes-2026-12-22`):
+
+- One certificate, one row. A keyword inside a certificate's name ("Zapier" in "Zapier Certified Expert") does not keep
+  the certificate's own keyword from joining its row. A line that names several of the job's keywords ("PMP or CAPM
+  certification") is asked through the ones the wording call says are certificates: each has its own Yes or No row,
+  which stands for the line too, and the line has none of its own. A keyword is taken for a certificate only when a line
+  that asks for one names it; any other stays a use row. Such a keyword goes to the wording call together with that
+  line: alone, "PRINCE2" was once read as the method. The kept answer's key leaves out the word "certification", so
+  "PMP" and "PMP certification" are one answer.
+- A keyword about a language and nothing else ("German B2", "written English") is read as a language requirement is: it
+  joins the language's level row, or asks nothing when the CV shows the language.
+- The wording call says first what the row asks about (a product, work or a certificate), so its verb fits: a product
+  is used, work is done, a certificate is held. A row without a keyword is asked in everyday words and wholly in the
+  app's language ("Ai corectat texte?", never "Ai făcut proofreading?"); only a keyword stays as the ad writes it.
+
 ### 6.8 One answer per tool or skill, for every job (C)
 
 - New table `answer_bank`: owner, key, kind (`use | level | holds`), name, answer (yes, no, or a level), role ids,

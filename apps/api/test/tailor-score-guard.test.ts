@@ -185,7 +185,7 @@ describe("a match that ends lower is never silent", () => {
     expect((await finish(runId)).fell).toEqual([{ ref: "k:audit", kind: "keyword", text: "audit" }]);
 
     const worded = (row: string, name: string) =>
-      ({ row, text: `Have you worked with ${name}?`, skill: null, group: null, roleIds: [], hint: null, answeredBy: null, name: null });
+      ({ row, what: "work", text: `Have you worked with ${name}?`, skill: null, group: null, roleIds: [], hint: null, answeredBy: null, name: null });
     // The model also words a row it was never sent, about something that did not fall: that one is dropped.
     replies = [{ rows: [worded("q1", "audits"), worded("q2", "SAP")] }];
     const asked = await (await post(`/v1/tailor-runs/${runId}/gap-questions`, { supplement: true })).json() as { questions: TailorQuestion[] };
