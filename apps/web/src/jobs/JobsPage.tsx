@@ -12,8 +12,10 @@ import { remembered } from "../tailor/flow-phase.ts";
 import { fetchOpenRun } from "../tailor/open-run.ts";
 import { deleteJob, listJobs } from "./jobs-api.ts";
 import { AddJobDialog } from "./AddJobDialog.tsx";
+import { FOLLOW_MS, isNewJob, isReading } from "./new-job.ts";
 
-const isReading = (job: JobListItem) => job.status === "queued" || job.status === "processing";
+/** What the list asks again for: an ad being read, or a new job's first score, which comes in after the reading. */
+const isAwaited = (job: JobListItem) => isReading(job) || (job.status === "ready" && job.score == null && isNewJob(job));
 const hostOf = (job: JobListItem) => new URL(job.url).host.replace(/^www\./, "");
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -57,10 +59,11 @@ function JobsList({ userId }: { userId: string }) {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => listJobs(pageParam),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: (q) => !pollStopped && uniqueJobs(q.state.data?.pages ?? []).some(isReading) ? 3000 : false,
+    refetchInterval: (q) => !pollStopped && uniqueJobs(q.state.data?.pages ?? []).some(isAwaited) ? 3000 : false,
   });
   const rows = uniqueJobs(query.data?.pages ?? []);
   const busy = rows.some(isReading);
+  const awaited = rows.some(isAwaited);
   // Unfinished tailoring runs: asked only for the jobs this browser remembers a run for, so most lists ask for none.
   const withRun = rows.filter((job) => remembered(job.id));
   const runs = useQueries({ queries: withRun.map((job) => (
@@ -83,11 +86,11 @@ function JobsList({ userId }: { userId: string }) {
   }, [searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (busy) setPollStartedAt((started) => started ?? Date.now());
-  }, [busy]);
+    if (awaited) setPollStartedAt((started) => started ?? Date.now());
+  }, [awaited]);
   useEffect(() => {
     if (pollStartedAt === null) return;
-    const timer = setTimeout(() => setPollStopped(true), Math.max(0, pollStartedAt + 120_000 - Date.now()));
+    const timer = setTimeout(() => setPollStopped(true), Math.max(0, pollStartedAt + FOLLOW_MS - Date.now()));
     return () => clearTimeout(timer);
   }, [pollStartedAt]);
   useEffect(() => {

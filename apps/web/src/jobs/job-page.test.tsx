@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { emptyCv, type Experience, type Job, type JobListPage, type JobScore, type MatchScore, type TailoredCv, type TailorRun } from "@resumora/shared";
 
 const auth = vi.hoisted(() => ({ getSession: vi.fn(), onAuthStateChange: vi.fn(), signOut: vi.fn() }));
@@ -162,6 +162,105 @@ describe("job page", () => {
     expect(scoreJob).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("Your match score isn't available yet.")).toBeNull();
     expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+  });
+
+  describe("a new job's first score, worked out after its ad was read", () => {
+    const checking = "Checking the ad against your CV…";
+    const missing = "Your match score isn't available yet.";
+    /** Time passes; an answer reaches the page a moment after its request, so a moment more goes by than said. */
+    const pass = async (ms: number) => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    };
+    const open = async () => { await act(async () => { renderJob(); }); await pass(1); };
+    /** The same job, added that many seconds before now. */
+    const added = (seconds: number): Job => ({ ...job, createdAt: new Date(Date.now() - seconds * 1000).toISOString() });
+    /** The score answer has no score the first times, then it has one. */
+    const scoredAfter = (times: number) => {
+      for (let n = 0; n < times; n++) vi.mocked(getJobScore).mockResolvedValueOnce(scores());
+      vi.mocked(getJobScore).mockResolvedValue(scores({ base: { ...match, cvHash: "h1" } }));
+    };
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { focusManager.setFocused(undefined); });
+
+    it("shows by itself on the page that saw the ad being read: nothing to press, and nothing worked out twice", async () => {
+      vi.mocked(getJob).mockResolvedValueOnce({ ...job, status: "processing", extracted: null }).mockResolvedValue(job);
+      scoredAfter(2);
+      await open();
+      expect(screen.getByRole("heading", { name: "Reading the ad…" })).toBeInTheDocument();
+      await pass(3000);
+      expect(screen.getByRole("heading", { name: "Engineer", level: 1 })).toBeInTheDocument();
+      expect(screen.getByText(checking)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      await pass(3000);
+      expect(screen.getByText(checking)).toBeInTheDocument();
+      expect(ahead.calls).toEqual([]);
+      await pass(3000);
+      expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+      expect(screen.queryByText(checking)).toBeNull();
+      expect(ahead.calls).toEqual([["one", "h1:1"]]);
+      await pass(9000);
+      expect(getJobScore).toHaveBeenCalledTimes(3);
+      expect(scoreJob).not.toHaveBeenCalled();
+    });
+
+    it("shows by itself on a page opened just after the ad was read", async () => {
+      vi.mocked(getJob).mockResolvedValue(added(60));
+      scoredAfter(1);
+      await open();
+      expect(screen.getByText(checking)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      await pass(3000);
+      expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+    });
+
+    it("is waited for in a tab in the background too, from the reading on: people go elsewhere meanwhile", async () => {
+      vi.mocked(getJob).mockResolvedValueOnce({ ...job, status: "queued", extracted: null }).mockResolvedValue(job);
+      scoredAfter(1);
+      await open();
+      focusManager.setFocused(false);
+      await pass(3000);
+      await pass(3000);
+      expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+    });
+
+    it("is waited for two minutes from the first answer without it, then the page says there is none and offers to work it out", async () => {
+      vi.mocked(getJob).mockResolvedValueOnce({ ...job, status: "processing", extracted: null }).mockResolvedValue(job);
+      await open();
+      await pass(3000);
+      await pass(119_000);
+      expect(screen.getByText(checking)).toBeInTheDocument();
+      await pass(2000);
+      expect(screen.getByText(missing)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+      const calls = vi.mocked(getJobScore).mock.calls.length;
+      await pass(9000);
+      expect(getJobScore).toHaveBeenCalledTimes(calls);
+      vi.mocked(scoreJob).mockResolvedValue(scores({ base: match }));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await pass(1);
+      expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+    });
+
+    it("keeps being waited for when one of the requests fails", async () => {
+      vi.mocked(getJob).mockResolvedValue(added(5));
+      vi.mocked(getJobScore).mockResolvedValueOnce(scores()).mockRejectedValueOnce(new Error("down")).mockResolvedValue(scores({ base: match }));
+      await open();
+      await pass(3000);
+      expect(screen.getByText(checking)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      await pass(3000);
+      expect(screen.getByText("Your match: 80 of 100")).toBeInTheDocument();
+    });
+
+    it("isn't waited for on a job added before that: one request, and the offer to work it out at once", async () => {
+      vi.mocked(getJob).mockResolvedValue(added(121));
+      await open();
+      expect(screen.getByText(missing)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+      await pass(9000);
+      expect(getJobScore).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("the questions of a tailoring, asked ahead while the job's page is open", () => {

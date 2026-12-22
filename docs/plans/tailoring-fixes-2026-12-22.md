@@ -87,8 +87,10 @@ moment.
 - `new-job.ts`: `FOLLOW_MS` (120 000) and `isNewJob(job, at?)`, true when the job was added less than `FOLLOW_MS` before
   `at` (now, when not given).
 - `JobPage`: a job is new when this page saw it being read, or when it was new as the page opened. While a new job has no
-  Base score and the page's own two minutes are not over, the score is asked for again every three seconds, the state
-  line reads "Checking the ad against your CV…" and "Try again" is not offered.
+  Base score, the score is asked for again every three seconds, the state line reads "Checking the ad against your CV…"
+  and "Try again" is not offered. The wait for the score has two minutes of its own, from the first answer without one:
+  reading the ad can take most of the page's first two. Both waits go on in a background tab, since people leave the
+  page while the ad is read.
 - `JobsPage`: while a loaded job is being read, or is ready, new and without a score, the list is asked for again every
   three seconds, within its two minutes.
 
@@ -96,8 +98,10 @@ moment.
 - page, a job seen being read: "Checking…" without "Try again", then the total; `scoreJob` is never called; the score is
   not asked for again once it is in; the questions are asked for ahead under the new score's hash;
 - page, a job already read but added a minute ago: the same;
-- page, a new job whose score never comes: after two minutes "Your match score isn't available yet." with "Try again",
-  and no more requests;
+- page, a new job whose score never comes: two minutes after the first answer without it, "Your match score isn't
+  available yet." with "Try again", and no more requests;
+- page, its tab in the background from the reading on: the score is there when the person comes back; one failed request
+  does not end the wait;
 - page, a job added long ago without a score: the text and "Try again" at once, one request (today's tests stay green);
 - list: a new job's "–" becomes its score; an old job without a score asks for nothing again.
 
